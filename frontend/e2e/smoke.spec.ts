@@ -86,7 +86,7 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   // The opening image: its ideas room (ranked pitches, a steer, another format), the finalist strip, and retypeable words
   const opening = page.locator('figure').filter({ hasText: 'Opening image · Versus split' })
   await expect(opening).toBeVisible()
-  for (const action of ['Ideas', 'Redraw', 'Remix', 'Edit', 'Words', 'Replace', 'Caption']) {
+  for (const action of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'Words', 'Replace', 'Caption']) {
     await expect(opening.getByRole('button', { name: action, exact: true })).toBeVisible()
   }
   await opening.getByRole('button', { name: 'Ideas' }).click()
