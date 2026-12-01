@@ -23,7 +23,7 @@ export function FinalistStrip({ finalists, disabled, onPick }: { finalists: Fina
               f.current ? 'border-accent' : 'border-transparent opacity-80 hover:border-line hover:opacity-100',
             )}
           >
-            <img src={f.url} alt="" className="aspect-video w-full object-cover" />
+            <img src={f.url} alt="" className="aspect-video w-full object-contain" />
           </button>
         ))}
       </div>

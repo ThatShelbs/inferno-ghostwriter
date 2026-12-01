@@ -1085,14 +1085,14 @@ class ImageService:
                 shape=raster.aspect(width, height),
                 rules="Keep every word in the attached picture exactly as written; add no new words, logos or watermarks.",
             )
-            png = await raster.paint(
+            painted = await raster.paint(
                 self.llm,
                 f"{base}\nChange the attached picture as follows and keep everything else exactly as it is: {change}",
-                size=(width, height),
                 images=[current],
                 usage=usage,
             )
-            if png is not None:
+            if painted is not None:
+                png, width, height = painted
                 alt = image.alt or image.purpose
                 drawn = Drawn(png, width, height, raster.PROVIDER, raster.spec(base, alt=alt, size=[width, height]), alt, image.caption)
                 return self._result(image, drawn, persona)

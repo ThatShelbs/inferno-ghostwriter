@@ -104,15 +104,14 @@ async def use_native(llm: LLM, settings: Settings, seed: str, kind: PaintKind = 
 
 
 def aspect(width: int, height: int) -> str:
-    """How a prompt names the shape of a ``width`` x ``height`` slot."""
+    """How a prompt names the shape of a ``width`` x ``height`` slot: the closest of the three shapes GPT paints
+    (it makes 3:2, square and 2:3 pictures), so what comes back is what was asked for."""
     ratio = width / height if height else 1
-    if ratio > 1.5:
-        return "16:9 landscape"
-    if ratio > 1.15:
-        return "4:3 landscape"
-    if ratio >= 0.87:
+    if ratio > 1.2:
+        return "3:2 landscape"
+    if ratio >= 0.83:
         return "1:1 square"
-    return "3:4 portrait"
+    return "2:3 portrait"
 
 
 def prompt_for(
@@ -143,32 +142,32 @@ def prompt_for(
     return "\n".join(lines)
 
 
-def fit(png: bytes, width: int, height: int) -> bytes:
-    """Cover-crop and resize a painting to exactly ``width`` x ``height``."""
+def normalize(png: bytes) -> tuple[bytes, int, int]:
+    """A painting exactly as GPT made it (it paints 3:2, square or 2:3), as PNG bytes with its real size. Never
+    cropped or padded: the pictures (and their lettering) are shown whole, in their own shape."""
     with Image.open(io.BytesIO(png)) as source:
-        img = source.convert("RGB")
-    scale = max(width / img.width, height / img.height)
-    img = img.resize((max(width, round(img.width * scale)), max(height, round(img.height * scale))), Image.Resampling.LANCZOS)
-    left, top = (img.width - width) // 2, (img.height - height) // 2
-    out = io.BytesIO()
-    img.crop((left, top, left + width, top + height)).save(out, format="PNG", optimize=True)
-    return out.getvalue()
+        width, height = source.size
+        if source.format == "PNG":
+            return png, width, height
+        out = io.BytesIO()
+        source.convert("RGB").save(out, format="PNG", optimize=True)
+    return out.getvalue(), width, height
 
 
 async def paint(
     llm: LLM,
     prompt: str,
     *,
-    size: tuple[int, int],
     images: list[bytes] | None = None,
     usage: UsageSink | None = None,
-) -> bytes | None:
-    """One painting at ``size``, or None when painting is unavailable or fails (a painting never fails an image)."""
+) -> tuple[bytes, int, int] | None:
+    """One painting as ``(png, width, height)`` in the shape GPT painted it, or None when painting is unavailable or
+    fails (a painting never fails an image)."""
     if not await can_paint(llm):
         return None
     try:
         png = await llm.paint(prompt, images=images, usage=usage)  # type: ignore[attr-defined]
-        return fit(png, *size)
+        return normalize(png)
     except (LLMError, OSError, ValueError):
         return None
 

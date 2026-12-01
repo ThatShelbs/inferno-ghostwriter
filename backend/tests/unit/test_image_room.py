@@ -260,7 +260,7 @@ async def test_native_generation_replaces_drawing_for_a_slot_and_never_adds_a_ri
     room = BodyRoom(llm, with_share(1))
     drawn, _ = await room.run(await room.pitch(ctx, [], None), ctx, None)
     assert llm.tasks().count("raster image") >= 1 and "illustration image design" not in llm.tasks()
-    assert drawn.provider == "gpt-image" and (drawn.width, drawn.height) == (1600, 900)
+    assert drawn.provider == "gpt-image" and (drawn.width, drawn.height) == (1536, 1024)
     paint_prompt = next(c["prompt"] for c in llm.calls if c["task"] == "raster image")
     assert "no" in paint_prompt.lower() and "words" in paint_prompt and "ghost" in paint_prompt
     # An edit of a native image generates again from its stored prompt, shown the current picture.
@@ -377,10 +377,10 @@ async def test_gpt_paints_icons_square() -> None:
     room = BodyRoom(llm, with_share(1))
     ctx = body_context(kind="icon")
     drawn, _ = await room.run(await room.pitch(ctx, [], None), ctx, None)
-    assert drawn.provider == "gpt-image" and (drawn.width, drawn.height) == (768, 768)
+    assert drawn.provider == "gpt-image" and (drawn.width, drawn.height) == (1024, 1024)
     assert "1:1 square" in paint_prompts(llm)[0] and "icon" in paint_prompts(llm)[0]
     edited = await room.repaint(drawn.spec, "bolder", drawn.png, None)
-    assert (edited.width, edited.height) == (768, 768)
+    assert (edited.width, edited.height) == (1024, 1024)
 
 
 async def test_painting_shares_hold_and_each_redraw_rolls_again() -> None:

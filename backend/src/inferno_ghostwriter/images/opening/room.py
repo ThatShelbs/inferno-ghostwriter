@@ -950,13 +950,14 @@ class OpeningRoom:
             )
         elif note.strip():
             text = f"{base}\n{note.strip()}"
-        png = await raster.paint(self.llm, text, size=(1600, 900), images=shown, usage=usage)
-        if png is None:
+        painted = await raster.paint(self.llm, text, images=shown, usage=usage)
+        if painted is None:
             return None
+        png, width, height = painted
         style = "data_art" if is_art else FALLBACK
         state = {"style": style, "template": "", "svg": None, "build": None, "medium": "raster", "prompt": base}
         alt = "Abstract generative data art in the post's colors." if is_art else concept.reader_takeaway or concept.concept
-        return _Built(png, 1600, 900, raster.PROVIDER, alt, "", state)
+        return _Built(png, width, height, raster.PROVIDER, alt, "", state)
 
     async def _build_art(
         self,

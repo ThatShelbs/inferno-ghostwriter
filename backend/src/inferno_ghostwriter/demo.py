@@ -213,11 +213,13 @@ class FakeLLM:
         return self.painter
 
     async def paint(self, prompt: str, *, images: list[bytes] | None = None, usage: UsageSink | None = None) -> bytes:
-        """A flat stand-in picture, 1672x941 like the real thing, in the first colour the prompt names."""
+        """A flat stand-in picture in the first colour the prompt names."""
         self.calls.append({"kind": "paint", "task": "raster image", "prompt": prompt, "images": len(images or [])})
         found = re.search(r"#[0-9a-fA-F]{6}", prompt)
+        # Like the real thing, it paints only 3:2, square or 2:3, whichever the prompt asks for.
+        size = (1024, 1024) if "1:1 square" in prompt else (1024, 1536) if "2:3 portrait" in prompt else (1536, 1024)
         out = io.BytesIO()
-        Image.new("RGB", (1672, 941), found.group(0) if found else "#f98e09").save(out, format="PNG")
+        Image.new("RGB", size, found.group(0) if found else "#f98e09").save(out, format="PNG")
         if usage:
             usage({"input_tokens": 200, "output_tokens": 20, "requests": 1})
         return out.getvalue()

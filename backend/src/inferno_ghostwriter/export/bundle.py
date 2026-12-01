@@ -197,6 +197,8 @@ def thumbnail_fit(images: list[ProjectImage]) -> str:
     hero = next((i for i in images if i.slot_id == "hero"), None)
     if hero is None or hero.provider == "upload":
         return "cover"
+    if hero.provider == "gpt-image":
+        return "contain"  # GPT paints 3:2, square or 2:3: pad it to the platform shape, never crop it
     return fit_of(load_opening_state(hero.spec))
 
 
