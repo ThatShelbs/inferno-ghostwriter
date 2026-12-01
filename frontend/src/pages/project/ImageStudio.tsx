@@ -355,7 +355,7 @@ function SlotRow({
           aria-label={`Include ${slotName(image)}`}
         />
         {image.url ? (
-          <img src={image.url} alt="" className="h-10 w-[4.5rem] rounded-md border border-line object-cover" />
+          <img src={image.url} alt="" className="h-10 w-[4.5rem] rounded-md border border-line bg-sunken object-contain" />
         ) : (
           <span className="h-10 w-[4.5rem] rounded-md border border-line bg-sunken" />
         )}

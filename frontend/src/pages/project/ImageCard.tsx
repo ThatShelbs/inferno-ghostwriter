@@ -121,7 +121,13 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       )}
       <div className="relative overflow-hidden rounded-xl border border-line bg-sunken">
         {image.url ? (
-          <img src={image.url} alt={image.alt} className={cx('w-full', busy && 'opacity-40')} />
+          <img
+            src={image.url}
+            alt={image.alt}
+            width={image.width || undefined}
+            height={image.height || undefined}
+            className={cx('mx-auto h-auto max-h-[75vh] w-full object-contain', busy && 'opacity-40')}
+          />
         ) : (
           <div className="flex aspect-video items-center justify-center p-6 text-center text-sm text-muted">
             {image.status === 'pending' ? <Spinner label="Creating image…" /> : image.purpose}

@@ -263,9 +263,10 @@ class BodyRoom:
         )
         width, height = PAINT_SIZE.get(ctx.kind, (1600, 900))
         prompt = raster.prompt_for(subject, scheme=ctx.scheme, palette=ctx.palette, extra=extra, shape=raster.aspect(width, height))
-        png = await raster.paint(self.llm, prompt, size=(width, height), images=[ctx.reference] if ctx.reference else None, usage=usage)
-        if png is None:
+        painted = await raster.paint(self.llm, prompt, images=[ctx.reference] if ctx.reference else None, usage=usage)
+        if painted is None:
             return None
+        png, width, height = painted
         alt = str(idea.get("reader_takeaway") or idea.get("concept") or ctx.purpose)
         return Drawn(png, width, height, raster.PROVIDER, raster.spec(prompt, alt=alt, size=[width, height]), alt, "")
 
@@ -283,9 +284,10 @@ class BodyRoom:
             prompt = f"{base}\n{note}"
         size = stored.get("size")
         width, height = (int(size[0]), int(size[1])) if isinstance(size, list) and len(size) == 2 else (1600, 900)
-        png = await raster.paint(self.llm, prompt, size=(width, height), images=shown, usage=usage)
-        if png is None:
+        painted = await raster.paint(self.llm, prompt, images=shown, usage=usage)
+        if painted is None:
             raise ImageProviderError("GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let Claude draw it.")
+        png, width, height = painted
         # The stored prompt stays the original: an edit changes the picture, not what it is of.
         spec_text = raster.spec(base, alt=stored.get("alt", ""), size=[width, height])
         return Drawn(png, width, height, raster.PROVIDER, spec_text, str(stored.get("alt") or ""), "")

@@ -516,10 +516,10 @@ class MemeMaker:
             shown = [current]
         elif note.strip():
             text = f"{base}\n{note.strip()}"
-        width, height = fmt.size
-        png = await raster.paint(self.llm, text, size=(width, height), images=shown, usage=usage)
-        if png is None:
+        painted = await raster.paint(self.llm, text, images=shown, usage=usage)
+        if painted is None:
             return None
+        png, width, height = painted
         return (build, png, width, height), base
 
     async def _run(
