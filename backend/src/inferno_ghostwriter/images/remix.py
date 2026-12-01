@@ -34,6 +34,7 @@ log = logging.getLogger(__name__)
 
 # What a redraw may vary.
 PALETTE, CAST, STAGING, MEDIUM = "palette", "cast", "staging", "medium"
+RANDOM_CAST = {"people": 3, "dogs": 1}  # the characters a random redraw picks, as weights (75% / 25%)
 DIMENSIONS = (PALETTE, CAST, STAGING, MEDIUM)
 DIMENSION_LABELS = {PALETTE: "Colors", CAST: "Who is in it", STAGING: "Staging", MEDIUM: "Medium"}
 # Tweaks remembered per image so redraws do not repeat themselves.
@@ -124,7 +125,7 @@ TWEAKS: list[Tweak] = [
         ("#2b1d14", "#6b4226", "#b0703c", "#e0b98a", "#f6ead7"),
     ),
     # -- who is in it --------------------------------------------------------------------------------
-    Tweak(CAST, "ghost", "The ghost", "Our friendly spectral ghost is the star of the scene (the house character)."),
+    Tweak(CAST, "ghost", "The ghost", "Our friendly spectral ghost is the star of the scene (the house mascot, only when asked for)."),
     Tweak(
         CAST,
         "robots",
@@ -245,7 +246,10 @@ def choose_tweaks(
     for dimension in free[: max(0, count - len(chosen))]:
         pool = [t for t in TWEAKS if t.dimension == dimension and not (house_only and dimension == PALETTE and t.id not in HOUSE)]
         options = [t for t in pool if f"{dimension}:{t.id}" not in recent[:MEMORY]] or pool
-        # The ghost is the house cast: it is only a random pick when the redraw is already away from it (it can return).
+        if dimension == CAST:
+            # Random casting is people three times in four, dogs otherwise; the ghost, robots and cats are only ever
+            # asked for (a pin, or a `cast:` preference in the author's priorities).
+            options = [t for t in pool if t.id in RANDOM_CAST for _ in range(RANDOM_CAST[t.id])]
         # The author's priorities (images.priorities) drop avoided looks and make preferred ones likelier.
         chosen.append(rng.choice(_weighted(options, priorities)))
     return chosen
