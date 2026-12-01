@@ -76,6 +76,11 @@ def paint_round(n: int) -> Iterator[None]:
         _round.reset(token)
 
 
+def current_round() -> int:
+    """The redraw round set by :func:`paint_round` (0 = the image's first version)."""
+    return _round.get()
+
+
 def share_for(settings: Settings, kind: PaintKind) -> float:
     """The share of eligible ``kind`` slots that GPT paints."""
     images = settings.secondary.images

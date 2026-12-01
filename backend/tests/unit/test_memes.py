@@ -167,21 +167,21 @@ def test_the_cast_vocabulary_keeps_older_picks_working() -> None:
     from inferno_ghostwriter.images.memes.generate import _kit_menu
     from inferno_ghostwriter.images.memes.stagings import stage_art
 
-    assert KINDS == ("person", "ghost", "robot")
-    assert kind_of("dog") == kind_of("cat") == "person" and kind_of("ghost") == "ghost" and kind_of("alien") == "person"
+    assert KINDS == ("person", "dog", "ghost", "robot")
+    assert kind_of("cat") == "person" and kind_of("dog") == "dog" and kind_of("ghost") == "ghost" and kind_of("alien") == "person"
     text = cast_menu()
-    assert all(f"`{k}`" in text for k in (*KINDS, *EXPRESSIONS, *POSES)) and "`dog`" not in text
+    assert all(f"`{k}`" in text for k in (*KINDS, *EXPRESSIONS, *POSES))
     assert text in _kit_menu() and "Backdrops:" in _kit_menu()
     # Every expression and pose draws for every kind, including a stored dog with an old accessory and hand prop.
     for i, expression in enumerate(EXPRESSIONS):
-        for kind in (*KINDS, "dog"):
+        for kind in (*KINDS, "cat"):
             pose = list(POSES)[i % len(POSES)]
             assert "<use " in draw(Character(kind, expression, pose, "left", "bowler", "mug", i), 100, 300, 200).svg
     # A stored meme state that cast the dog and old poses still stages.
     fmt = get_format("this_is_fine")
     assert fmt is not None
     art = stage_art(fmt, {}, {"calm_one": {"kind": "dog", "expression": "content", "accessory": "bowler"}}, default_stage())
-    assert "fig-line" in art
+    assert "fig-dog" in art
     comic = get_format("comic_strip_3")
     assert comic is not None
     panels = [{"backdrop": "office", "characters": [{"kind": "cat", "expression": "love", "pose": "sit_type", "prop": "wrench"}]}]

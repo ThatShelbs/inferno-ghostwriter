@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from inferno_ghostwriter.config import Settings
-from inferno_ghostwriter.images import board, raster
+from inferno_ghostwriter.images import board, casting, raster
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
 from inferno_ghostwriter.images.judge import Ranking, judge_sheet, rank_pitches, to_refine
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
@@ -314,17 +314,39 @@ def alt_text(
     return f"{fmt.name} meme.{who} Text: {words}." + (f" Data: {chart}." if chart else "")
 
 
-def concept_build(fmt: MemeFormat, concept: MemeConcept) -> MemeBuild:
+def cast_for(fmt: MemeFormat, concept: MemeConcept, art: ArtDirection | None) -> tuple[list[CastPick], list[PanelPick]]:
+    """The pitch's cast and panels with every character played by the rolled kind (people or dogs unless the author asked
+    for something else): one kind per meme, so recurring roles match. Formats without characters keep no cast."""
+    from inferno_ghostwriter.images.memes.stagings import ROLES, is_staged
+
+    if not is_staged(fmt.id):
+        return concept.cast, concept.panels
+    ask = casting.requested_kind(
+        cast=art.cast if art else "",
+        note=art.note if art else "",
+        tweak_ids=[t.id for t in (art.tweaks if art else ()) if t.dimension == "cast"],
+    )
+    kind = casting.pick_kind(f"{fmt.id}:{concept.premise}", ask)
+    picks = {c.role: c for c in concept.cast if c.role}
+    for role in ROLES.get(fmt.id, ()):
+        picks.setdefault(role.name, CastPick(role=role.name, kind=kind))
+    cast = [c.model_copy(update={"kind": kind}) for c in picks.values()]
+    panels = [p.model_copy(update={"characters": [c.model_copy(update={"kind": kind}) for c in p.characters]}) for p in concept.panels]
+    return cast, panels
+
+
+def concept_build(fmt: MemeFormat, concept: MemeConcept, art: ArtDirection | None = None) -> MemeBuild:
     """Every format is drawn by code: the pitch already has its words, data and caption."""
+    cast, panels = cast_for(fmt, concept, art)
     return MemeBuild(
         texts=concept.texts,
         cast_defs="",
         art=[],
         data=concept.data,
-        alt=alt_text(fmt, concept.texts, concept.data, concept.cast, concept.panels),
+        alt=alt_text(fmt, concept.texts, concept.data, cast, panels),
         caption=concept.caption,
-        cast=concept.cast,
-        panels=concept.panels,
+        cast=cast,
+        panels=panels,
     )
 
 
@@ -462,12 +484,12 @@ class MemeMaker:
             painting: tuple[Built, str] | None = None
             if same and isinstance(state.get("painted"), dict):
                 # A painted meme is painted again, with the redraw's twist; code draws it only if painting is off.
-                build = MemeBuild.model_validate(current) if current else concept_build(fmt, concept)
+                build = MemeBuild.model_validate(current) if current else concept_build(fmt, concept, art)
                 twist = self._remix_instruction(art) if (art.improvement or art.tweaks or art.note or art.cast) else ""
                 prompt = str(state["painted"].get("prompt") or "")
                 painting = await self._paint(fmt, build, post.title, sch, art, prompt=prompt, note=twist, usage=usage)
             elif not same and paintable(fmt, concept) and await raster.use_native(self.llm, self.settings, self._paint_seed(post), "meme"):
-                painting = await self._paint(fmt, concept_build(fmt, concept), post.title, sch, art, usage=usage)
+                painting = await self._paint(fmt, concept_build(fmt, concept, art), post.title, sch, art, usage=usage)
             if painting is not None:
                 built, painted = painting
             built = built or (self._from_current(fmt, current, art, sch) if current else None)
@@ -547,7 +569,7 @@ class MemeMaker:
             fmts = [get_format(concepts[i].format) or FALLBACK for i in chosen]
             made = await asyncio.gather(
                 *(
-                    self._paint(f, concept_build(f, concepts[i]), post.title, sch, art, usage=usage)
+                    self._paint(f, concept_build(f, concepts[i], art), post.title, sch, art, usage=usage)
                     for i, f in zip(chosen, fmts, strict=True)
                 )
             )
@@ -900,7 +922,7 @@ class MemeMaker:
         """Draw a pitch with code; None when it is not ready to draw. ``strict`` also turns down words that run long."""
         if fmt.regions and not fmt.staged:
             return None
-        build = concept_build(fmt, concept)
+        build = concept_build(fmt, concept, art)
         blocking, style = validate(fmt, build)
         if blocking or (strict and style):
             return None

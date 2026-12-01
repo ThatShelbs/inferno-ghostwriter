@@ -14,7 +14,7 @@ What makes these land:
 
 Never:
 - Punch down at people, groups or roles; mock ideas, tools and habits instead (including our own).
-- Use real people's likenesses or names, celebrities, or brand logos and characters. Famous meme *formats* are recreated with our own ghost cast.
+- Use real people's likenesses or names, celebrities, or brand logos and characters. Famous meme *formats* are recreated with our own cast of people and dogs.
 - Write "AI will take your job" doom, crude humor, or inside jokes the post never set up.
 - Put captions, credits or watermarks into the art.
 
@@ -24,8 +24,8 @@ Never:
 - **Build an expectation, then turn it.** The setup makes the reader predict; the punch word comes last and breaks the prediction. Cut every word after the turn.
 - **Escalate in threes** (sensible, sensible, flaw) and let the last beat be the shortest.
 - **Callbacks beat new material.** Reuse the post's own phrase, number or running gag.
-- **Exaggerate the picture.** The ghost's face carries half the joke: wide eyes, a frozen smile, sweat. Add one background sight gag when the format has room (a calendar on fire, a sticky-note halo).
-- **The ghost has a personality:** an earnest, slightly anxious overachiever who means well. Its deadpan optimism against bad news is the house comedy.
+- **Exaggerate the picture.** The character's face carries half the joke: wide eyes, a frozen smile, sweat. Add one background sight gag when the format has room (a calendar on fire, a sticky-note halo).
+- **The cast has a personality:** an earnest, slightly anxious overachiever who means well. Deadpan optimism against bad news is the house comedy.
 - Short is funnier. If a slot has room, you probably wrote too much.
 
 Avoid: explaining the joke in the caption, "When you..." with no twist, labels that only restate the format, generic programmer jokes any post could use, and puns with no truth behind them.
@@ -34,7 +34,7 @@ Avoid: explaining the joke in the caption, "When you..." with no twist, labels t
 
 Famous formats and comics are drawn by code from our character kit, faithful to the original's staging every time: you never draw them. You cast them and write the words.
 
-- **Cast for the joke.** The famous formats are played by people dressed like the original by default (leave `cast` empty for that). Cast the house ghost or the robot when it makes the joke land harder (the ghost as the author's stand-in, a robot when the subject is an AI agent). Pick only kinds from the kit (`person`, `ghost`, `robot`); never real people or someone else's characters.
+- **Cast for the joke.** The famous formats are played by people dressed like the original by default (leave `cast` empty for that). Code rolls who plays them (people about 75% of the time, a dog otherwise) and applies it to your cast, so write the joke to work with either; do not cast the ghost or the robot unless the author's note asks for it. Kinds in the kit: `person`, `dog`, `ghost`, `robot`; never real people or someone else's characters.
 - **Comics:** for each panel pick a backdrop, a shot (`wide`, or `close_up` for one face filling the panel), one to three characters (kind, expression, pose, position, facing) and at most two props, all from the kit's lists. Reuse the same `role` and `variant` for a character across panels so it looks identical. The expression carries half the joke: a blank stare, a frozen smile, sweat.
 - Keep the top of each comic panel quiet: the speech bubble goes there.
 

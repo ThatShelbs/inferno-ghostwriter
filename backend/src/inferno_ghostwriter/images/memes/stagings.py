@@ -444,11 +444,11 @@ def comic(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage, panels:
                 px = POSITIONS.get(prop.get("position", "center"), 0.5)
                 body.append(kp.object_(st, name, (x + w * px - w * 0.14, y + h * 0.6, w * 0.28, h * 0.32)))
         chars = [c for c in (pick.get("characters") or []) if isinstance(c, dict)][:3] or [
-            {"kind": "robot" if st.look == "inferno_robots" else "ghost", "expression": "happy"}
+            {"kind": "robot" if st.look == "inferno_robots" else "person", "expression": "happy"}
         ]
         close = pick.get("shot") == "close_up" and len(chars) == 1
         for k, c in enumerate(chars):
-            kind = kind_of(c.get("kind"), "ghost")
+            kind = kind_of(c.get("kind"), "person")
             role = c.get("role") or kind
             # The same role keeps the same variant in every panel, so a character looks the same throughout.
             variant = int(c.get("variant", 0)) if str(c.get("variant", "0")).isdigit() else 0

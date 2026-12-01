@@ -28,14 +28,14 @@ class MemeDatum(BaseModel):
 
 class CastPick(BaseModel):
     role: str = Field(description="A role name from the format's cast list.")
-    kind: str = Field(description="Who plays it: ghost, dog, cat, person or robot.")
+    kind: str = Field(description="Who plays it: person or dog (ghost or robot only if the author asked).")
     expression: str = Field("", description="Only for roles whose expression is open (classic caption): an expression id; else ''.")
     accessory: str = Field("", description="Optional accessory id that adds to the joke (e.g. 'glasses', 'crown'); '' for the default.")
 
 
 class PanelCharacter(BaseModel):
     role: str = Field(description="A stable name for this character; reuse it in every panel it appears in.")
-    kind: str = Field(description="ghost, dog, cat, person or robot.")
+    kind: str = Field(description="person or dog (ghost or robot only if the author asked).")
     expression: str = Field(description="An expression id from the kit.")
     pose: str = Field(description="A pose id from the kit.")
     position: str = Field("center", description="left, center or right (far_left / far_right also work).")
