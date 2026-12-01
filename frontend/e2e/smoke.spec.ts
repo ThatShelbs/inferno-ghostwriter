@@ -86,18 +86,18 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   // The opening image: its ideas room (ranked pitches, a steer, another format), the finalist strip, and retypeable words
   const opening = page.locator('figure').filter({ hasText: 'Opening image · Versus split' })
   await expect(opening).toBeVisible()
-  for (const action of ['Ideas', 'Redraw', 'Remix', 'Edit', 'Words', 'Replace', 'Caption']) {
+  for (const action of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'Words', 'Replace', 'Caption']) {
     await expect(opening.getByRole('button', { name: action, exact: true })).toBeVisible()
   }
   await opening.getByRole('button', { name: 'Ideas' }).click()
   const ideas = page.getByRole('dialog', { name: 'Opening image ideas' })
   const pitches = ideas.getByRole('list', { name: 'Pitched ideas' }).getByRole('listitem')
   await expect(pitches).toHaveCount(4)
-  await expect(ideas.getByText('Showing now')).toBeVisible()
+  await expect(ideas.getByText('Showing now').last()).toBeVisible()
   await expect(ideas.getByRole('button', { name: 'Use this one' }).first()).toBeVisible()
   await expect(ideas.getByLabel('Steer the next round (optional)')).toBeVisible()
   await expect(ideas.getByRole('button', { name: /^(Pitch new ideas|Next best idea)$/ })).toBeVisible()
-  await expect(ideas.getByRole('combobox', { name: 'Try another format' })).toBeVisible()
+  await expect(ideas.getByLabel('Try another format')).toBeVisible()
   await ideas.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(ideas).toHaveCount(0)
 
@@ -183,10 +183,9 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await closing.getByRole('button', { name: 'Ideas' }).click()
   const memeIdeas = page.getByRole('dialog', { name: 'Meme ideas' })
   await expect(memeIdeas.getByRole('list', { name: 'Pitched ideas' }).getByRole('listitem')).toHaveCount(6)
-  const formatPicker = memeIdeas.getByRole('combobox', { name: 'Try another format' })
-  // The current format is disabled in the picker, so pick whichever of the two is free.
-  const vennTaken = await formatPicker.locator('option[value="venn"]').isDisabled()
-  await formatPicker.selectOption(vennTaken ? 'nutrition_label' : 'venn')
+  // Formats are chips now; picking one that is not the current format remakes the meme in it.
+  const formatChips = memeIdeas.getByLabel('Try another format')
+  await formatChips.getByRole('button', { name: 'Venn diagram', exact: true }).first().click()
   await expect(memeIdeas).toHaveCount(0)
   await expect(closing.getByText('Text updated to match')).toBeVisible({ timeout: 60_000 })
   await expect(page.getByText(/The picture changed, so this line did too\./)).toBeVisible()
