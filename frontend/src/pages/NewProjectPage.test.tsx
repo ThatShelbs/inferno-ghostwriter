@@ -209,6 +209,54 @@ describe('NewProjectPage', () => {
     })
   })
 
+  it('sends the sources the author added, and waits for them to be checked', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (url === '/api/personas') return new Response(JSON.stringify([PERSONA]))
+      if (url === '/api/sources/preview') {
+        return new Response(
+          JSON.stringify({
+            kind: 'web',
+            label: 'example.com/post',
+            title: 'A post',
+            files_read: [],
+            skipped: {},
+            redacted: 0,
+            characters: 2400,
+            truncated: false,
+          }),
+        )
+      }
+      if (url === '/api/projects' && init?.method === 'POST') {
+        return new Response(JSON.stringify({ project: { id: 42 }, job_id: 'job1' }), { status: 201 })
+      }
+      return new Response('{}')
+    })
+
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={['/projects/new']}>
+          <Routes>
+            <Route path="/projects/new" element={<NewProjectPage />} />
+            <Route path="/projects/:id" element={<p>Opened project</p>} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByText('Writing as Shelby · voice profile v2')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/What should this post be about/), 'Reacting to a post')
+    await userEvent.type(screen.getByLabelText('Add a source'), 'https://example.com/post{Enter}')
+    expect(await screen.findByText(/2,400 characters/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Write my post/ }))
+
+    await waitFor(() => expect(screen.getByText('Opened project')).toBeInTheDocument())
+    const post = fetchMock.mock.calls.find(([url, init]) => url === '/api/projects' && init?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body)).sources).toEqual([
+      { kind: 'web', ref: 'https://example.com/post', text: '', file_id: '', role: 'auto', note: '' },
+    ])
+  })
+
   it('writes two versions in A/B test mode', async () => {
     const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)

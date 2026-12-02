@@ -23,6 +23,9 @@ from inferno_ghostwriter.llm.router import RoutingLLM
 from inferno_ghostwriter.llm.secondary import SecondaryCLI
 from inferno_ghostwriter.sandbox import LocalSandbox, NoSandbox, Sandbox
 from inferno_ghostwriter.secrets import KeyringSecretStore, SecretStore
+from inferno_ghostwriter.sources.github import GitRepoCloner, NoRepoCloner
+from inferno_ghostwriter.sources.service import SourceContext, SourceReaders
+from inferno_ghostwriter.sources.web import HttpSocialReader, WebSourceReader
 from inferno_ghostwriter.storage import Storage
 from inferno_ghostwriter.writer.links import HttpLinkChecker, LinkChecker, NoLinkChecker
 from inferno_ghostwriter.writer.pages import HttpPageReader, NoPageReader, PageReader
@@ -65,10 +68,16 @@ class Services:
     github: GitHubCLI
     # Runs the example code behind hands-on images; used only while ``settings.allow_code_execution`` is on.
     sandbox: Sandbox
+    # Reads the repos, folders, pages and posts a post is about (see sources/); tests and demo mode never go online.
+    sources: SourceReaders
 
     @property
     def kit(self) -> KitContext:
         return KitContext(engine=self.engine, llm=self.llm, settings=self.settings, storage=self.storage, github=self.github)
+
+    @property
+    def source_context(self) -> SourceContext:
+        return SourceContext(engine=self.engine, llm=self.llm, settings=self.settings, readers=self.sources, storage=self.storage)
 
     def save_runtime_setting(self, key: str, value: Any) -> None:
         if key not in RUNTIME_SETTINGS:
@@ -117,10 +126,16 @@ def build_services(
     signals: SignalCollector | None = None,
     github: GitHubCLI | None = None,
     sandbox: Sandbox | None = None,
+    sources: SourceReaders | None = None,
 ) -> Services:
     # Only the real Claude finds real links worth checking; a stand-in LLM (tests, demo mode) never goes online.
-    links = links or (HttpLinkChecker() if llm is None and not settings.demo else NoLinkChecker())
-    pages = pages or (HttpPageReader() if llm is None and not settings.demo else NoPageReader())
+    online = llm is None and not settings.demo
+    links = links or (HttpLinkChecker() if online else NoLinkChecker())
+    pages = pages or (HttpPageReader() if online else NoPageReader())
+    sources = sources or SourceReaders(
+        cloner=GitRepoCloner.discover() if online else NoRepoCloner(),
+        web=WebSourceReader(pages, HttpSocialReader() if online else None),
+    )
     signals = signals or (HttpSignalCollector() if llm is None and not settings.demo else NoSignalCollector())
     llm_is_stand_in = llm is not None
     github = github or (GitHubCLI.discover() if llm is None and not settings.demo else GitHubCLI(None))
@@ -168,4 +183,5 @@ def build_services(
         signals=signals,
         github=github,
         sandbox=sandbox,
+        sources=sources,
     )

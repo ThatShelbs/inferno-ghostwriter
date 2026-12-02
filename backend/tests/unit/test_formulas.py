@@ -105,9 +105,11 @@ def test_formula_guide_names_every_chosen_part() -> None:
         "missing_examples": "",
         "verbatim_missing": "",
         "author_material": "",
+        "source_material": "",
         "anchors": "",
         "texture": "",
         "author_material_check": "",
+        "source_material_check": "",
     }
     for template in ("plan", "draft", "critique"):
         assert "Opener: Joke: the confession." in render(template, **settings, **extra)

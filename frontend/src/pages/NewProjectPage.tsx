@@ -10,10 +10,12 @@ import { emptyBrandKit, isEmptyBrandKit } from '../lib/brandKit'
 import { DialsFields } from '../components/DialsFields'
 import { FormulaFields } from '../components/FormulaFields'
 import { OpeningFields } from '../components/OpeningFields'
+import { SourcesField } from '../components/SourcesField'
 import { Button, Card, Field, Notice, PageHeader, Select, Switch, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { BAKE_OFF_PROMPT, BAKE_OFF_SCENARIOS } from '../lib/experiment'
 import { useHotkey } from '../lib/hotkeys'
+import { hasProblem, toSourceIn, type SourceDraft } from '../lib/sources'
 
 const EXAMPLE = `Why most A/B tests at big companies are underpowered
 - story: the test that "won" and then quietly lost
@@ -44,6 +46,7 @@ export function NewProjectPage() {
   const [runCode, setRunCode] = useState(true)
   const { data: appSettings } = useSettings()
   const [interviewChoice, setInterview] = useState<boolean | null>(null)
+  const [sources, setSources] = useState<SourceDraft[]>([])
   const set = (patch: Partial<DialsState>) => setDials((d) => ({ ...d, ...patch }))
 
   // "Customize first" from Idea Lab: start from the idea's brief and article type, once, then it is the author's to change.
@@ -77,6 +80,7 @@ export function NewProjectPage() {
           ? { experiment: { prompt: prompt.trim(), run_code: runCode, scenarios: BAKE_OFF_SCENARIOS.filter((s) => scenarioIds.includes(s.id)) } }
           : {}),
         ...(isEmptyBrandKit(brandKit) ? {} : { brand_kit: brandKit }),
+        ...(sources.length ? { sources: sources.map(toSourceIn) } : {}),
         ...(seeded ? { idea_id: seeded } : {}),
       },
       {
@@ -85,7 +89,9 @@ export function NewProjectPage() {
     )
 
   // Ctrl/Cmd+Enter writes the post from anywhere on the page, including the prompt box.
-  const canSubmit = ready && prompt.trim().length >= 3 && !create.isPending
+  // A source that is still being checked or was found unreadable holds the post back (remove it or fix it first).
+  const sourcesOk = !hasProblem(sources) && !sources.some((s) => s.check === 'checking')
+  const canSubmit = ready && sourcesOk && prompt.trim().length >= 3 && !create.isPending
   useHotkey(
     'mod+enter',
     (event) => {
@@ -200,6 +206,16 @@ export function NewProjectPage() {
               )}
             </div>
           )}
+          <div className="space-y-3 rounded-xl border border-line px-4 py-3">
+            <div>
+              <p className="font-semibold">Sources (optional)</p>
+              <p className="text-sm text-muted">
+                Writing about something you built, a package, an article or a post you saw? Point to it and the post is built on what is really there: a public
+                GitHub repo, a folder or notebook on this computer, a web page or tweet, pasted text, or a screenshot.
+              </p>
+            </div>
+            <SourcesField sources={sources} setSources={setSources} />
+          </div>
           {mode === 'standard' && (
             <div className="flex items-center justify-between gap-4 rounded-xl border border-line px-4 py-3">
               <div>
@@ -216,7 +232,7 @@ export function NewProjectPage() {
             variant="flame"
             size="lg"
             icon={<Flame className="size-5" />}
-            disabled={!ready || prompt.trim().length < 3}
+            disabled={!ready || !sourcesOk || prompt.trim().length < 3}
             loading={create.isPending}
             title="Ctrl/Cmd + Enter"
           >

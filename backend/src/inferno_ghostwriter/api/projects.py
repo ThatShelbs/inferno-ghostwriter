@@ -49,6 +49,7 @@ from inferno_ghostwriter.api.schemas import (
     RevertIn,
     RevisionOut,
     RewriteIn,
+    SourceIn,
     TweakIn,
     WordsIn,
 )
@@ -67,6 +68,8 @@ from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.router import image_model
 from inferno_ghostwriter.services import Services
+from inferno_ghostwriter.sources.service import normalize_sources
+from inferno_ghostwriter.sources.types import SourceError
 from inferno_ghostwriter.voice import current_voice_profile
 from inferno_ghostwriter.voice.lessons import extract_lessons, record_lessons
 from inferno_ghostwriter.writer import (
@@ -217,10 +220,22 @@ async def start_generation(services: Services, project_id: int) -> str:
             ctx=ctx,
             links=services.links,
             sandbox=services.sandbox,
+            sources=services.source_context,
         ),
         project_id=project_id,
     )
     return job.id
+
+
+def _save_sources(services: Services, project: Project, specs: list[SourceIn]) -> None:
+    """Keep the sources the author sent (what was already read from an unchanged one is kept too)."""
+    assert project.id is not None
+    try:
+        project.sources = normalize_sources(
+            [s.model_dump() for s in specs], project.sources or [], storage=services.storage, project_id=project.id
+        )
+    except SourceError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
 
 async def start_interview(services: Services, project_id: int) -> str:
@@ -304,6 +319,16 @@ async def create_project(body: ProjectCreate, session: SessionDep, services: Ser
     session.commit()
     session.refresh(project)
     assert project.id is not None
+    if body.sources:
+        # Saved once the post has an id: a screenshot moves into the post's own folder.
+        try:
+            _save_sources(services, project, body.sources)
+        except HTTPException:
+            session.delete(project)
+            session.commit()
+            raise
+        session.add(project)
+        session.commit()
     if idea is not None:
         idea.state = "used"
         idea.project_id = project.id
@@ -383,7 +408,8 @@ async def generate(project_id: int, session: SessionDep, services: ServicesDep, 
     body = body or GenerateIn()
     persona_id = body.persona_id if body.persona_id is not None else project.persona_id
     _writable_persona(session, persona_id)
-    if body.persona_id is not None or body.prompt is not None or body.dials is not None or body.interview is not None:
+    changes = (body.persona_id, body.prompt, body.dials, body.interview, body.sources)
+    if any(change is not None for change in changes):
         _check_idle(services, project_id)
         project.persona_id = persona_id
         if body.prompt is not None:
@@ -392,6 +418,8 @@ async def generate(project_id: int, session: SessionDep, services: ServicesDep, 
             project.dials = body.dials.model_dump(exclude_none=True)
         if body.interview is not None:
             _save_interview(project, body.interview)
+        if body.sources is not None:
+            _save_sources(services, project, body.sources)
         project.updated_at = utcnow()
         session.add(project)
         session.commit()

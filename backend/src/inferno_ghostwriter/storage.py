@@ -29,6 +29,14 @@ class Storage:
     def export_dir(self, project_id: int) -> Path:
         return self._ensure(self.project_dir(project_id) / "exports")
 
+    def source_dir(self, project_id: int) -> Path:
+        """Screenshots the author attached as sources for this post."""
+        return self._ensure(self.project_dir(project_id) / "sources")
+
+    def source_upload_dir(self) -> Path:
+        """Screenshots uploaded on New post, before the post exists (moved into the post's folder when it is created)."""
+        return self._ensure(self.root / "source_uploads")
+
     @staticmethod
     def _ensure(path: Path) -> Path:
         path.mkdir(parents=True, exist_ok=True)

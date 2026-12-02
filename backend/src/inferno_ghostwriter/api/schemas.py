@@ -442,7 +442,7 @@ class FormulaOut(BaseModel):
     opener_note: str
     body_note: str
     closer_note: str
-    # The parts by name, e.g. "Tutorial · Cold open · Step by step".
+    # The parts by name, e.g. "Tutorial Â· Cold open Â· Step by step".
     label: str
     created_at: datetime
 
@@ -512,11 +512,71 @@ class ExperimentIn(BaseModel):
     run_code: bool = False
 
 
+SourceKind = Literal["github", "folder", "web", "text", "image"]
+SourceRole = Literal["auto", "mine", "about", "react"]
+MAX_POST_SOURCES = 6
+
+
+class SourceIn(BaseModel):
+    """One thing the post is about. ``ref`` is a GitHub or web address or a folder path, ``text`` is pasted text,
+    ``file_id`` is an uploaded screenshot. Send back a source's ``id`` to keep what was already read from it."""
+
+    id: str = Field("", max_length=40)
+    kind: SourceKind
+    ref: str = Field("", max_length=2000)
+    text: str = Field("", max_length=60000)
+    file_id: str = Field("", max_length=64)
+    # Who made it: auto lets the writer decide from the brief; mine = "I built"; about = someone else's; react = a response.
+    role: SourceRole = "auto"
+    note: str = Field("", max_length=500)
+
+
+class PostSourceOut(BaseModel):
+    id: str
+    kind: SourceKind
+    ref: str
+    text: str
+    file_id: str
+    role: SourceRole
+    note: str
+    label: str
+    # pending (not read yet) | ready | error
+    status: str
+    error: str = ""
+    warning: str = ""
+    summary: str = ""
+    # Exactly which files were read from a folder or repo, and what was skipped and why.
+    files_read: list[str] = Field(default_factory=list)
+    skipped: dict[str, int] = Field(default_factory=dict)
+    # Values that looked like keys or tokens and were blanked before anything was sent.
+    redacted: int = 0
+    read_at: str = ""
+
+
+class SourcePreviewOut(BaseModel):
+    kind: SourceKind
+    label: str
+    title: str
+    files_read: list[str]
+    skipped: dict[str, int]
+    redacted: int
+    characters: int
+    truncated: bool
+
+
+class SourceFileOut(BaseModel):
+    file_id: str
+    width: int
+    height: int
+
+
 class ProjectCreate(BaseModel):
     prompt: str = Field(min_length=3)
     persona_id: int | None = None
     dials: Dials = Field(default_factory=lambda: Dials())
     brand_kit: BrandKit | None = None
+    # What the post is about (a repo, folder, page, pasted text or screenshot); read before the plan is written.
+    sources: list[SourceIn] = Field(default_factory=list, max_length=MAX_POST_SOURCES)
     generate: bool = True
     # "ab" writes the post twice for a blind A/B test (see abtest.service) instead of once.
     mode: Literal["standard", "ab"] = "standard"
@@ -571,6 +631,8 @@ class GenerateIn(BaseModel):
     persona_id: int | None = None
     # The interview questions with the author's answers (an empty answer = skipped); [] clears the interview.
     interview: list[InterviewAnswer] | None = None
+    # The post's sources; [] removes them all, None keeps them as they are.
+    sources: list[SourceIn] | None = Field(None, max_length=MAX_POST_SOURCES)
 
 
 class InterviewAnswer(BaseModel):
@@ -1059,6 +1121,7 @@ class ProjectOut(BaseModel):
     fidelity: dict[str, Any] | None
     authenticity: dict[str, Any] | None
     interview: list[InterviewAnswer]
+    sources: list[PostSourceOut]
     social: dict[str, Any] | None
     pinned_titles: list[str]
     brand_kit: BrandKit

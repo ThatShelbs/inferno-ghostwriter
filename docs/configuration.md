@@ -139,6 +139,19 @@ gh auth login --web --git-protocol https
 
 The app runs `gh` and `git` as separate programs with prompts turned off and without its own API keys in their environment; it never reads or stores a GitHub token. The export dialog shows who is signed in. Without the CLI you can still build and download kits.
 
+## Sources
+
+[Sources](sources.md) (a repo, folder, page, tweet, pasted text or screenshot a post is written about) need no setup: GitHub repos are public-only and cloned with your own `git`, and nothing uses a token. These are tuning knobs, set as environment variables (prefix `INFERNO_GHOSTWRITER_`) like the other settings in `config.py`:
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `effort_sources` | `low` | Thinking effort of the one call that digests a large source (and the one that reads a screenshot) |
+| `source_max_files` | `60` | Most files read from one folder or repo |
+| `source_max_file_chars` | `12000` | Most characters read from one file |
+| `source_max_chars` | `60000` | Most characters read from one source in total |
+
+A post can use up to 6 sources. A source under 8,000 characters is passed to the writer as written, with no digest call.
+
 ## Command line
 
 ```bash

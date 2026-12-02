@@ -23,6 +23,7 @@ from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageService
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLM
 from inferno_ghostwriter.prompts import render
+from inferno_ghostwriter.sources.format import format_source_material
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons, record_feedback
 from inferno_ghostwriter.voice.playbook import format_playbook
@@ -188,6 +189,8 @@ async def tweak_post(
             images=_image_list(image_rows),
             room_for_images=max(0, MAX_NEW_IMAGES_TOTAL - len(image_rows)),
             other_post=_other_post(other_post),
+            # The post is about this material: an edit must keep every claim about it accurate.
+            source_material=format_source_material(project.sources),
             **prompt_settings(dials),
         ),
         schema=PostEdits,

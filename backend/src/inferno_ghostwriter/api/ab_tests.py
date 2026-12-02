@@ -19,7 +19,7 @@ from inferno_ghostwriter.abtest.service import (
     variant_id,
 )
 from inferno_ghostwriter.api.deps import ServicesDep, SessionDep, project_or_404
-from inferno_ghostwriter.api.projects import _writable_persona, image_out, project_images
+from inferno_ghostwriter.api.projects import _save_sources, _writable_persona, image_out, project_images
 from inferno_ghostwriter.api.schemas import ABAdoptIn, ABAdoptOut, ABDecideIn, ABTestOut, ABTweakOut, ABVariantOut, GenerateIn, JobOut
 from inferno_ghostwriter.db import ABTest, Project, utcnow
 from inferno_ghostwriter.writer import word_count
@@ -93,12 +93,14 @@ async def create_ab_test(project_id: int, session: SessionDep, services: Service
     body = body or GenerateIn()
     persona_id = body.persona_id if body.persona_id is not None else project.persona_id
     _writable_persona(session, persona_id)
-    if body.persona_id is not None or body.prompt is not None or body.dials is not None:
+    if body.persona_id is not None or body.prompt is not None or body.dials is not None or body.sources is not None:
         project.persona_id = persona_id
         if body.prompt is not None:
             project.prompt = body.prompt.strip()
         if body.dials is not None:
             project.dials = body.dials.model_dump(exclude_none=True)
+        if body.sources is not None:
+            _save_sources(services, project, body.sources)
         project.updated_at = utcnow()
         session.add(project)
         session.commit()
