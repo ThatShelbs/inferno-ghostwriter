@@ -148,6 +148,16 @@ class ImageTextEdits(BaseModel):
     edits: list[TextEdit] = Field(description="Surgical edits to text that described the old image; empty when nothing refers to it.")
 
 
+class ExampleCode(BaseModel):
+    """A short runnable example on a real dataset that draws one chart (an illustrative chart turned hands-on)."""
+
+    code: str = Field(
+        description="The complete runnable Python script, no Markdown fences. Loads a real public dataset and draws ONE chart."
+    )
+    lead_in: str = Field(description="One sentence in the author's voice that introduces the example and the dataset, ending in a period.")
+    summary: str = Field(description="One plain sentence telling the author what dataset and library the example uses.")
+
+
 class ImagePlacement(BaseModel):
     kind: Literal["illustration", "diagram", "chart", "icon"] = Field(description="The image that adds the most value here.")
     purpose: str = Field(description="The value this image adds for the reader, in one sentence.")

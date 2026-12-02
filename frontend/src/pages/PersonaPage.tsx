@@ -301,12 +301,12 @@ function SettingsTab({ persona }: { persona: PersonaOut }) {
               <option value="no">No code</option>
             </Select>
           </Field>
-          <Field label="Hands-on charts" htmlFor="p-handson">
+          <Field label="Chart data" htmlFor="p-handson">
             <Select id="p-handson" value={draft.default_hands_on_charts} onChange={(e) => set({ default_hands_on_charts: e.target.value as HandsOnCharts })}>
               <option value="auto">Automatic</option>
-              <option value="lots">Lots</option>
-              <option value="few">A few</option>
-              <option value="none">None</option>
+              <option value="lots">Real datasets</option>
+              <option value="few">A few real, the rest illustrative</option>
+              <option value="none">Illustrative only</option>
             </Select>
           </Field>
           <Field label="Platform" htmlFor="p-platform">

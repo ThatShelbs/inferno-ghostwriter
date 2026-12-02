@@ -254,6 +254,29 @@ describe('hands-on data viz card', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/images/9/redraw')).toBe(true))
   })
 
+  it('labels real data and switches the chart to illustrative data', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify({ id: 'job2', kind: 'chart_data', status: 'running' })))
+    renderCard(handsOn())
+    expect(screen.getByText(/Real data · code/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Use illustrative data' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/projects/3/chart-data')).toBe(true))
+    const call = fetchMock.mock.calls.find(([url]) => url === '/api/projects/3/chart-data')
+    expect(JSON.parse(String(call?.[1]?.body))).toEqual({ image_ids: [9], mode: 'illustrative' })
+  })
+
+  it('labels an illustrative chart and offers a real dataset', async () => {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => new Response(JSON.stringify({ id: 'job3', kind: 'chart_data', status: 'running' })))
+    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Chart' }))
+    expect(screen.getByText('Chart · Illustrative data')).toBeInTheDocument()
+    expect(screen.getByLabelText("Where this chart's numbers come from")).toHaveTextContent('Made-up values')
+    await userEvent.click(screen.getByRole('button', { name: 'Use a real dataset' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/projects/3/chart-data')).toBe(true))
+  })
+
   it('points to Settings when running code is off', () => {
     renderCard(handsOn({ status: 'error', url: null, error: 'Running example code is off. Turn on “Run example code” in Settings to draw this chart.' }))
     expect(screen.getByRole('link', { name: 'Open Settings' })).toHaveAttribute('href', '/settings')

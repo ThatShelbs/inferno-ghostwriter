@@ -22,6 +22,21 @@ export const KIND_LABEL: Record<string, string> = {
   hands_on_viz: 'Hands-on data viz',
 }
 
+/**
+ * Where a chart's numbers come from, in words the author can act on. Real data is drawn by running code on a real dataset;
+ * illustrative data is made up to show the idea. `null` for every other image.
+ */
+export function dataBadge(image: Pick<ImageOut, 'kind' | 'data_origin'>): { label: string; real: boolean } | null {
+  if (image.kind === 'hands_on_viz' || image.data_origin === 'real') return { label: 'Real data · code', real: true }
+  if (image.kind === 'chart' && image.data_origin === 'illustrative') return { label: 'Illustrative data', real: false }
+  return null
+}
+
+/** A chart the author can switch between real and illustrative data. */
+export function isSwitchableChart(image: Pick<ImageOut, 'kind' | 'provider'>): boolean {
+  return (image.kind === 'chart' || image.kind === 'hands_on_viz') && !['upload', 'placeholder', ''].includes(image.provider)
+}
+
 /** One label everywhere: the server's, else the fallback table. */
 export function kindLabel(image: Pick<ImageOut, 'kind' | 'kind_label'>): string {
   return image.kind_label || KIND_LABEL[image.kind] || image.kind

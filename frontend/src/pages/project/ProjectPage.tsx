@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { Dices, Eye, FileDown, PencilLine, Pin, RefreshCw, Save } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
-import { useParams, useSearchParams } from 'react-router'
+import { Link, useParams, useSearchParams } from 'react-router'
 
 import { errorText } from '../../api/client'
 import { keys, useABTestMutations, usePersonas, useProject, useProjectMutations } from '../../api/hooks'
@@ -206,6 +206,19 @@ function DialsSummary({ project, onEdit, disabled }: { project: ProjectOut; onEd
         <p>
           <span className="text-muted">Formula:</span> {d.formula_label}
           {d.article_type_detected ? ' (type read from your brief)' : ''}
+        </p>
+      )}
+      {d.hands_on_reason && (
+        <p>
+          <span className="text-muted">Chart data:</span> {d.hands_on_reason}
+          {d.hands_on_blocked && (
+            <>
+              {' '}
+              <Link to="/settings" className="font-semibold underline">
+                Open Settings
+              </Link>
+            </>
+          )}
         </p>
       )}
       <p>

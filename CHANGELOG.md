@@ -6,12 +6,15 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Added
 
+- **Real data or illustrative data, chosen smartly and switchable.** Charts are drawn from a real dataset (by running example code) when the post is hands-on or your brief says to analyze a real dataset, and from clearly labeled illustrative (made-up) values everywhere else. Every chart card says which (*Real data · code* or *Illustrative data*); switch one with *Use a real dataset* / *Use illustrative data*, all of them in Image studio, or with the new **Chart data** dial. The post page explains why the app chose what it did. See `docs/images.md#real-data-or-illustrative-data`.
+
 - **Dogs, and a people-first cast.** Characters in memes and similar images are now people about 75% of the time and dogs 25%; the ghost, robots and others appear only when you ask for them in a note, a Redraw options cast pin or Priorities. New friendly `dog` figure.
 - **Image studio**: one dialog to steer every image in a post. Start the whole set over with all-new ideas (optionally steered by a written note), keep each idea and only redraw it, give each slot its own idea, colours and model (or set them for all slots at once), draw a single slot alone, or replace one image with its next idea. A middle slot can now be any of the meme formats. A **Priorities** tab holds a chip chart of styles, formats and looks to prefer or avoid, saved per post or as the persona's default. See `docs/images.md`.
 - **Next idea** button on every image card that has an untried idea.
 
 ### Fixed
 
+- **Illustrative charts no longer claim a dataset.** A chart drawn from made-up values could be captioned "data: Vega Movies via vega_datasets"; such source claims are now removed and the caption says "illustrative data". A brief that asks for a real dataset now gets real-dataset charts instead of silently falling back to made-up numbers.
 - **Pasting into Medium no longer fails on images ("Uh oh").** The *Copy* export embedded each full-size PNG; it now shrinks images to at most 1400 px wide (PNG or JPEG, whichever is smaller). The zip keeps the originals.
 
 ### Changed

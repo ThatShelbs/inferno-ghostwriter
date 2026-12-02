@@ -96,6 +96,24 @@ class BodyContext:
     reference: bytes | None = None
 
 
+_SOURCE_CLAIM = re.compile(
+    r"^\s*(?:data(?:set)?|source|records?)\s*:|\bvia\s+\w*_?datasets?\b|\bvega[_ ]datasets?\b"
+    r"|\b(?:records?|dataset)\b.{0,60}\bunavailable\b|\boriginal illustrative values\b",
+    re.IGNORECASE,
+)
+
+
+def clean_chart_caption(caption: str, illustrative: bool) -> str:
+    """An illustrative chart never names a dataset or source for its made-up values; it says so plainly instead."""
+    if not illustrative:
+        return caption
+    parts = [p.strip() for p in re.split(r"[;\n]|(?<=[.!?])\s+", caption) if p.strip()]
+    kept = [p for p in parts if not _SOURCE_CLAIM.search(p)]
+    text = "; ".join(kept).strip(" ;")
+    text = re.sub(r"\(\s*illustrative data\s*\)", "", text, flags=re.IGNORECASE).strip(" ;")
+    return f"{text} (illustrative data)" if text else "Illustrative data"
+
+
 def _canvas(svg: str) -> tuple[int, int]:
     match = re.search(r'viewBox="\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)', svg)
     return (round(float(match.group(1))), round(float(match.group(2)))) if match else (1600, 900)
@@ -438,9 +456,7 @@ class BodyRoom:
                 ChartSpec,
                 lambda c, _last: vega_to_png(c.vega_lite_json, palette=palette, scheme=scheme, illustrative=c.data_is_illustrative),
             )
-            caption = chart.caption
-            if chart.data_is_illustrative and "illustrative" not in caption.lower():
-                caption = f"{caption} (illustrative data)"
+            caption = clean_chart_caption(chart.caption, chart.data_is_illustrative)
             return Drawn(png, w, h, "vega-lite", chart.vega_lite_json, chart.alt, caption)
 
         check = KINDS[kind].lint if kind in KINDS else None

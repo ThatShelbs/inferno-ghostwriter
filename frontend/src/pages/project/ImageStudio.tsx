@@ -1,4 +1,4 @@
-import { ChevronDown, Dices, SlidersHorizontal } from 'lucide-react'
+import { ChevronDown, Database, Dices, FlaskConical, SlidersHorizontal } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
 import { errorText } from '../../api/client'
@@ -7,6 +7,7 @@ import type { ImageFormatOut, ImageOut, ProjectOut, RemixDimensionOut } from '..
 import { Button, Dialog, Field, Input, Notice, Select, Switch, Textarea } from '../../components/ui'
 import { Tabs } from '../../components/tabs'
 import { cx } from '../../lib/cx'
+import { isSwitchableChart } from '../../lib/imageRoom'
 import { panelDomId } from '../../lib/tabs'
 import {
   AUTO,
@@ -56,7 +57,7 @@ export function ImageStudio({
   const [tab, setTab] = useState<StudioTab>('slots')
   const images = useMemo(() => drawable(project.images ?? []), [project.images])
   const models = useImageModels()
-  const { redrawAll } = useImageMutations(project.id)
+  const { redrawAll, chartData } = useImageMutations(project.id)
   const { data: dimensions = [] } = useRemixOptions(open)
   const memeBank = useImageFormats('meme', '', open)
   // Only what the author changed is stored; every slot of the post has a draft (a slot that appeared later starts plain).
@@ -76,6 +77,19 @@ export function ImageStudio({
         onClose()
       },
     })
+
+  const charts = (project.images ?? []).filter(isSwitchableChart)
+  const real = charts.filter((c) => c.kind === 'hands_on_viz').length
+  const switchAll = (mode: 'real' | 'illustrative') =>
+    chartData.mutate(
+      { mode, image_ids: [] },
+      {
+        onSuccess: (job) => {
+          onStarted(job.id)
+          onClose()
+        },
+      },
+    )
 
   return (
     <Dialog open={open} onClose={onClose} title="Image studio" huge>
@@ -148,6 +162,38 @@ export function ImageStudio({
                   fresh={fresh}
                   onChange={(change) => setEdits(applyToAll(drafts, change))}
                 />
+
+                {charts.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken p-3" aria-label="Chart data">
+                    <p className="min-w-0 flex-1 text-sm">
+                      <span className="font-semibold">Chart data:</span> {real} of {charts.length} {charts.length === 1 ? 'chart uses' : 'charts use'} real data
+                      (code run on a real dataset); the rest are illustrative (made-up values that show the idea).
+                    </p>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Database className="size-4" />}
+                      loading={chartData.isPending}
+                      disabled={real === charts.length}
+                      onClick={() => switchAll('real')}
+                      title="Add a short example on a real dataset above each illustrative chart and draw it by running the code"
+                    >
+                      Make all real data
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<FlaskConical className="size-4" />}
+                      loading={chartData.isPending}
+                      disabled={real === 0}
+                      onClick={() => switchAll('illustrative')}
+                      title="Draw every real-data chart from made-up values instead; the code stays in the post"
+                    >
+                      Make all illustrative
+                    </Button>
+                    {chartData.error && <Notice tone="error">{errorText(chartData.error)}</Notice>}
+                  </div>
+                )}
 
                 <ul className="space-y-2" aria-label="Slots">
                   {images.map((image) => (

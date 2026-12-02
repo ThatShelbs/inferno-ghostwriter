@@ -18,7 +18,7 @@ export const TOPICS = [
 export type Education = 'beginner' | 'intermediate' | 'expert'
 export type Platform = 'medium' | 'substack' | 'linkedin' | 'x' | 'gumroad' | 'markdown'
 export type IncludeCode = 'auto' | 'yes' | 'no'
-/** Hands-on charts: images made by running the example code above them ('auto' decides from the article type). */
+/** Chart data: 'lots' | 'few' draw charts by running example code on a real dataset, 'none' makes them illustrative; 'auto' decides from the brief and article type. */
 export type HandsOnCharts = 'auto' | 'lots' | 'few' | 'none'
 
 export const PLATFORMS: [Platform, string][] = [

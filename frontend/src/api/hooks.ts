@@ -8,6 +8,7 @@ import type {
   ABDecideIn,
   ABTestOut,
   AddImageIn,
+  ChartDataIn,
   AuthStatusOut,
   AuthTestOut,
   BaselineDiffOut,
@@ -743,6 +744,13 @@ export function useImageMutations(projectId: number) {
           pitch_hook: picks.pitchHook ?? null,
           concept_edit: picks.conceptEdit ?? null,
         }),
+    }),
+    /**
+     * Switch charts between real data (example code run on a real dataset) and illustrative data (made-up values).
+     * Name the charts in `image_ids`, or leave it empty for every chart of the post that is not already in that mode.
+     */
+    chartData: useMutation({
+      mutationFn: (body: ChartDataIn) => api.post<JobOut>(`/api/projects/${projectId}/chart-data`, body),
     }),
     /** Make an image extend an earlier one; it is drawn again from that image's data and look. */
     buildOn: useMutation({

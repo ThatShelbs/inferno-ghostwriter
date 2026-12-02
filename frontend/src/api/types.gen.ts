@@ -156,6 +156,12 @@ export interface BuildsOnIn {
   slot_id: string;
 }
 
+export interface ChartDataIn {
+  mode: "real" | "illustrative";
+  image_ids?: number[];
+  instruction?: string;
+}
+
 export interface ConceptEditIn {
   hook?: string;
   concept?: string;
@@ -611,6 +617,7 @@ export interface ImageHistoryOut {
 }
 
 export interface ImageOut {
+  data_origin?: string;
   id: number;
   slot_id: string;
   position: number;

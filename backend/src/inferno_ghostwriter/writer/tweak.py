@@ -50,6 +50,7 @@ TEXT_JOBS = (
     "ab_generate",
     "ab_decide",
     "add_image",
+    "chart_data",
     "interview",
     "run_experiment",
 )

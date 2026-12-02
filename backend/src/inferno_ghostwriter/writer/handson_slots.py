@@ -44,9 +44,15 @@ GUIDES = {
     "none": "Do not use the `hands_on_viz` kind.",
 }
 
+# Said to the planner at every level: two honest ways to make a chart, never mixed up.
+CHART_DATA_RULE = (
+    "A `chart` image is illustrative: its values are made up to show the idea exactly, and it never names a real dataset, "
+    "library or source for them. Real data is only ever drawn by a `hands_on_viz` image."
+)
+
 
 def guide(level: str) -> str:
-    return GUIDES.get(level, GUIDES["none"])
+    return f"{GUIDES.get(level, GUIDES['none'])} {CHART_DATA_RULE}"
 
 
 def draws_chart(block: CodeBlock) -> bool:
