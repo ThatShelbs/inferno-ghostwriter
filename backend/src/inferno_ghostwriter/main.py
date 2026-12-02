@@ -14,7 +14,20 @@ from sqlmodel import Session, select
 
 from inferno_ghostwriter import __version__
 from inferno_ghostwriter.abtest.service import fail_interrupted
-from inferno_ghostwriter.api import ab_tests, evolution, formulas, idea_lab, insights, jobs, kit, personas, projects, references, system
+from inferno_ghostwriter.api import (
+    ab_tests,
+    evolution,
+    formulas,
+    idea_lab,
+    insights,
+    jobs,
+    kit,
+    personas,
+    projects,
+    references,
+    sources,
+    system,
+)
 from inferno_ghostwriter.authenticity import local_detector
 from inferno_ghostwriter.config import Settings, get_settings
 from inferno_ghostwriter.db import Persona
@@ -22,6 +35,7 @@ from inferno_ghostwriter.evolution import fail_analyzing
 from inferno_ghostwriter.example import ExampleError, seed_example
 from inferno_ghostwriter.idealab import fail_interrupted as fail_interrupted_brainstorms
 from inferno_ghostwriter.services import Services, build_services
+from inferno_ghostwriter.sources.image import prune_uploads
 from inferno_ghostwriter.writer.references import fail_pending as fail_pending_references
 
 log = logging.getLogger("inferno_ghostwriter")
@@ -46,6 +60,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         fail_analyzing(services.engine)
         fail_interrupted(services.engine)
         fail_interrupted_brainstorms(services.engine)
+        prune_uploads(services.storage)
         await _seed_demo(settings, services)
         yield
         await services.jobs.shutdown()
@@ -54,7 +69,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     app = FastAPI(title="Inferno Ghostwriter", version=__version__, lifespan=lifespan)
     app.state.services = services
-    for module in (system, personas, insights, projects, ab_tests, references, kit, formulas, evolution, idea_lab, jobs):
+    for module in (system, personas, insights, projects, ab_tests, references, sources, kit, formulas, evolution, idea_lab, jobs):
         app.include_router(module.router)
     _mount_frontend(app, settings.frontend_dist)
     return app

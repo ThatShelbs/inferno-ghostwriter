@@ -497,6 +497,29 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return _twin_verdicts(prompt)
     if name == "InterviewQuestions":
         return {"questions": DEMO_INTERVIEW}
+    if name == "SourceDigest":
+        found = re.search(r"^Source: (.+) \((\w+)\)$", prompt, re.MULTILINE)
+        label, kind = (found.group(1), found.group(2)) if found else ("the source", "source")
+        return {
+            "what_it_is": f"{label} is a {kind} source: a small, well-organized project with a clear purpose.",
+            "how_it_works": "It has a short README, a main module and a few helpers that fit together in a straight line.",
+            "key_points": [
+                f"{label} does one thing well",
+                "It ships with a README that explains the first run",
+                "Its main module is under 200 lines",
+            ],
+            "code_snippets": [],
+            "quotes": [],
+            "caveats": ["It has no tests yet"],
+            "angles": ["Why small tools beat big ones", "What building it taught the author"],
+        }
+    if name == "ScreenshotReading":
+        return {
+            "transcript": "Shipping a data tool is easy. Getting anyone to read the README is the hard part.",
+            "author": "A developer (@dev)",
+            "what_it_shows": "A post on a social network with a few thousand likes.",
+            "details": ["About 4,200 likes", "Posted this week"],
+        }
     if name == "HandsOnFix":
         return {"code": experiment_code("matplotlib"), "what_changed": "Loaded the data from the packaged copy."}
     if name == "ImageTextEdits":

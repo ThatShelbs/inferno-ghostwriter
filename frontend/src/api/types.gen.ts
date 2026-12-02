@@ -145,6 +145,10 @@ export interface Body_upload_samples_api_personas__persona_id__samples_post {
   kind?: "own" | "influence";
 }
 
+export interface Body_upload_screenshot_api_source_files_post {
+  file: string;
+}
+
 export interface BrandKit {
   style?: string;
   palette?: string[];
@@ -392,6 +396,7 @@ export interface GenerateIn {
   dials?: Dials | null;
   persona_id?: number | null;
   interview?: InterviewAnswer[] | null;
+  sources?: SourceIn[] | null;
 }
 
 export interface GitHubStatusOut {
@@ -967,6 +972,25 @@ export interface PostPoint {
   critique: number | null;
 }
 
+export interface PostSourceOut {
+  id: string;
+  kind: "github" | "folder" | "web" | "text" | "image";
+  ref: string;
+  text: string;
+  file_id: string;
+  role: "auto" | "mine" | "about" | "react";
+  note: string;
+  label: string;
+  status: string;
+  error?: string;
+  warning?: string;
+  summary?: string;
+  files_read?: string[];
+  skipped?: Record<string, number>;
+  redacted?: number;
+  read_at?: string;
+}
+
 export interface PriorityTagOut {
   id: string;
   label: string;
@@ -980,6 +1004,7 @@ export interface ProjectCreate {
   persona_id?: number | null;
   dials?: Dials;
   brand_kit?: BrandKit | null;
+  sources?: SourceIn[];
   generate?: boolean;
   mode?: "standard" | "ab";
   idea_id?: number | null;
@@ -1007,6 +1032,7 @@ export interface ProjectOut {
   fidelity: Record<string, unknown> | null;
   authenticity: Record<string, unknown> | null;
   interview: InterviewAnswer[];
+  sources: PostSourceOut[];
   social: Record<string, unknown> | null;
   pinned_titles: string[];
   brand_kit: BrandKit;
@@ -1299,9 +1325,36 @@ export interface SlotPlanIn {
   model?: "auto" | "claude" | "codex" | "gemini" | null;
 }
 
+export interface SourceFileOut {
+  file_id: string;
+  width: number;
+  height: number;
+}
+
+export interface SourceIn {
+  id?: string;
+  kind: "github" | "folder" | "web" | "text" | "image";
+  ref?: string;
+  text?: string;
+  file_id?: string;
+  role?: "auto" | "mine" | "about" | "react";
+  note?: string;
+}
+
 export interface SourceOut {
   title: string;
   url: string;
+}
+
+export interface SourcePreviewOut {
+  kind: "github" | "folder" | "web" | "text" | "image";
+  label: string;
+  title: string;
+  files_read: string[];
+  skipped: Record<string, number>;
+  redacted: number;
+  characters: number;
+  truncated: boolean;
 }
 
 export interface SurpriseOut {

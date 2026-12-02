@@ -155,6 +155,8 @@ class Project(SQLModel, table=True):
     idea_id: int | None = None
     # The optional interview (see writer.interview): [{question, answer}]; answered ones are woven into the post.
     interview: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
+    # Material the post is about (see sources/): a repo, folder, web page, pasted text or screenshot, each with its digest.
+    sources: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
     # The hands-on kit (see kit/): its design, settings and, once pushed, its GitHub repository. None = never built.
     kit: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     # A library bake-off (see experiments/): one prompt, one answer per scenario, each run for real. None = not an experiment.

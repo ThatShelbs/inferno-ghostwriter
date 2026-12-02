@@ -1,9 +1,11 @@
 import { Check, Loader2 } from 'lucide-react'
 
-import type { JobState } from '../../api/useJob'
+import type { JobState, SourceProgress } from '../../api/useJob'
 import { Article } from '../../components/Article'
 import { Card, ProgressBar } from '../../components/ui'
 import { cx } from '../../lib/cx'
+
+const READING = 'Reading your sources'
 
 const STEPS = [
   { label: 'Plan', until: 0.12 },
@@ -14,8 +16,21 @@ const STEPS = [
   { label: 'Ready', until: 1.01 },
 ]
 
+/** The steps shown for this job: reading the author's sources comes first, and only when the post has any. */
+function stepsFor(job: Pick<JobState, 'sources'>) {
+  return job.sources?.length ? [{ label: READING, until: 0.03 }, ...STEPS] : STEPS
+}
+
+function sourceLine(s: SourceProgress) {
+  if (s.status === 'error') return `${s.label}: ${s.error || 'could not be read'}`
+  if (s.status !== 'ready') return `${s.label}: reading…`
+  const files = s.files ? ` (${s.files} file${s.files === 1 ? '' : 's'})` : ''
+  return `${s.label}${files}${s.warning ? ` · ${s.warning}` : ''}`
+}
+
 export function GenerationView({ job }: { job: JobState }) {
-  const active = STEPS.findIndex((s) => job.progress < s.until)
+  const steps = stepsFor(job)
+  const active = steps.findIndex((s) => job.progress < s.until)
   const critique = job.critique
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
@@ -44,16 +59,18 @@ export function GenerationView({ job }: { job: JobState }) {
           <ProgressBar value={job.progress} label="Post progress" />
           <p className="text-sm text-muted">{job.message}</p>
           <ol className="space-y-2">
-            {STEPS.map((step, i) => (
-              <li key={step.label} className="flex items-center gap-2 text-sm">
-                {i < active || job.status === 'succeeded' ? (
-                  <Check className="size-4 text-success" aria-hidden />
-                ) : i === active ? (
-                  <Loader2 className="size-4 animate-spin text-accent" aria-hidden />
-                ) : (
-                  <span className="size-4 rounded-full border border-line" aria-hidden />
-                )}
-                <span className={cx(i === active ? 'font-semibold' : i > active ? 'text-muted' : '')}>
+            {steps.map((step, i) => (
+              <li key={step.label} className="flex items-start gap-2 text-sm">
+                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
+                  {i < active || job.status === 'succeeded' ? (
+                    <Check className="size-4 text-success" aria-hidden />
+                  ) : i === active ? (
+                    <Loader2 className="size-4 animate-spin text-accent" aria-hidden />
+                  ) : (
+                    <span className="size-4 rounded-full border border-line" aria-hidden />
+                  )}
+                </span>
+                <div className={cx(i === active ? 'font-semibold' : i > active ? 'text-muted' : '')}>
                   {step.label}
                   {step.label === 'Sources & quotes' && job.references && (
                     <span className="text-muted">
@@ -61,7 +78,16 @@ export function GenerationView({ job }: { job: JobState }) {
                       · {job.references.ready} of {job.references.total} added
                     </span>
                   )}
-                </span>
+                  {step.label === READING && (
+                    <ul className="mt-1 space-y-0.5 text-xs font-normal text-muted">
+                      {job.sources?.map((s) => (
+                        <li key={s.id} className={s.status === 'error' ? 'text-danger' : ''}>
+                          {sourceLine(s)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </li>
             ))}
           </ol>

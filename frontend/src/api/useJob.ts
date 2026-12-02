@@ -32,10 +32,24 @@ export interface JobState {
   imagesReady: number[]
   /** How many references the references pass placed, once it has run. */
   references: { ready: number; total: number } | null
+  /** The post's sources and how reading them is going, once the job has started on them (null = the post has none). */
+  sources: SourceProgress[] | null
   /** What the job returned, once it succeeded. */
   result: Record<string, unknown> | null
   /** An A/B test writes two posts at once: each one's progress and draft, by position (left = Post 1). */
   lanes: Partial<Record<Lane, JobState>>
+}
+
+export interface SourceProgress {
+  id: string
+  kind: string
+  label: string
+  /** pending (being read) | ready | error */
+  status: string
+  files: number
+  summary: string
+  error: string
+  warning: string
 }
 
 export type Lane = 'left' | 'right'
@@ -51,6 +65,7 @@ export const initialJobState: JobState = {
   critique: null,
   imagesReady: [],
   references: null,
+  sources: null,
   result: null,
   lanes: {},
 }
@@ -78,6 +93,8 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
       return { ...state, critique: data as unknown as Critique }
     case 'references':
       return { ...state, references: { ready: Number(data.ready ?? 0), total: Number(data.total ?? 0) } }
+    case 'sources':
+      return { ...state, sources: Array.isArray(data.sources) ? (data.sources as SourceProgress[]) : state.sources }
     case 'image_ready':
       return { ...state, imagesReady: [...state.imagesReady, Number(data.image_id)] }
     case 'lane': {
@@ -104,7 +121,7 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
   }
 }
 
-const EVENT_TYPES = ['progress', 'draft_delta', 'draft_reset', 'voice_delta', 'plan', 'critique', 'references', 'image_ready', 'lane', 'status']
+const EVENT_TYPES = ['progress', 'draft_delta', 'draft_reset', 'voice_delta', 'plan', 'critique', 'references', 'sources', 'image_ready', 'lane', 'status']
 
 /**
  * Follow a background job over Server-Sent Events. Events carry a sequence id, so a
