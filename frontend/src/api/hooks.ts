@@ -69,6 +69,9 @@ import type {
   SecondaryStatusOut,
   SettingsIn,
   SettingsOut,
+  SourceFileOut,
+  SourceIn,
+  SourcePreviewOut,
   SurpriseOut,
   UploadResult,
   VoiceProfileOut,
@@ -450,6 +453,22 @@ export function useProjectMutations(projectId?: number) {
     remove: useMutation({
       mutationFn: (id: number) => api.del<void>(`/api/projects/${id}`),
       onSuccess: () => qc.invalidateQueries({ queryKey: keys.projects }),
+    }),
+  }
+}
+
+// -- Sources -----------------------------------------------------------------------
+
+/** Check a source before writing (no model call), and attach a screenshot until the post exists. */
+export function useSourceMutations() {
+  return {
+    preview: useMutation({ mutationFn: (source: SourceIn) => api.post<SourcePreviewOut>('/api/sources/preview', source) }),
+    uploadScreenshot: useMutation({
+      mutationFn: (file: File) => {
+        const form = new FormData()
+        form.append('file', file)
+        return api.post<SourceFileOut>('/api/source-files', form)
+      },
     }),
   }
 }

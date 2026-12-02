@@ -28,6 +28,7 @@ import { GenerationView } from './GenerationView'
 import { InterviewCard } from './InterviewCard'
 import { ImageCard } from './ImageCard'
 import { ReferenceLink, ReferencesCard } from './ReferencesCard'
+import { SourcesCard } from './SourcesCard'
 import { useReferenceActions } from './useReferenceActions'
 import { PostSettingsDialog } from './PostSettingsDialog'
 import { BriefCard, HistoryCard, ReviseCard } from './RevisePanel'
@@ -408,6 +409,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
           <HistoryCard project={project} busy={busy} dirty={dirty} />
         </RailGroup>
         <RailGroup id="sources" title="Sources & look" hint="References, brand kit">
+          <SourcesCard sources={project.sources ?? []} onEdit={onOpenSettings} disabled={busy} />
           <ReferencesCard project={project} actions={referenceActions} />
           <BrandKitCard project={project} disabled={busy} />
         </RailGroup>

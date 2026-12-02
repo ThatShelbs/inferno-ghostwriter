@@ -9,6 +9,7 @@ variants. Only then are the roles and the challenger's tweaks shown, and the aut
 from __future__ import annotations
 
 import asyncio
+import copy
 import logging
 import random
 import shutil
@@ -210,6 +211,11 @@ async def start_ab_test(services: Services, project_id: int) -> Job:
         session.flush()
         test.control_project_id, test.challenger_project_id = variants["control"].id, variants["challenger"].id
         session.add(test)
+        # A screenshot source belongs to a post's own folder, so each variant gets its own copy.
+        for variant in variants.values():
+            assert variant.id is not None
+            for png in services.storage.source_dir(project_id).glob("*.png"):
+                shutil.copyfile(png, services.storage.source_dir(variant.id) / png.name)
         session.commit()
         test_id = test.id
     assert test_id is not None
@@ -222,6 +228,8 @@ def _variant_base(host: Project, test: ABTest, role: str) -> dict[str, Any]:
         "prompt": host.prompt,
         "title": host.title,
         "pinned_titles": list(host.pinned_titles or []),
+        # Both posts are about the same material (what was already read from it comes along, so it is not digested twice).
+        "sources": copy.deepcopy(host.sources or []),
         "ab_test_id": test.id,
         "variant": role,
     }
@@ -294,6 +302,7 @@ async def run_ab_test(services: Services, test_id: int, ctx: JobContext) -> dict
             ctx=LaneReporter(ctx, lane, fractions),
             links=services.links,
             variation=variation if role == "challenger" else None,
+            sources=services.source_context,
         )
 
     await ctx.progress(0.01, "Writing two versions of your post")

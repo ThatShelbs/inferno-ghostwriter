@@ -19,6 +19,16 @@ describe('reduceJob', () => {
     expect(state.progress).toBe(1)
   })
 
+  it('tracks how reading the sources is going, and ignores a malformed event', () => {
+    expect(initialJobState.sources).toBeNull()
+    const one = { id: 'a', kind: 'github', label: 'o/r', status: 'pending', files: 0, summary: '', error: '', warning: '' }
+    let state = reduceJob(initialJobState, { type: 'sources', data: { sources: [one] } })
+    expect(state.sources).toEqual([one])
+    state = reduceJob(state, { type: 'sources', data: { sources: [{ ...one, status: 'ready', files: 12 }] } })
+    expect(state.sources?.[0]).toMatchObject({ status: 'ready', files: 12 })
+    expect(reduceJob(state, { type: 'sources', data: {} }).sources).toEqual(state.sources)
+  })
+
   it('records failures, critiques and finished images', () => {
     let state = reduceJob(initialJobState, { type: 'critique', data: { voice: 7, overall: 8 } })
     state = reduceJob(state, { type: 'references', data: { ready: 4, total: 5 } })

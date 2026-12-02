@@ -8,7 +8,7 @@ import logging
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from sqlalchemy import Engine
 from sqlmodel import Session, col, delete, select
@@ -28,6 +28,8 @@ from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.sandbox import Sandbox
+from inferno_ghostwriter.sources.format import format_source_material, source_material_check
+from inferno_ghostwriter.sources.types import SourceError
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons
 from inferno_ghostwriter.voice.playbook import format_playbook
@@ -37,6 +39,9 @@ from inferno_ghostwriter.writer.examples import add_example_slots, format_missin
 from inferno_ghostwriter.writer.humanize import humanize_post
 from inferno_ghostwriter.writer.links import LinkChecker, NoLinkChecker
 from inferno_ghostwriter.writer.schemas import ArticlePlan, Critique, ImageSlot, TitleOptions
+
+if TYPE_CHECKING:
+    from inferno_ghostwriter.sources.service import SourceContext
 
 log = logging.getLogger(__name__)
 
@@ -267,10 +272,12 @@ async def generate_article(
     links: LinkChecker | None = None,
     variation: Variation | None = None,
     sandbox: Sandbox | None = None,
+    sources: SourceContext | None = None,
 ) -> dict[str, Any]:
     """Write the project's post and draw its images. ``variation`` is set only for an A/B test's challenger.
 
-    ``sandbox`` runs example code (hands-on images, library experiments); None means code is never run."""
+    ``sandbox`` runs example code (hands-on images, library experiments); None means code is never run.
+    ``sources`` reads the repos, folders and pages the post is about; None means a post's sources are not read."""
     # expire_on_commit=False: these rows are read for the rest of the (long) job after the session closes.
     with Session(engine, expire_on_commit=False) as session:
         project = session.get(Project, project_id)
@@ -291,7 +298,19 @@ async def generate_article(
 
     try:
         return await _generate(
-            engine, llm, settings, images, project, persona, voice_profile, samples, ctx, links or NoLinkChecker(), variation, sandbox
+            engine,
+            llm,
+            settings,
+            images,
+            project,
+            persona,
+            voice_profile,
+            samples,
+            ctx,
+            links or NoLinkChecker(),
+            variation,
+            sandbox,
+            sources,
         )
     except Exception as exc:
         with Session(engine) as session:
@@ -382,9 +401,14 @@ async def write_post(
     variation: Variation | None = None,
     interview: list[dict[str, Any]] | None = None,
     extra_material: str = "",
+    sources: list[dict[str, Any]] | None = None,
+    source_block: str = "",
     keep_brief_blocks: bool = True,
 ) -> WrittenPost:
-    """Plan -> streamed draft -> critique/revise -> optional ``enrich`` pass (references). Images are a separate step."""
+    """Plan -> streamed draft -> critique/revise -> optional ``enrich`` pass (references). Images are a separate step.
+
+    ``source_block`` is the digested material the post is about (``sources.format``); ``sources`` are the same sources
+    again, for the editor's check against them."""
     exemplars = select_exemplars(prompt, samples)
     if variation is not None and variation.exemplar_ids:
         by_id = {s.id: s for s in samples}
@@ -394,13 +418,15 @@ async def write_post(
     profile = author_profile(samples, voice_profile.baseline_stylometrics)
     # ``extra_material`` is facts the writer must build on (an experiment's results); it rides with the author's own material.
     material = format_author_material(interview) + extra_material
+    # The sources sit apart from the author's own words: those are copied near verbatim, these are facts to get right.
+    source_material = source_block or format_source_material(sources)
 
     # 1. Plan
     await reporter.progress(0.03, "Planning the post")
     plan = await llm.structured(
         task="post plan",
         system=system,
-        prompt=render("plan", prompt=prompt, author_material=material, **settings_text),
+        prompt=render("plan", prompt=prompt, author_material=material, source_material=source_material, **settings_text),
         schema=ArticlePlan,
         effort=settings.effort_plan,
         usage=reporter.add_usage,
@@ -430,6 +456,7 @@ async def write_post(
             plan=json.dumps(plan.model_dump(exclude={"image_slots"}), indent=1),
             placeholders=placeholders,
             author_material=material,
+            source_material=source_material,
             anchors=format_anchor_block(
                 section_anchors(
                     plan.hook,
@@ -468,6 +495,7 @@ async def write_post(
                     ai_tells=scan(draft, profile).tells_text(),
                     texture=texture_report(draft, profile.texture).text(),
                     author_material_check=author_material_check(interview),
+                    source_material_check=source_material_check(sources) if source_block else "",
                     verbatim_missing=verbatim.format_missing(draft, prompt) if keep_brief_blocks else "",
                     callbacks=format_callbacks(plan),
                     missing_examples=format_missing_examples(draft),
@@ -597,11 +625,29 @@ async def _generate(
     links: LinkChecker,
     variation: Variation | None = None,
     sandbox: Sandbox | None = None,
+    sources: SourceContext | None = None,
 ) -> dict[str, Any]:
     from inferno_ghostwriter.writer import references  # imports this module
 
     assert project.id is not None
     project_id = project.id
+
+    # What the post is about is read first (and fails the post early, before any writing is paid for, if it cannot be).
+    source_block = ""
+    if project.sources:
+        if sources is None:
+            raise WriterError("This post has sources, but nothing is set up to read them.")
+        from inferno_ghostwriter.sources.service import prepare_sources  # it reads pages through this package
+
+        try:
+            source_block = await prepare_sources(ctx=sources, project_id=project_id, reporter=ctx)
+        except SourceError as exc:
+            raise WriterError(str(exc)) from exc
+        with Session(engine) as session:
+            fresh = session.get(Project, project_id)
+            if fresh is not None:
+                project = fresh
+    assert project.id is not None
     dials = resolve(
         Dials(**(project.dials or {})),
         persona,
@@ -675,6 +721,8 @@ async def _generate(
         variation=variation,
         interview=project.interview or None,
         extra_material=experiment_notes,
+        sources=project.sources or None,
+        source_block=source_block,
         keep_brief_blocks=experiment is None,
     )
     draft, plan, slots = post.markdown, post.plan, post.plan.image_slots

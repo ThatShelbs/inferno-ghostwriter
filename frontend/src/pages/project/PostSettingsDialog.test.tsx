@@ -71,4 +71,49 @@ describe('PostSettingsDialog', () => {
       dials: { humor: 8, audience: 'analytics leads', platform: 'x', revision_passes: 0 },
     })
   })
+
+  it("keeps the post's sources as they are, and clears them when the last one is removed", async () => {
+    const withSource = {
+      ...PROJECT,
+      sources: [
+        {
+          id: 's1',
+          kind: 'github',
+          ref: 'https://github.com/o/r',
+          text: '',
+          file_id: '',
+          role: 'about',
+          note: 'focus on the CLI',
+          label: 'o/r',
+          status: 'ready',
+        },
+      ],
+    } as unknown as ProjectOut
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/personas') return new Response(JSON.stringify([persona(1, 'Shelby', 2)]))
+      return new Response(JSON.stringify({ id: 'job9', kind: 'generate_post' }), { status: 202 })
+    })
+    const onStarted = vi.fn()
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <PostSettingsDialog project={withSource} open onClose={() => {}} onStarted={onStarted} />
+      </QueryClientProvider>,
+    )
+
+    await waitFor(() => expect(screen.getByRole('option', { name: 'Shelby' })).toBeInTheDocument())
+    expect(screen.getByText('o/r')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /Regenerate with these settings/ }))
+    await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(1))
+    const kept = fetchMock.mock.calls.find(([url]) => url === '/api/projects/7/generate')
+    // The saved id is sent back, so an unchanged source keeps what was read from it.
+    expect(JSON.parse(String(kept?.[1]?.body)).sources).toEqual([
+      { id: 's1', kind: 'github', ref: 'https://github.com/o/r', text: '', file_id: '', role: 'about', note: 'focus on the CLI' },
+    ])
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove o/r' }))
+    await userEvent.click(screen.getByRole('button', { name: /Regenerate with these settings/ }))
+    await waitFor(() => expect(onStarted).toHaveBeenCalledTimes(2))
+    const cleared = fetchMock.mock.calls.filter(([url]) => url === '/api/projects/7/generate')[1]
+    expect(JSON.parse(String(cleared?.[1]?.body)).sources).toEqual([])
+  })
 })

@@ -7,8 +7,10 @@ import type { InterviewAnswer, JobOut, ProjectOut } from '../../api/types.gen'
 import { DialsFields } from '../../components/DialsFields'
 import { FormulaFields } from '../../components/FormulaFields'
 import { OpeningFields } from '../../components/OpeningFields'
+import { SourcesField } from '../../components/SourcesField'
 import { Button, Dialog, Field, Notice, Select, Textarea } from '../../components/ui'
 import { planOutline } from '../../lib/outline'
+import { fromProject, toSourceIn, type SourceDraft } from '../../lib/sources'
 import { InterviewFields } from './InterviewCard'
 import { PLATFORMS, buildDials, dialsToState, emptyDials, shownDials, type DialsState, type Platform } from '../dials'
 
@@ -41,6 +43,7 @@ function SettingsForm({ project, onStarted }: { project: ProjectOut; onStarted: 
   const [dials, setDials] = useState<DialsState>(() => dialsToState(project.dials))
   const [showPlan, setShowPlan] = useState(false)
   const [answers, setAnswers] = useState<InterviewAnswer[]>(project.interview ?? [])
+  const [sources, setSources] = useState<SourceDraft[]>(() => fromProject(project.sources))
   const set = (patch: Partial<DialsState>) => setDials((d) => ({ ...d, ...patch }))
 
   const persona = personas.find((p) => p.id === personaId)
@@ -48,7 +51,9 @@ function SettingsForm({ project, onStarted }: { project: ProjectOut; onStarted: 
   const platform = dials.platform ?? (persona?.default_platform as Platform | undefined) ?? 'medium'
   const outline = planOutline(project.plan)
   const changedDials = Object.keys(buildDials(dials)).length > 0
-  const canWrite = prompt.trim().length >= 3 && !!persona?.voice_profile_version
+  // A source that is still being checked, or that was found unreadable, holds the rewrite back until it is fixed or removed.
+  const sourcesOk = !sources.some((s) => s.check === 'checking') && !sources.some((s) => s.check === 'error')
+  const canWrite = prompt.trim().length >= 3 && !!persona?.voice_profile_version && sourcesOk
 
   const body = () => {
     // revision_passes is not on the form; keep it if the post had one.
@@ -58,6 +63,8 @@ function SettingsForm({ project, onStarted }: { project: ProjectOut; onStarted: 
       persona_id: personaId,
       dials: { ...buildDials(dials), ...(passes !== undefined ? { revision_passes: Number(passes) } : {}) },
       ...(answers.length ? { interview: answers } : {}),
+      // Sent whenever the post has or had sources, so removing the last one clears it; an unchanged one keeps what was read.
+      ...(sources.length || project.sources?.length ? { sources: sources.map(toSourceIn) } : {}),
     }
   }
   const submit = () => generate.mutate(body(), { onSuccess: onStarted })
@@ -100,6 +107,15 @@ function SettingsForm({ project, onStarted }: { project: ProjectOut; onStarted: 
             </div>
             {answers.length > 0 && <InterviewFields answers={answers} onChange={setAnswers} idPrefix="settings-" />}
             {interview.error && <Notice tone="error">{errorText(interview.error)}</Notice>}
+          </div>
+          <div className="space-y-3 rounded-lg border border-line p-3">
+            <div>
+              <h3 className="font-bold">Sources (optional)</h3>
+              <p className="text-sm text-muted">
+                What the post is about: a repo, a folder, a page or tweet, pasted text, or a screenshot. They are read again each time you regenerate.
+              </p>
+            </div>
+            <SourcesField sources={sources} setSources={setSources} idPrefix="settings-" />
           </div>
           {outline && (
             <div className="rounded-lg border border-line">

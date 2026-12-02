@@ -70,6 +70,12 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(page.getByText(/Pitches ideas across .*Versus split/)).toBeVisible()
   await page.locator('#opening-style').selectOption({ label: 'Versus split · suits this post' })
   await expect(page.getByText('Two columns: before and after, myth and reality, the old way and the new.')).toBeVisible()
+  // Sources: something to write about (here pasted text; a repo, folder, page or screenshot work the same way)
+  await page.getByRole('button', { name: 'Paste text' }).click()
+  await page.getByLabel('Text to use as a source').fill('A tweet worth answering: "Nobody reads dashboards, they read the Slack summary."')
+  await page.getByRole('button', { name: 'Add this text' }).click()
+  await page.getByLabel(/relates to the post/).selectOption({ label: 'I am reacting to it' })
+  await expect(page.getByText('Pasted text').first()).toBeVisible()
   await shot(page, 'getting-started/09-customize')
   await page.getByRole('button', { name: /Write my post/ }).click()
   await expect(page.getByText('Writing your post')).toBeVisible()
@@ -77,6 +83,9 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   // Editor with inline, credited images
   await expect(page.getByRole('heading', { name: 'Title', exact: true })).toBeVisible({ timeout: 90_000 })
   await openRailGroups(page)
+  // The post remembers what it was written from
+  await expect(page.getByRole('heading', { name: 'What this post is about' })).toBeVisible()
+  await expect(page.getByText(/Pasted text · I am reacting to it/)).toBeVisible()
   await expect(page.getByRole('button', { name: /New options/ })).toBeVisible()
   await expect(postImages(page)).toHaveCount(4)
   await expect(page.getByText(/Author: E2E Writer; Made with Claude Opus 5\.5/).first()).toBeVisible()

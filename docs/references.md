@@ -1,6 +1,6 @@
 # References
 
-Every post includes real references that back it up and give the reader something to explore next. By default there are at least five, chosen from five kinds:
+Every post includes real references that back it up and give the reader something to explore next. By default there are at least five, chosen from five kinds. (References are what the app *finds* on the web. Material you *give* it, such as a repo, a folder or a tweet to write about, is a [source](sources.md).)
 
 | Kind | What it is | Where it goes |
 | --- | --- | --- |

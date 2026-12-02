@@ -106,6 +106,12 @@ class Settings(BaseSettings):
     effort_critique: Effort = "medium"
     # The hands-on kit (see kit/): code, data and prompts for a companion repo, written once per export.
     effort_kit: Effort = "high"
+    # Source material (see sources/): reading a repo, folder, page or screenshot into a digest the writer builds on.
+    effort_sources: Effort = "low"
+    # Per source: files read from a folder or repo, characters of raw material handed to the digest, characters per file.
+    source_max_files: int = 60
+    source_max_chars: int = 60_000
+    source_max_file_chars: int = 12_000
     effort_images: Effort = "medium"
     # Every redraw first critiques the current image and plans how to improve it (see images/remix.py).
     effort_image_improve: Effort = "medium"
