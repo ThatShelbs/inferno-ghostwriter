@@ -68,9 +68,19 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
         remix=remix_info(image),
         remix_dimensions=list(remix_dimensions(image)),
         hands_on=hands_on_info(image, markdown),
+        data_origin=data_origin(image),
         # Only the last slot is the closing meme; a meme in the middle of the post (made in Image studio) is just a meme.
         kind_label="Meme" if image.kind == "meme" and image.slot_id != "meme" else kinds.label(image.kind),
     )
+
+
+def data_origin(image: ProjectImage) -> str:
+    """Where a chart's numbers come from: ``real`` (its code ran on a real dataset), ``illustrative`` or ``from_post``."""
+    if image.kind == "hands_on_viz" and image.provider == handson.PROVIDER:
+        return "real"
+    if image.kind == "chart" and image.provider not in ("upload", "placeholder", ""):
+        return "illustrative" if "illustrative" in (image.caption or "").lower() else "from_post"
+    return ""
 
 
 def hands_on_info(image: ProjectImage, markdown: str | None) -> HandsOnOut | None:

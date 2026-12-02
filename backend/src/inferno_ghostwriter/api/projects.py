@@ -17,6 +17,7 @@ from inferno_ghostwriter.api.schemas import (
     ABTestSummary,
     AddImageIn,
     BuildsOnIn,
+    ChartDataIn,
     CopyHtmlOut,
     ExperimentIn,
     GenerateIn,
@@ -88,6 +89,7 @@ from inferno_ghostwriter.writer import (
     word_count,
 )
 from inferno_ghostwriter.writer.add_image import add_image_at
+from inferno_ghostwriter.writer.chart_data import NEEDS_CODE_SETTING, switch_charts
 from inferno_ghostwriter.writer.image_text import describe_image, failed_sync_result, sync_text_to_images
 from inferno_ghostwriter.writer.interview import plan_interview
 from inferno_ghostwriter.writer.pipeline import measure
@@ -1064,6 +1066,38 @@ async def add_image(project_id: int, body: AddImageIn, session: SessionDep, serv
             images=services.images,
             project_id=project_id,
             selection=body.selection,
+            instruction=body.instruction,
+            ctx=ctx,
+        ),
+        project_id=project_id,
+    )
+    return JobOut(**job.model_dump())
+
+
+@router.post("/projects/{project_id}/chart-data", response_model=JobOut, status_code=202)
+async def switch_chart_data_route(project_id: int, body: ChartDataIn, session: SessionDep, services: ServicesDep) -> JobOut:
+    """Switch charts between real data (example code run on a real dataset) and illustrative data (made-up values)."""
+    project = project_or_404(session, project_id)
+    if not project.markdown:
+        raise HTTPException(409, "Generate the post before changing its images.")
+    _check_no_open_test(session, project_id)
+    _writable_persona(session, project.persona_id)
+    _check_idle(services, project_id)
+    if body.mode == "real" and not services.settings.allow_code_execution:
+        raise HTTPException(409, NEEDS_CODE_SETTING)
+    owned = {i.id for i in session.exec(select(ProjectImage).where(col(ProjectImage.project_id) == project_id))}
+    if any(i not in owned for i in body.image_ids):
+        raise HTTPException(404, "No such image.")
+    job = await services.jobs.start(
+        "chart_data",
+        lambda ctx: switch_charts(
+            engine=services.engine,
+            llm=services.llm,
+            settings=services.settings,
+            images=services.images,
+            project_id=project_id,
+            image_ids=body.image_ids,
+            mode=body.mode,
             instruction=body.instruction,
             ctx=ctx,
         ),

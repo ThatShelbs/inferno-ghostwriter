@@ -122,6 +122,17 @@ For each draw Claude reads the text around the image, the author's *Images & Cap
 
 **Who plays the characters** (`images/casting.py`, code rolls, not the model): people about 75% of the time and dogs 25%, one kind per meme, re-rolled on each redraw. The ghost, robots and anything else appear only when the author asks (a *Redraw options* cast pin, an image note that names them, or a `cast:` preference in Priorities). A random redraw cast twist follows the same 75/25 split (`remix.RANDOM_CAST`). Real people's likenesses and other creators' characters are never drawn; real people's likenesses and other creators' characters are never drawn.
 
+## Real data or illustrative data
+
+A chart has two honest kinds, and the card always says which:
+
+- **Real data · code** (a hands-on data viz): the chart is what a Python example in the post draws from a real dataset.
+- **Illustrative data**: a Vega-Lite chart built from made-up values that show the idea exactly. It is a good default, never a fallback, and it never names a dataset, library or source for its numbers (`images/body.clean_chart_caption` strips such claims; the prompt forbids them).
+
+**The app chooses** (`writer/dials.hands_on_decision`): real data when the post is hands-on (how-to, tutorial, hands-on) or when the brief says it analyzes a real dataset ("use a real dataset", "public data", `vega_datasets`, "analyze the dataset"; `wants_real_data`); a few real charts for case study, tool review, comparison and explainer posts about data work; illustrative everywhere else. `ResolvedDials.hands_on_reason` says why in one sentence (shown on the post page), and `hands_on_blocked` is set when real data was wanted but **Run example code** is off (the page links to Settings). `ImageOut.data_origin` is `real`, `illustrative` or `from_post`.
+
+**You can switch** any chart, one at a time or all together: *Use a real dataset* / *Use illustrative data* on the card, *Make all real data* / *Make all illustrative* in Image studio, and the **Chart data** dial (New post, Edit brief & settings, persona defaults). Behind them is `POST /api/projects/{id}/chart-data` (`mode`, `image_ids`, job `chart_data`, a text job; `writer/chart_data.py`). To real: Claude writes a short example on a real dataset (`prompts/handson_convert.md`, checked by `codecheck`), it goes with a one-line lead-in right above the image, the slot becomes `hands_on_viz` and the code runs. To illustrative: the slot becomes a plain chart; the code block stays. Each switch is one undo point in the text history and a new version of the image.
+
 ## Hands-on data viz
 
 A **hands-on data viz** image is the chart a Python example in the post draws. It is made by running the code block **right above** the image, so the picture can never disagree with the code beside it. It is meant for how-to, tutorial and hands-on posts (including data-viz tutorials), where it is the main body image, and is used sparingly elsewhere, only where it fits.
@@ -138,14 +149,14 @@ A **hands-on data viz** image is the chart a Python example in the post draws. I
 
 **Turning it on.** Running code is off until you allow it: **Settings → Run example code** (`Settings.allow_code_execution`). The code is checked first and runs without your keys or tokens, but it is real code on your computer, and it is a guarded local process rather than a hard sandbox. The first run of each library builds a throwaway environment with uv (about 10 to 20 seconds); later runs reuse it. On Windows the app uses a short uv cache folder (`C:\gw-uv`) because plotly's file names overflow the 260-character path limit.
 
-**How much it is used** is the dial **Hands-on charts** (New post → Customize, or a persona's defaults):
+**How much it is used** is the dial **Chart data** (stored as `hands_on_charts`; New post → Customize, or a persona's defaults):
 
 | Dial | What the post gets |
 | --- | --- |
-| `auto` | **Lots** for how-to, tutorial and hands-on posts; **a few** (at most two) for case study, tool review, comparison and explainer posts about data work; none otherwise |
+| `auto` | **Lots** for how-to, tutorial and hands-on posts and for briefs that ask for a real dataset; **a few** (at most two) for case study, tool review, comparison and explainer posts about data work; none otherwise |
 | `lots` | Most middle images are hands-on data viz, one for each chart-drawing example; a plotting example the writer left without a picture gets one |
 | `few` | At most two, only where a code example draws a chart the reader should compare with the text |
-| `none` | The kind is not used |
+| `none` | The kind is not used: every chart is illustrative |
 
 It is always `none` while running code is off or the post has no code (`include_code` = no). `writer/handson_slots.py` keeps the post and the slots in agreement: a hands-on slot with no code above it becomes an ordinary chart, and in `lots` mode extra slots are added (at most 8, never past 22 images).
 

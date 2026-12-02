@@ -189,7 +189,8 @@ def test_resolve_carries_the_hands_on_level_and_the_planner_is_told() -> None:
     assert "hands_on_viz" in prompt_settings(on)["hands_on_guide"] and "complete, runnable examples" in prompt_settings(on)["include_code"]
 
     off = resolve(Dials(), Persona(name="Me"), brief, default_revisions=1)  # code_runs defaults to False
-    assert off.hands_on_charts == "none" and prompt_settings(off)["hands_on_guide"] == "Do not use the `hands_on_viz` kind."
+    assert off.hands_on_charts == "none" and prompt_settings(off)["hands_on_guide"].startswith("Do not use the `hands_on_viz` kind.")
+    assert "illustrative" in prompt_settings(off)["hands_on_guide"]
 
     pinned = resolve(Dials(hands_on_charts="few"), Persona(name="Me"), "My opinion on pie charts", default_revisions=1, code_runs=True)
     assert pinned.hands_on_charts == "few" and pinned.hands_on_choice == "few"

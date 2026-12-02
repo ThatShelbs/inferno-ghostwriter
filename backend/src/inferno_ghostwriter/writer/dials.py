@@ -247,6 +247,9 @@ class ResolvedDials(BaseModel):
     # Hands-on charts as the post will use them (lots | few | none; "auto" is already decided) and the dial as chosen.
     hands_on_charts: str = "none"
     hands_on_choice: str = "auto"
+    # Why (one plain sentence), and whether real data was wanted but "Run example code" is off.
+    hands_on_reason: str = ""
+    hands_on_blocked: bool = False
     # The opening image: the chosen style ("auto" = the panel picks), its label, the author's note, the styles that suit
     # this post best (shown as the hint) and every style the panel may consider on Auto.
     opening_style: str = AUTO
@@ -297,19 +300,53 @@ SOMETIMES_HANDS_ON_TYPES = frozenset({"case_study", "tool_review", "comparison",
 HANDS_ON_TOPICS = frozenset({"Data Visualization", "Data Science", "Python Programming"})
 
 
-def hands_on_level(choice: str, article_type: str, topic: str, *, code_runs: bool, include_code: str) -> str:
-    """``lots`` for how-to, tutorial and hands-on posts, ``few`` where it only sometimes fits, else ``none``.
+# The brief says the post works on a real dataset ("use a real dataset", "public data", "vega_datasets", "analyze the
+# Titanic data"). Charts then come from running code on that data; every other post gets illustrative (synthetic) charts.
+_REAL_DATA = re.compile(
+    r"\breal(?:[- ]world)?\s+(?:data\s?sets?|data)\b"
+    r"|\b(?:public|open|built-?in|sample|actual)\s+data\s?sets?\b"
+    r"|\bdata\s?sets?\s+(?:via|from|using|in|with)\s+(?:a\s+|the\s+)?(?:python\s+)?(?:package|librar|vega|seaborn|sklearn|scikit|plotly|statsmodels)"
+    r"|\bvega[_ ]datasets\b|\bpalmerpenguins\b|\bseaborn\s+(?:data\s?sets?|sample)"
+    r"|\b(?:analy[sz]e|explore|walk\s+through|work\s+(?:through|with|on))\s+(?:a|an|the|this|that|some)?\s*(?:real\s+|public\s+)?data\s?set\b",
+    re.IGNORECASE,
+)
 
-    Always ``none`` while the author has not allowed example code to run, or asked for no code."""
-    if not code_runs or include_code == "no" or choice == "none":
-        return "none"
+
+def wants_real_data(brief: str) -> bool:
+    """True when the brief itself says the post analyzes a real dataset."""
+    return bool(_REAL_DATA.search(brief or ""))
+
+
+def hands_on_decision(
+    choice: str, article_type: str, topic: str, brief: str = "", *, code_runs: bool, include_code: str
+) -> tuple[str, str, bool]:
+    """``(level, reason, blocked)``: how many charts are drawn from real data by running code, and why.
+
+    ``lots`` for hands-on posts and posts that say they analyze a real dataset, ``few`` where it only sometimes fits, else
+    ``none`` (illustrative charts, which are the right default everywhere else). ``blocked`` means real data was asked for
+    but the author has not allowed example code to run."""
+    real = wants_real_data(brief)
+    if choice == "none":
+        return "none", "Illustrative charts only, as you chose.", False
+    if include_code == "no":
+        return "none", "Illustrative charts: this post has no code.", False
+    wanted = choice in ("lots", "few") or real or article_type in HANDS_ON_TYPES
+    if wanted and not code_runs:
+        return "none", "Real-dataset charts need “Run example code” in Settings; illustrative charts are used until then.", True
     if choice in ("lots", "few"):
-        return choice
+        return choice, "Real-dataset charts, as you chose.", False
+    if real:
+        return "lots", "Your brief asks for a real dataset, so charts are drawn by running code on it.", False
     if article_type in HANDS_ON_TYPES:
-        return "lots"
+        return "lots", "A hands-on post: charts are drawn by running the example code.", False
     if article_type in SOMETIMES_HANDS_ON_TYPES and topic in HANDS_ON_TOPICS:
-        return "few"
-    return "none"
+        return "few", "A few charts may come from real data; the rest are illustrative.", False
+    return "none", "Illustrative charts: built from made-up data that shows the idea exactly.", False
+
+
+def hands_on_level(choice: str, article_type: str, topic: str, brief: str = "", *, code_runs: bool, include_code: str) -> str:
+    """The level of ``hands_on_decision`` (``lots`` | ``few`` | ``none``)."""
+    return hands_on_decision(choice, article_type, topic, brief, code_runs=code_runs, include_code=include_code)[0]
 
 
 def resolve(
@@ -349,7 +386,9 @@ def resolve(
     hands_on_choice = dials.hands_on_charts or getattr(persona, "default_hands_on_charts", "auto") or "auto"
     if hands_on_choice not in ("auto", "lots", "few", "none"):
         hands_on_choice = "auto"
-    hands_on = hands_on_level(hands_on_choice, formula.article_type, topic, code_runs=code_runs, include_code=include_code)
+    hands_on, hands_on_reason, hands_on_blocked = hands_on_decision(
+        hands_on_choice, formula.article_type, topic, prompt, code_runs=code_runs, include_code=include_code
+    )
     # The post's choice wins; an explicit "auto" on the post overrides the persona's default style.
     opening = clean_style(dials.opening_style if dials.opening_style else getattr(persona, "default_opening_style", AUTO))
     return ResolvedDials(
@@ -377,6 +416,8 @@ def resolve(
         topic=topic,
         hands_on_charts=hands_on,
         hands_on_choice=hands_on_choice,
+        hands_on_reason=hands_on_reason,
+        hands_on_blocked=hands_on_blocked,
         audience=(dials.audience or "").strip(),
         platform=platform,
         platform_guide=PLATFORM_GUIDE[platform],

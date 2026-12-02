@@ -106,6 +106,10 @@ class HandsOn:
         self.settings = settings
         self._sandbox = sandbox
 
+    def can_run(self) -> bool:
+        """Whether the author has allowed example code to run (Settings -> Run example code)."""
+        return self._sandbox() is not None
+
     async def make(
         self, *, slot_id: str, markdown: str, purpose: str, instruction: str = "", usage: UsageSink | None = None
     ) -> HandsOnResult:

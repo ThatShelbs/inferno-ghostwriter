@@ -522,6 +522,12 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         }
     if name == "HandsOnFix":
         return {"code": experiment_code("matplotlib"), "what_changed": "Loaded the data from the packaged copy."}
+    if name == "ExampleCode":
+        return {
+            "code": experiment_code("matplotlib"),
+            "lead_in": "Here is the same idea on a real dataset, the movies that ship with vega_datasets.",
+            "summary": "Uses the Vega movies dataset with matplotlib.",
+        }
     if name == "ImageTextEdits":
         return _image_text_edits(prompt)
     if name == "ImagePlacement":

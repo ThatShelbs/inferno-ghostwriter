@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Dices, History, ImagePlus, Layers, Lightbulb, PencilLine, SkipForward, Type, Undo2, Wand2 } from 'lucide-react'
+import { ChevronDown, Database, Dices, FlaskConical, History, ImagePlus, Layers, Lightbulb, PencilLine, SkipForward, Type, Undo2, Wand2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -10,7 +10,7 @@ import { useJob } from '../../api/useJob'
 import { Badge, Button, Notice, Spinner } from '../../components/ui'
 import { fullCaption } from '../../lib/article'
 import { cx } from '../../lib/cx'
-import { kindLabel } from '../../lib/imageRoom'
+import { dataBadge, isSwitchableChart, kindLabel } from '../../lib/imageRoom'
 import { buildOnChoices, dependentsOf, remixTwists } from '../../lib/remix'
 import { textSyncNote, type TextSyncNote } from '../../lib/textSync'
 import { FinalistStrip } from './FinalistStrip'
@@ -70,6 +70,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     mutations.setReference,
     mutations.clearReference,
     mutations.update,
+    mutations.chartData,
   ]
   // Busy from the click on (not only once a job runs), so a double click never starts two jobs.
   const busy = !!jobId || tracked.some((m) => m.isPending)
@@ -102,6 +103,17 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     clearErrors()
     mutations.redraw.mutate({ id: image.id, rethink, ...picks }, { onSuccess: started(label) })
   }
+  // Real data (code run on a real dataset) and illustrative data (made-up values that show the idea) are two honest ways to
+  // make the same chart; either can be switched to the other.
+  const switchData = () => {
+    const mode = handsOn ? 'illustrative' : 'real'
+    setOpen(null)
+    clearErrors()
+    mutations.chartData.mutate(
+      { image_ids: [image.id], mode },
+      { onSuccess: started(mode === 'real' ? 'Writing an example on a real dataset…' : 'Drawing an illustrative chart…') },
+    )
+  }
   const restore = (index: number) => {
     setOpen(null)
     clearErrors()
@@ -109,7 +121,9 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     mutations.revert.mutate({ id: image.id, index }, { onSuccess: () => setUndoable(index !== image.history.length - 2) })
   }
   const slots = room?.slots ?? []
+  const origin = dataBadge(image)
   const label = image.kind === 'hero' && room?.format_label ? `Opening image · ${room.format_label}` : kindLabel(image)
+  const badgeText = origin ? `${label.replace(/^Hands-on data viz$/, 'Chart')} · ${origin.label}` : label
 
   return (
     <figure className="group my-8 font-sans not-italic">
@@ -142,7 +156,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
         )}
         {image.kind !== 'hero' && (
           <div className="absolute top-2 left-2">
-            <Badge tone="accent">{upload ? `${label} · your picture` : label}</Badge>
+            <Badge tone="accent">{upload ? `${label} · your picture` : badgeText}</Badge>
           </div>
         )}
       </div>
@@ -166,6 +180,11 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
             </>
           )}
         </Notice>
+      )}
+      {image.kind === 'chart' && image.data_origin === 'illustrative' && !busy && (
+        <p className="mt-1 text-center text-xs text-muted" aria-label="Where this chart's numbers come from">
+          Made-up values that show the idea. Use a real dataset to draw it from real data with code.
+        </p>
       )}
       {handsOn && image.hands_on && !busy && (
         <p className="mt-1 text-center text-xs text-muted" aria-label="The code behind this picture">
@@ -317,6 +336,22 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
             />
           )}
         </span>
+        {isSwitchableChart(image) && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={handsOn ? <FlaskConical className="size-4" /> : <Database className="size-4" />}
+            onClick={switchData}
+            disabled={busy}
+            title={
+              handsOn
+                ? 'Draw this chart from made-up values that show the idea exactly. The code stays in the post until you remove it.'
+                : 'Draw this chart by running a short example on a real dataset. The example is added to the post right above the chart.'
+            }
+          >
+            {handsOn ? 'Use illustrative data' : 'Use a real dataset'}
+          </Button>
+        )}
         {(editable || handsOn) && (
           <Button
             size="sm"

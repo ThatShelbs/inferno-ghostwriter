@@ -143,15 +143,15 @@ export function DialsFields({
         </Select>
       </Field>
       <Field
-        label="Hands-on charts"
+        label="Chart data"
         htmlFor={id('handson')}
-        hint="Charts made by running the example code above them, so the picture always matches the code. Needs “Run example code” in Settings."
+        hint="Real data: charts drawn by running example code on a real dataset (needs “Run example code” in Settings). Illustrative: made-up values built to show the idea. Automatic uses real data for hands-on posts and when your brief says to analyze a real dataset."
       >
         <Select id={id('handson')} value={handsOnCharts} onChange={(e) => onChange({ handsOnCharts: e.target.value as HandsOnCharts })}>
-          <option value="auto">Automatic (lots in how-to and tutorials)</option>
-          <option value="lots">Lots: one for each chart-drawing example</option>
-          <option value="few">A few, where it fits</option>
-          <option value="none">None</option>
+          <option value="auto">Automatic (real data for hands-on or real-dataset posts)</option>
+          <option value="lots">Real datasets: one chart per code example</option>
+          <option value="few">A few real-dataset charts, the rest illustrative</option>
+          <option value="none">Illustrative data only</option>
         </Select>
       </Field>
     </div>

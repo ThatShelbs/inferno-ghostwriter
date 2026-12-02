@@ -85,4 +85,5 @@ def test_a_forgotten_hands_on_placeholder_goes_right_after_the_plotting_example(
 
 def test_the_guide_depends_on_the_level() -> None:
     assert "main images" in guide("lots") and "at most 2" in guide("few")
-    assert guide("none") == guide("unknown") == "Do not use the `hands_on_viz` kind."
+    assert guide("none") == guide("unknown")
+    assert guide("none").startswith("Do not use the `hands_on_viz` kind.")

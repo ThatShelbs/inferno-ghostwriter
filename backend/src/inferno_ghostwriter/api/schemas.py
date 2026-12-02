@@ -770,6 +770,9 @@ class HandsOnOut(BaseModel):
 
 
 class ImageOut(BaseModel):
+    # Where a chart's numbers come from: "real" (code run on a real dataset), "illustrative" (made-up values that show the
+    # idea) or "from_post" (values the post's own text gives); empty for every other image.
+    data_origin: str = ""
     id: int
     slot_id: str
     position: int
@@ -1160,6 +1163,16 @@ class RewriteIn(BaseModel):
 class AddImageIn(BaseModel):
     selection: str = Field(min_length=1)
     instruction: str = Field(default="", max_length=2000)
+
+
+class ChartDataIn(BaseModel):
+    """Switch charts between real data (a code example run on a real dataset) and illustrative data."""
+
+    mode: Literal["real", "illustrative"]
+    # Only these charts; empty = every chart of the post that is not already in that mode.
+    image_ids: list[int] = Field(default_factory=list, max_length=24)
+    # Optional steer for the example ("use a dataset about cars").
+    instruction: str = Field(default="", max_length=500)
 
 
 class CopyHtmlOut(BaseModel):
