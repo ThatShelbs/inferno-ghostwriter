@@ -38,7 +38,7 @@ def find_example(session: Session) -> Persona | None:
 
 async def _run(services: Services, kind: str, fn: Callable[[JobContext], Awaitable[dict[str, Any] | None]], **ids: int) -> None:
     """Run a job through the app's own job manager and wait for it to finish."""
-    job = await services.jobs.start(kind, fn, **ids)
+    job = await services.jobs.start(kind, fn, persona_id=ids.get("persona_id"), project_id=ids.get("project_id"))
     async for _ in services.jobs.events(job.id):
         pass
     final = services.jobs.get(job.id)

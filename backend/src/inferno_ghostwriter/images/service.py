@@ -29,7 +29,7 @@ from inferno_ghostwriter.db import Persona, Project, ProjectImage
 from inferno_ghostwriter.experiments.models import MONTAGE_SLOT, Scenario
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
-from inferno_ghostwriter.images import board, handson, raster
+from inferno_ghostwriter.images import board, handson, raster, signals
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
@@ -51,6 +51,7 @@ from inferno_ghostwriter.images.opening.room import load_state as load_opening_s
 from inferno_ghostwriter.images.opening.styles import BY_ID as OPENING_STYLES
 from inferno_ghostwriter.images.palettes import Scheme, brand_scheme, favored_ramp, from_id, house_ramp, scheme
 from inferno_ghostwriter.images.render import add_meme_text, svg_to_png
+from inferno_ghostwriter.images.signals import ProgressSink, opening_note
 from inferno_ghostwriter.images.specs import SvgMemeSpec
 from inferno_ghostwriter.llm import LLM, LLMError
 from inferno_ghostwriter.llm.base import UsageSink
@@ -262,8 +263,11 @@ class ImageService:
         pitch: bool = False,
         concept_edit: dict[str, Any] | None = None,
         usage: UsageSink | None = None,
+        progress: ProgressSink | None = None,
     ) -> ProjectImage:
         """Design and render one image, then persist the result.
+
+        ``progress`` hears each room stage ("Pitching ideas", "Judging"; see ``images/signals.py``).
 
         Picking a stored idea (``concept``, optionally changed first by ``concept_edit``) or a ``format`` draws it as
         it is: no critique, no twist. ``pitch`` adds a new round of ideas to the board and draws the best of them.
@@ -284,6 +288,7 @@ class ImageService:
             lead = await lead_provider(self.llm, task)
             makers[provider] = MODEL_IDS.get(lead, self.settings.model)  # type: ignore[call-overload]
         _makers.set(makers)
+        reporting = signals.report_to(progress)
         try:
             if image.kind == "hands_on_viz":
                 # No pitches or judging: the picture is whatever the code above it draws.
@@ -336,6 +341,8 @@ class ImageService:
             tb = traceback.extract_tb(exc.__traceback__)
             where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
             updates = {"status": "error", "error": f"Could not create this image ({exc!r}{where}). Click Redraw to try again."}
+        finally:
+            signals.stop_reporting(reporting)
         saved = self._save(image_id, updates)
         if (
             saved.kind == "hands_on_viz"
@@ -1170,7 +1177,7 @@ class ImageService:
             recent_formats=self._recent_meme_formats(persona, image.project_id),
             formula=_formula_note(dials, persona, brief),
             position=position,
-            opening=self._opening_meme_note(image.project_id) if position == "closing" else "",
+            opening=self._closing_opening_note(image.project_id) if position == "closing" else "",
             recent_schemes=self._recent_schemes(persona, image.project_id),
             note=note,
             seed=seed,
@@ -1216,6 +1223,12 @@ class ImageService:
             recent_schemes=self._recent_schemes(persona, image.project_id),
             seed=seed,
         )
+
+    def _closing_opening_note(self, project_id: int) -> str:
+        """What the closing meme knows of the opener: the opening room's early decision while both are drawn together
+        (``images/signals.py``), else the saved opening image."""
+        early = opening_note()
+        return early if early is not None else self._opening_meme_note(project_id)
 
     def _opening_meme_note(self, project_id: int) -> str:
         """The post's opening meme in one line (format and premise), for the closing meme of a meme sandwich."""

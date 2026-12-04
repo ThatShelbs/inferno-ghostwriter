@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import re
@@ -22,6 +21,7 @@ from inferno_ghostwriter.experiments.compose import writer_notes
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageService
 from inferno_ghostwriter.images.codeblocks import code_blocks
+from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
 from inferno_ghostwriter.ingest import parse_markdown
 from inferno_ghostwriter.ingest.stylometrics import compute, fidelity
 from inferno_ghostwriter.jobs import JobContext
@@ -753,48 +753,35 @@ async def _generate(
     await ctx.progress(0.7, f"Creating {len(slots)} images")
     image_ids = _create_image_rows(engine, project.id, slots)
     finished = 0
-    semaphore = asyncio.Semaphore(3)
-    # The closing meme waits for the opening image only when that image could be a meme (the closer must know the opener).
-    opened = asyncio.Event()
-    if not any(s.kind == "hero" for s in slots) or not images.opening_may_be_meme(project.id, persona):
-        opened.set()
-
-    # An image that builds on an earlier one waits for it, then draws from its finished source.
-    drawn = {s.slot_id: asyncio.Event() for s in slots}
     # An experiment's charts were already drawn by the code that ran; the side-by-side image waits for all of them.
     charts = {s.slot_id: s for s in experiment.scenarios if s.slot_id} if experiment is not None else {}
+    after = {experiment.montage_slot: list(charts)} if experiment is not None else {}
 
-    async def make(image_id: int, kind: str, slot_id: str, builds_on: str) -> None:
+    async def make(job: ImageJob) -> None:
+        if job.slot_id in charts and experiment is not None and charts[job.slot_id].id in pngs:
+            images.save_experiment_image(job.image_id, pngs[charts[job.slot_id].id], charts[job.slot_id], persona, experiment.model)
+            return
+        await images.create(
+            job.image_id,
+            persona=persona,
+            title=title or plan.chosen_title,
+            markdown=draft,
+            voice_profile=voice_profile.markdown,
+            brand_kit=project.brand_kit,
+            usage=ctx.add_usage,
+            progress=stage_events(ctx, job.image_id),
+        )
+
+    async def ready(job: ImageJob) -> None:
         nonlocal finished
-        if kind == "meme":
-            await opened.wait()
-        if builds_on in drawn:
-            await drawn[builds_on].wait()
-        if experiment is not None and slot_id == experiment.montage_slot:
-            await asyncio.gather(*(drawn[sid].wait() for sid in charts if sid in drawn))
-        try:
-            if slot_id in charts and experiment is not None and charts[slot_id].id in pngs:
-                images.save_experiment_image(image_id, pngs[charts[slot_id].id], charts[slot_id], persona, experiment.model)
-            else:
-                async with semaphore:
-                    await images.create(
-                        image_id,
-                        persona=persona,
-                        title=title or plan.chosen_title,
-                        markdown=draft,
-                        voice_profile=voice_profile.markdown,
-                        brand_kit=project.brand_kit,
-                        usage=ctx.add_usage,
-                    )
-        finally:
-            drawn[slot_id].set()
-            if kind == "hero":
-                opened.set()
         finished += 1
-        await ctx.emit("image_ready", {"image_id": image_id})
+        await ctx.emit("image_ready", {"image_id": job.image_id})
         await ctx.progress(0.7 + 0.28 * finished / len(image_ids), f"Created {finished} of {len(image_ids)} images")
 
-    await asyncio.gather(*(make(i, s.kind, s.slot_id, s.builds_on) for i, s in zip(image_ids, slots, strict=True)))
+    jobs = [ImageJob(i, s.kind, s.slot_id, s.builds_on) for i, s in zip(image_ids, slots, strict=True)]
+    # The closing meme waits only for the opener's decision (meme or not), and only when the opener could be a meme.
+    may_be_meme = any(s.kind == "hero" for s in slots) and images.opening_may_be_meme(project.id, persona)
+    await draw_images(jobs, make, opener_may_be_meme=may_be_meme, on_ready=ready, after=after)
     _save(engine, project.id, status="ready")
     await ctx.progress(1.0, "Your post is ready")
     return {"project_id": project.id}

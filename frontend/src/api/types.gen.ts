@@ -621,6 +621,16 @@ export interface ImageHistoryOut {
   created_at: string;
 }
 
+export interface ImageJobOut {
+  id: string;
+  kind: string;
+  status: string;
+  progress: number;
+  message: string;
+  image_ids: number[];
+  stages?: Record<string, string>;
+}
+
 export interface ImageOut {
   data_origin?: string;
   id: number;

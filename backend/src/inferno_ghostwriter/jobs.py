@@ -66,6 +66,8 @@ class JobManager:
         # Inline mode awaits the job before returning (deterministic tests).
         self.inline = inline
         self._channels: dict[str, _Channel] = {}
+        # The images a running job is drawing (in memory: after a restart those jobs are failed anyway).
+        self._images: dict[str, list[int]] = {}
         self._tasks: set[asyncio.Task[None]] = set()
         self._mark_interrupted()
 
@@ -76,13 +78,17 @@ class JobManager:
         *,
         persona_id: int | None = None,
         project_id: int | None = None,
+        image_ids: list[int] | None = None,
     ) -> Job:
+        """Start ``fn`` as a job. ``image_ids`` names the images it draws, so their cards show them busy (``images_in_progress``)."""
         with Session(self.engine) as session:
             job = Job(kind=kind, persona_id=persona_id, project_id=project_id)
             session.add(job)
             session.commit()
             session.refresh(job)
         self._channels[job.id] = _Channel()
+        if image_ids:
+            self._images[job.id] = list(image_ids)
         if self.inline:
             await self._run(job.id, fn)
         else:
@@ -110,6 +116,23 @@ class JobManager:
             if project_id is not None:
                 query = query.where(Job.project_id == project_id)
             return list(session.exec(query))
+
+    def images_in_progress(self, project_id: int) -> list[tuple[Job, list[int], dict[int, str]]]:
+        """The project's running image jobs, each with the images it has still to finish (an ``image_ready`` event
+        marks one finished, so a bulk redraw frees each card as its image is done) and each one's latest stage
+        (``image_progress`` events: "Judging")."""
+        out: list[tuple[Job, list[int], dict[int, str]]] = []
+        for job in self.active_for(project_id=project_id):
+            ids = self._images.get(job.id)
+            if not ids:
+                continue
+            events = self._channel(job.id).events
+            ready = {e["data"].get("image_id") for e in events if e["type"] == "image_ready"}
+            stages = {e["data"]["image_id"]: str(e["data"].get("message") or "") for e in events if e["type"] == "image_progress"}
+            left = [i for i in ids if i not in ready]
+            if left:
+                out.append((job, left, {i: stages[i] for i in left if i in stages}))
+        return out
 
     async def events(self, job_id: str, after: int = -1) -> AsyncIterator[dict[str, Any]]:
         """Yield events with seq > ``after`` until the job finishes."""
@@ -155,6 +178,7 @@ class JobManager:
         else:
             self._update(job_id, status="succeeded", progress=1.0, result=result or {}, usage=_usage(ctx, ledger))
         finally:
+            self._images.pop(job_id, None)
             channel.push("status", _status_payload(self.get(job_id)))
             channel.done = True
             channel.changed.set()

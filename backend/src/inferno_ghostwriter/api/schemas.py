@@ -464,6 +464,18 @@ class JobOut(BaseModel):
     created_at: datetime
 
 
+class ImageJobOut(BaseModel):
+    """A running job that is drawing some of a post's images: their cards show it busy (after a reload too)."""
+
+    id: str
+    kind: str
+    status: str
+    progress: float
+    message: str
+    image_ids: list[int] = Field(description="The images it has still to finish.")
+    stages: dict[int, str] = Field(default_factory=dict, description='What each of those images is doing ("Judging").')
+
+
 class DetectorModelOut(BaseModel):
     id: str
     label: str
