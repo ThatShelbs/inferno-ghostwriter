@@ -12,7 +12,7 @@ People who see it should assume a skilled human designer made it for this exact 
 
 ## Characters people like
 
-Characters come from our kit, drawn by code, so they are always whole, on-model and appealing: the friendly Inferno Ghostwriter ghost (the house star), a round pup, a cat, stylized chibi people and a friendly robot, each with named expressions and poses. Cast them for warmth and emotion: a face reacting to the post's mechanism is what makes a reader stop. Never draw characters yourself.
+Characters come from our kit, drawn by code, so they are always whole, on-model and appealing: stylized people and a friendly four-legged dog, each with named expressions and poses. Characters are only ever people or dogs: no mascots, creatures, machines or animals other than a dog. Cast them for warmth and emotion: a face reacting to the post's mechanism is what makes a reader stop. Never draw characters yourself.
 
 ## Open, imaginative metaphors are welcome
 
@@ -20,7 +20,7 @@ The best openers often act the idea out as a physical scene: marketing spend as 
 
 ## Never (this is what makes an image look like AI filler)
 
-- Glowing brains, a humanoid robot at a laptop, a hand touching a digital hand, circuit-board or binary-rain backdrops, floating holograms, lens flares, neon grids, generic "data waves" that encode nothing (abstract data art is fine when its structure encodes the post's idea; it never contains clip-art objects).
+- Glowing brains, a humanoid android at a laptop, a hand touching a digital hand, circuit-board or binary-rain backdrops, floating holograms, lens flares, neon grids, generic "data waves" that encode nothing (abstract data art is fine when its structure encodes the post's idea; it never contains clip-art objects).
 - Fake text: squiggles standing in for words, gibberish labels, lorem ipsum, unreadable tiny type.
 - A pile of unrelated icons (cloud, gear, lightbulb, rocket) floating around a centre.
 - Real people's likenesses, celebrities, brand logos or other companies' characters.

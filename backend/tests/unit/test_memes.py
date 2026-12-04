@@ -167,8 +167,9 @@ def test_the_cast_vocabulary_keeps_older_picks_working() -> None:
     from inferno_ghostwriter.images.memes.generate import _kit_menu
     from inferno_ghostwriter.images.memes.stagings import stage_art
 
-    assert KINDS == ("person", "dog", "ghost", "robot")
-    assert kind_of("cat") == "person" and kind_of("dog") == "dog" and kind_of("ghost") == "ghost" and kind_of("alien") == "person"
+    assert KINDS == ("person", "dog")
+    assert kind_of("cat") == "person" and kind_of("dog") == "dog" and kind_of("ghost") == "person" and kind_of("alien") == "person"
+    assert kind_of("robot") == "person"
     text = cast_menu()
     assert all(f"`{k}`" in text for k in (*KINDS, *EXPRESSIONS, *POSES))
     assert text in _kit_menu() and "Backdrops:" in _kit_menu()

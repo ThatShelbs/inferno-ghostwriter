@@ -140,6 +140,7 @@ def brand_guidance(brand_kit: dict[str, Any] | None, persona: Persona) -> tuple[
         lines.append(f"Brand font for any text in the image: {font} (fall back to Segoe UI, Helvetica, Arial, sans-serif)")
     if motif := str(kit.get("motif") or "").strip():
         lines.append(f"Recurring motif to weave into every image of this post: {motif}")
+    lines.append("Characters stay people or dogs, even if the style or motif mentions a mascot or another creature.")
     return style, "\n".join(lines)
 
 

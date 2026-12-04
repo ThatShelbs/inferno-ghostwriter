@@ -21,7 +21,7 @@ from inferno_ghostwriter.images.render import svg_to_png
 ROOT = Path(__file__).resolve().parents[2]
 CELL_W, CELL_H = 210, 270
 
-SCALE = {"bean": 1.7, "ghost": 1.15}  # shown near the line figures' height
+SCALE = {"bean": 1.7, "dog": 1.5}  # shown near the line figures' height
 
 Cell = tuple[SvgSymbol, str]
 

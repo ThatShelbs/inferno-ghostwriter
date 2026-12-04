@@ -45,7 +45,7 @@ const DIMENSIONS: RemixDimensionOut[] = [
     id: 'cast',
     label: 'Who is in it',
     options: [
-      { id: 'ghost', label: 'The ghost', swatch: [] },
+      { id: 'people', label: 'Stylized people', swatch: [] },
       { id: 'dogs', label: 'Dogs', swatch: [] },
     ],
   },

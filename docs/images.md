@@ -116,11 +116,11 @@ For each draw Claude reads the text around the image, the author's *Images & Cap
 
 `images/figures/` is a small library of polished figures that Claude-authored SVG places with `<use href="#fig-...">`, so people in illustrations and visual metaphors are never freehand:
 
-- Styles: `bean` (flat rounded figures for editorial scenes), `line` (line-art people with expressive faces, outfits and hair, for memes), `dog` (the bean's poses with fur, a floppy ear, snout and tail), `ghost` (the house mascot) and `robot`.
+- Styles: `bean` (flat rounded people for editorial scenes), `line` (line-art people with expressive faces, outfits and hair, for memes) and `dog` (a four-legged cartoon dog in a natural fur colour with a floppy ear, snout, collar and tail; it stands on four legs for standing, walking, pointing and looking back, and sits up with its front paws free for the poses that need a paw). Older designs that name the retired `ghost` or `robot` styles still draw: those ids are read as the `bean` figure in the same pose (`figures.LEGACY_STYLES`).
 - Eleven poses (standing, pointing, looking back, sweating, flashlight, at a laptop, shrug, arms crossed, nope, yep, walking) and named expressions, including `cool` (sunglasses).
 - A figure id reads `fig-<style>-<pose>[-<expression>][-<outfit>][-<hair>][-left]`; `catalog_text` is the menu a drawing prompt reads, and `inject` adds the symbols after lint, so the figures keep their natural colours while the rest is snapped to the scheme.
 
-**Who plays the characters** (`images/casting.py`, code rolls, not the model): people about 75% of the time and dogs 25%, one kind per meme, re-rolled on each redraw. The ghost, robots and anything else appear only when the author asks (a *Redraw options* cast pin, an image note that names them, or a `cast:` preference in Priorities). A random redraw cast twist follows the same 75/25 split (`remix.RANDOM_CAST`). Real people's likenesses and other creators' characters are never drawn; real people's likenesses and other creators' characters are never drawn.
+**Who plays the characters** (`images/casting.py`, code rolls, not the model): people about 75% of the time and dogs 25%, one kind per meme, re-rolled on each redraw. Characters are only ever people or dogs: no ghosts, robots, mascots or other creatures, even if a visual style or brand motif mentions one (the brand guidance says so, and GPT's painting rules ask for an ordinary person or an ordinary four-legged dog, never a mix). The author can ask for people or dogs (a *Redraw options* cast pin, an image note that names them, or a `cast:` preference in Priorities); an older ghost or robot ask is ignored. A random redraw cast twist follows the same 75/25 split (`remix.RANDOM_CAST`). Real people's likenesses and other creators' characters are never drawn. `tests/unit/test_casting.py` checks that no prompt, painting rule, figure menu, meme format brief or cast tweak offers a ghost or robot.
 
 ## Real data or illustrative data
 
@@ -167,11 +167,11 @@ It is always `none` while running code is off or the post has no code (`include_
 The meme is the last thing a reader sees and the thing they share. `images/memes/` holds the catalog (`formats.py`, 29 formats), the room (`generate.py`), the stagings, the cast and the composer.
 
 1. **Writers' room** (`prompts/meme_ideas.md`, effort `effort_meme_ideas`, default high). Claude reads the whole post (a very long post keeps its opening and its ending), the plan's closing joke, running jokes and key concepts, the humor dial and the voice profile's *Humor* section, then pitches six or more concepts across format families, each with the final words for every slot, chart data where the format needs it, a caption and its anchor. The room is told which formats the author's last memes used and the post's [formula](formulas.md#the-closing-meme), because the meme lands straight after the closer: it must add a beat, not repeat it.
-2. **Draw** (no drawing call). Every format is drawn by code from the pitch. The famous formats and comics are staged in `stagings.py` (`STAGINGS`, `ROLES`): the panels, framing, who stands where and each beat's pose and expression are fixed, so *Right? Right?* is always the two-shot, the hopeful close-up, the blank stare and the frozen smile. Claude only casts the roles (`MemeConcept.cast`) and, for comics, picks each panel (`PanelPick`). The cast is drawn with the figure library (`memes/cast.py`): people in clean line art, dressed the way the original meme dresses that role (the plaid shirt and the red dress of *Distracted*, the orange puffer jacket of *Nope / Yep*), and a dog (25% of memes) or the ghost or robot only when the author asks. Backdrops come from the [Cartoon Character Kit](#the-cartoon-character-kit) when it is on the machine, else from code (`images/kit/props.py`).
+2. **Draw** (no drawing call). Every format is drawn by code from the pitch. The famous formats and comics are staged in `stagings.py` (`STAGINGS`, `ROLES`): the panels, framing, who stands where and each beat's pose and expression are fixed, so *Right? Right?* is always the two-shot, the hopeful close-up, the blank stare and the frozen smile. Claude only casts the roles (`MemeConcept.cast`) and, for comics, picks each panel (`PanelPick`). The cast is drawn with the figure library (`memes/cast.py`): people in clean line art, dressed the way the original meme dresses that role (the plaid shirt and the red dress of *Distracted*, the orange puffer jacket of *Nope / Yep*), or a four-legged dog (25% of memes). Older meme states that cast a ghost, robot or cat draw a person in that role. Backdrops come from the [Cartoon Character Kit](#the-cartoon-character-kit) when it is on the machine, else from code (`images/kit/props.py`).
 3. **Compose** (`compose.py`). Code draws the layout, panel frames, speech bubbles, charts and chrome in the meme's scheme, and typesets every string with Pillow in the bundled fonts: each one sized to the largest font that fits its box, parallel slots sharing one size. Text cannot overflow.
 4. **Judge and refine**: the shared [room](#one-room-for-every-image), with the original meme from the reference library beside each candidate; the finalists' fixes are applied by restaging (`MemeStagingEdit`, `prompts/meme_restage.md`).
 
-If a pitch still cannot be drawn, the meme becomes the best other pitch, and only then a classic top/bottom caption meme over the ghost at its laptop; the card says which format could not be drawn (`fallback_from`).
+If a pitch still cannot be drawn, the meme becomes the best other pitch, and only then a classic top/bottom caption meme over a reacting person; the card says which format could not be drawn (`fallback_from`).
 
 | Family | Formats |
 | --- | --- |
@@ -252,7 +252,7 @@ One failed image never fails the post: it shows its error and a **Redraw** butto
 | Dimension | Options | Applies to |
 | --- | --- | --- |
 | Colours (`palette`) | inferno, viridis, ocean, sunrise pastel, forest, one flame on grey, magma noir, candy pop, blueprint, sepia print (house ramps only for openers and memes) | every image |
-| Who is in it (`cast`) | the ghost, friendly robots, dogs, cats, stylized people, woodland animals, an octopus, living objects, no characters | illustrations, visual-metaphor openers, memes |
+| Who is in it (`cast`) | dogs, stylized people, no characters | illustrations, visual-metaphor openers, memes |
 | Staging (`staging`) | close-up, wide shot, isometric, top-down, before/after split, strict symmetry, diagonal | illustrations, diagrams, visual-metaphor and data-art openers |
 | Medium (`medium`) | flat vector, paper cut, line art, soft 3D clay, woodcut/risograph | illustrations, icons, visual-metaphor and data-art openers |
 
@@ -280,12 +280,11 @@ An image and the sentences around it should agree (`writer/image_text.py`, `writ
 
 ## The Cartoon Character Kit
 
-The author's own Cartoon Character Kit (sheets in the reference library's `Cartoon Character Kit/` folder) sets the house style of the cast in two ways:
+The author's own Cartoon Character Kit (sheets in the reference library's `Cartoon Character Kit/` folder) is used for one thing:
 
-- **Style reference.** Its character sheet (`ReferenceLibrary.cast_sheet()`) shows the designer and judge what the house ghost and robot look like; the figure library's `ghost` and `robot` styles (and the `cool` sunglasses expression) were drawn from it.
 - **Painted meme settings** (`images/memes/settings.py`). The kit's meme setting sheet paints the places famous memes happen: the street of *Distracted*, the garden of *Is this a...?*, the burning room of *This is fine*, the meadow of *Right? Right?*, the basement of *Pointing twins*. A staged format with a setting is drawn over that painting, enlarged and softly blurred like a photo's background, with the code-drawn cast in front.
 
-Only the settings and the house characters are used. The kit's meme sheets, which show real people, are only cut for their painted settings; they are never sent as a cast reference and no one's likeness is drawn. Without the kit on the machine, every format keeps its code backdrop.
+Only the settings are used; the kit's characters are never sent to the designer or the judge (the cast is our own people and dogs). The kit's meme sheets, which show real people, are only cut for their painted settings; they are never sent as a cast reference and no one's likeness is drawn. Without the kit on the machine, every format keeps its code backdrop.
 
 ## Quality loop
 

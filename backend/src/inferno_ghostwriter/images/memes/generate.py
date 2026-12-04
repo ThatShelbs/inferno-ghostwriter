@@ -33,6 +33,7 @@ from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.images import board, casting, raster
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
 from inferno_ghostwriter.images.judge import Ranking, judge_sheet, rank_pitches, to_refine
+from inferno_ghostwriter.images.memes.cast import kind_of
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
 from inferno_ghostwriter.images.memes.formats import FALLBACK, FAMILIES, MemeFormat, build_spec, get_format, menu
 from inferno_ghostwriter.images.memes.settings import configure as configure_settings
@@ -380,7 +381,10 @@ def paint_prompt(fmt: MemeFormat, build: MemeBuild, title: str, sch: Scheme | No
     """The painting prompt for a whole meme: the format, its cast and every word, quoted exactly."""
     texts = {t.slot: t.text.strip() for t in build.texts}
     words = "\n".join(f'- {slot.name} ({slot.hint}): "{texts[slot.name]}"' for slot in fmt.slots if texts.get(slot.name))
-    cast = "; ".join(f"{c.role} is a {c.kind}" for c in build.cast)
+    kinds = {kind_of(c.kind) for c in build.cast}
+    cast = "; ".join(f"{c.role} is {'an ordinary four-legged dog' if kind_of(c.kind) == 'dog' else 'a person'}" for c in build.cast)
+    if kinds == {"dog"}:
+        cast += ". Every character the format describes is played by an ordinary cartoon dog, all dog and nothing else"
     subject = (
         f"A '{fmt.name}' meme"
         + (f" for a technical blog post titled '{title}'" if title else "")
@@ -654,13 +658,10 @@ class MemeMaker:
             if path is not None and fmt is not None and len(paths) < 4:
                 paths.append(path)
                 names.append(fmt.name)
-        cast = self.references.cast_sheet()
-        if not paths and not cast:
+        # No character sheet: the cast is our own people and dogs, drawn by the figure library.
+        if not paths:
             return [], ""
-        note = "the original memes, in order: " + "; ".join(names) if paths else ""
-        if cast:
-            note = (note + "; then " if note else "") + "the house character style sheet (the cast's look to aim for)"
-        return load_png([*paths, *cast], 768), note
+        return load_png(paths, 768), "the original memes, in order: " + "; ".join(names)
 
     @staticmethod
     def _remix_instruction(art: ArtDirection) -> str:

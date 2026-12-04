@@ -34,12 +34,18 @@ from inferno_ghostwriter.llm.router import can_paint, chosen_image_model
 PROVIDER = "gpt-image"
 TOOL_LABEL = "GPT image generation (ChatGPT)"
 
+# Who may appear: only people or dogs, each drawn as a plain, ordinary one (never blended with anything else).
+CHARACTERS = (
+    "Characters are simple stylized people with no real likeness, or an ordinary cartoon dog (a normal four-legged dog: "
+    "head, snout, ears, four legs, tail). Never mascots, spirits, machines, monsters or other creatures, and never a "
+    "dog mixed with any other creature."
+)
+
 RULES = (
     "Style: a polished flat editorial illustration for a technical blog, clean shapes, soft light, generous empty "
     "space, the main subject centred so a square crop still works.\n"
     "Never put any words, letters, numbers, labels, logos or watermarks in the picture.\n"
-    "No real people, celebrities, brands or other people's characters. When a character helps, use a friendly, round, "
-    "white cartoon ghost (never scary) or simple, faceless people."
+    "No real people, celebrities, brands or other people's characters. " + CHARACTERS
 )
 
 
@@ -48,8 +54,7 @@ MEME_RULES = (
     "Letter every quoted text exactly as written, in bold, clean, highly legible meme lettering, each in its place; "
     "spell every word exactly and add no other words, letters, logos or watermarks.\n"
     "Recreate the famous format's composition so it is recognized at a glance, but never draw the original meme's "
-    "real people, celebrities or other people's characters: the cast is a friendly, round, white cartoon ghost "
-    "(never scary), other ghosts, or simple stylized people with no real likeness."
+    "real people, celebrities or other people's characters. " + CHARACTERS
 )
 
 ART_RULES = (

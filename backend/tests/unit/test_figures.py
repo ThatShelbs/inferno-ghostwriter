@@ -34,7 +34,7 @@ def test_every_figure_renders_and_stands_on_the_ground(style: str, pose: str) ->
     bbox = img.getchannel("A").point(lambda a: 255 if a > 10 else 0).getbbox()
     assert bbox is not None
     left, top, right, bottom = bbox
-    # Something touches the ground line (feet, a floating ghost's shadow, a desk leg) and nothing is cut off at the edges.
+    # Something touches the ground line (feet, paws, a desk leg) and nothing is cut off at the edges.
     assert bottom >= img.height - 2
     assert top > 0 and left > 0 and right < img.width
 
@@ -76,10 +76,9 @@ def test_recolor() -> None:
     red = fg.FigureColors(shirt="#e0383e", skin="#8d5a3b", accent="#123456")
     for style in fg.STYLES:
         svg = fg.figure(style, "flashlight", colors=red).svg
-        assert "#e0383e" in svg or style in ("ghost", "robot")
+        assert "#e0383e" in svg
         assert "#123456" in svg
     assert "#8d5a3b" in fg.figure("line", "standing", colors=red).svg
-    assert "#abcdef" in fg.figure("ghost", "standing", colors=red.with_(ghost="#abcdef")).svg
     plaid = fg.figure("line", "looking_back", colors=red.with_(plaid="#0a0b0c"), outfit="plaid").svg
     assert "#0a0b0c" in plaid and "url(#fig-line-looking_back-plaid-plaid)" in plaid
     sch = scheme("viridis", "white")
@@ -97,6 +96,7 @@ def test_defs_for_parses_and_renders_claude_svg() -> None:
         '<use href="#fig-ghost-laptop" x="0" y="0" width="90" height="80"/>'
         '<use href="#not-a-figure"/></svg>'
     )
+    # A retired style (an older design's ghost) still parses and is drawn as a bean person.
     assert fg.ids_in(claude) == ["fig-line-standing-plaid-messy", "fig-line-standing-dress-long-left", "fig-ghost-laptop"]
     defs = fg.defs_for([*fg.ids_in(claude), "fig-ghost-laptop"], colors)
     root = etree.fromstring(defs.replace("<defs>", '<defs xmlns="http://www.w3.org/2000/svg">', 1).encode())

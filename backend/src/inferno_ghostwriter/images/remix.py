@@ -6,7 +6,7 @@ through here, so the image gets better, not just different:
 1. **Brainstorm** (``ImprovementPlan``): Claude looks at the current image (the PNG when the connection can show it,
    else its source) and names what is weakest and the concrete changes that would make it clearer, sharper or funnier.
 2. **Twist** (``choose_tweaks``, code, no model call): one or two experiments from the catalog below (another palette,
-   another cast such as dogs or people instead of the ghost, another staging or medium), skipping what the last redraws
+   another cast such as dogs instead of people, another staging or medium), skipping what the last redraws
    already tried, so repeated redraws explore instead of circling. The author can pin any of them (*Remix*).
 3. The result (``Remix``) is stored on the image so the card can say what was tried, and so the next redraw avoids it.
 
@@ -125,33 +125,12 @@ TWEAKS: list[Tweak] = [
         ("#2b1d14", "#6b4226", "#b0703c", "#e0b98a", "#f6ead7"),
     ),
     # -- who is in it --------------------------------------------------------------------------------
-    Tweak(CAST, "ghost", "The ghost", "Our friendly spectral ghost is the star of the scene (the house mascot, only when asked for)."),
-    Tweak(
-        CAST,
-        "robots",
-        "Friendly robots",
-        "Replace any characters with friendly, round, expressive robots (never menacing, never a humanoid chrome android).",
-    ),
     Tweak(CAST, "dogs", "Dogs", "Replace any characters with expressive cartoon dogs (a few breeds, original designs)."),
-    Tweak(CAST, "cats", "Cats", "Replace any characters with expressive cartoon cats (original designs)."),
     Tweak(
         CAST,
         "people",
         "Stylized people",
         "Replace any characters with stylized, faceless-or-simple-faced original people of varied looks (never a real person's likeness).",
-    ),
-    Tweak(
-        CAST,
-        "animals",
-        "Woodland animals",
-        "Replace any characters with an ensemble of original woodland animals (fox, owl, hedgehog, raccoon).",
-    ),
-    Tweak(CAST, "octopus", "An octopus", "Replace any characters with one multitasking cartoon octopus."),
-    Tweak(
-        CAST,
-        "objects",
-        "Living objects",
-        "Replace any characters with everyday objects that have simple faces and arms (a mug, a cable, a sticky note, a plant).",
     ),
     Tweak(CAST, "none", "No characters", "Leave characters out entirely; let objects, shapes and structure carry the idea."),
     # -- staging -------------------------------------------------------------------------------------
@@ -247,8 +226,7 @@ def choose_tweaks(
         pool = [t for t in TWEAKS if t.dimension == dimension and not (house_only and dimension == PALETTE and t.id not in HOUSE)]
         options = [t for t in pool if f"{dimension}:{t.id}" not in recent[:MEMORY]] or pool
         if dimension == CAST:
-            # Random casting is people three times in four, dogs otherwise; the ghost, robots and cats are only ever
-            # asked for (a pin, or a `cast:` preference in the author's priorities).
+            # Random casting is people three times in four, dogs otherwise (characters are only ever people or dogs).
             options = [t for t in pool if t.id in RANDOM_CAST for _ in range(RANDOM_CAST[t.id])]
         # The author's priorities (images.priorities) drop avoided looks and make preferred ones likelier.
         chosen.append(rng.choice(_weighted(options, priorities)))

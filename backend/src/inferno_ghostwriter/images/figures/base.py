@@ -33,7 +33,7 @@ class FigureColors:
     shoes: str = "#2a2230"
     accent: str = "#fb9b06"
     ink: str = "#1d1726"
-    ghost: str = "#f8f5ff"
+    pale: str = "#f8f5ff"  # a near-white fill (paper, highlights)
     plaid: str = "#1b0c41"  # the crossing stripes of a plaid shirt
     cheek: str = "#ff8fa3"
 
@@ -58,12 +58,12 @@ class FigureColors:
             shoes=mix(pants, "#000000", 0.35),
             accent=accent,
             ink=ink,
-            ghost=mix("#ffffff", sch.ramp[3], 0.035),
+            pale=mix("#ffffff", sch.ramp[3], 0.035),
             plaid=sch.ramp[1],
         )
 
     def values(self) -> tuple[str, ...]:
-        return (self.skin, self.hair, self.shirt, self.pants, self.shoes, self.accent, self.ink, self.ghost, self.plaid)
+        return (self.skin, self.hair, self.shirt, self.pants, self.shoes, self.accent, self.ink, self.pale, self.plaid)
 
 
 @dataclass(frozen=True)

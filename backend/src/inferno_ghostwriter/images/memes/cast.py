@@ -1,14 +1,13 @@
 """The cast of the staged memes: the casting vocabulary Claude picks from, drawn with the figure library.
 
-Each role has a kind (``person`` or ``dog`` by default, rolled by ``images/casting.py``; ``ghost`` or ``robot`` only when
-the author asks), an expression and, in comics, a pose; this
+Each role has a kind (``person`` or ``dog``, rolled by ``images/casting.py``), an expression and, in comics, a pose; this
 module is the only place that vocabulary is defined (``Character``, ``KINDS``, ``EXPRESSIONS``, ``POSES``, ``menu``)
 and turns each pick into a figure (``images/figures``): people in clean line art by default, dressed the way the
 original meme dresses that role (the plaid shirt and the red dress of Distracted Boyfriend, the orange puffer jacket
-of Drake, the sweating man in blue of Two Buttons), and a dog, ghost or robot when cast.
+of Drake, the sweating man in blue of Two Buttons), and a four-legged dog when cast.
 
-Older meme states may name kinds, accessories or hand props the earlier rigged kit drew; they still load: a cat
-becomes a person, and anything the figures cannot draw is ignored.
+Older meme states may name kinds, accessories or hand props the earlier rigged kit drew; they still load: a ghost,
+robot, cat or any other retired kind becomes a person, and anything the figures cannot draw is ignored.
 """
 
 from __future__ import annotations
@@ -22,20 +21,18 @@ from inferno_ghostwriter.images.figures import SKIN_TONES, FigureColors, figure
 from inferno_ghostwriter.images.figures.base import HAIR_TONES
 from inferno_ghostwriter.images.palettes import Scheme
 
-KINDS = ("person", "dog", "ghost", "robot")
+KINDS = ("person", "dog")
 KIND_HINTS = {
     "person": "a line-art person, dressed like the original meme's character (no likeness of anyone real)",
-    "dog": "a friendly upright cartoon dog",
-    "ghost": "the friendly Inferno Ghostwriter ghost (the house mascot)",
-    "robot": "the friendly house robot with a glowing visor face",
+    "dog": "a friendly four-legged cartoon dog",
 }
-LEGACY_KINDS = {"cat": "person"}  # kinds older meme states may name
+LEGACY_KINDS = {"cat": "person", "ghost": "person", "robot": "person"}  # retired kinds older meme states may name
 ACCESSORIES = ("none", "sunglasses")  # sunglasses draw the figures' `cool` shades; older accessories are ignored
 PROPS = ("none",)  # hand props are part of each staging now; older picks are ignored
 
 
 def kind_of(kind: object, default: str = "person") -> str:
-    """A cast kind from a pick, mapping the older kinds (cat) to a person."""
+    """A cast kind from a pick, mapping the retired kinds (ghost, robot, cat, anything else) to a person."""
     k = str(kind or "")
     k = LEGACY_KINDS.get(k, k)
     return k if k in KINDS else default
@@ -171,8 +168,8 @@ def role_look(ch: Character) -> RoleLook:
 
 def colors_for(ch: Character, sch: Scheme | None = None) -> FigureColors:
     """The colors ``ch`` is drawn in, so a staging can draw a matching arm or hand of its own."""
-    if kind_of(ch.kind) != "person":
-        # Roles in one scene get different coats (a dog's fur is the scheme's accent).
+    if kind_of(ch.kind) == "dog":
+        # Roles in one scene get different collars (a dog's fur is a natural color picked by the figure library).
         index = zlib.crc32(ch.label.encode()) % 4 if ch.label else 0
         return FigureColors.from_scheme(sch, index) if sch is not None else FigureColors()
     look = role_look(ch)
@@ -188,8 +185,10 @@ def draw(ch: Character, x: float, y: float, height: float, *, sch: Scheme | None
     expression = "cool" if ch.accessory == "sunglasses" else EXPRESSION.get(ch.expression, "neutral")
     facing = "left" if ch.facing == "left" else "right"
     colors = colors_for(ch, sch)
-    if kind != "person":
-        sym = figure(kind, pose, colors=colors if sch is not None else None, expression=expression, facing=facing, tag=f"g{next(_counter)}")
+    if kind == "dog":
+        sym = figure(
+            "dog", pose, colors=colors if sch is not None else None, expression=expression, facing=facing, tag=f"g{next(_counter)}"
+        )
     else:
         look = role_look(ch)
         if look.pose and (ch.pose in ("point", "stand", "wave", "proud") or role in ("distracted", "shiny")):

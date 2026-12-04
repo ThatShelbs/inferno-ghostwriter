@@ -138,7 +138,7 @@ PLAN: dict[str, Any] = {
             "kind": "hero",
             "section_index": -1,
             "purpose": "Thumbnail",
-            "brief": "A friendly ghost watching a model dashboard",
+            "brief": "An engineer watching a model dashboard",
         },
         {
             "slot_id": "x1",
@@ -185,10 +185,10 @@ HERO_SVG = (
     '<polyline points="40,90 120,100 200,120 280,190 360,240 440,270" fill="none" stroke="#fcffa4" stroke-width="10" stroke-linecap="round"/>'
     '<polyline points="40,200 440,200" fill="none" stroke="#cf4446" stroke-width="8" stroke-dasharray="14 12"/>'
     '<circle cx="440" cy="270" r="14" fill="#fb9b06"/></g>'
-    '<g transform="translate(300 230)"><path d="M0 520 C-20 250 120 40 300 40 C480 40 600 250 560 520 C520 470 480 560 430 500 '
-    'C390 560 330 470 280 530 C230 480 160 570 110 500 C70 560 30 480 0 520 Z" fill="url(#gh)"/>'
-    '<ellipse cx="220" cy="250" rx="30" ry="46" fill="#1b0c41"/><ellipse cx="370" cy="250" rx="30" ry="46" fill="#1b0c41"/>'
-    '<path d="M240 350 Q295 390 350 350" stroke="#1b0c41" stroke-width="10" fill="none" stroke-linecap="round"/></g>'
+    '<g transform="translate(330 220)"><path d="M90 520 C80 380 120 300 230 300 C340 300 380 380 370 520 Z" fill="url(#gh)"/>'
+    '<circle cx="230" cy="190" r="100" fill="url(#gh)"/>'
+    '<ellipse cx="195" cy="190" rx="14" ry="20" fill="#1b0c41"/><ellipse cx="265" cy="190" rx="14" ry="20" fill="#1b0c41"/>'
+    '<path d="M205 240 Q230 258 255 240" stroke="#1b0c41" stroke-width="8" fill="none" stroke-linecap="round"/></g>'
     '<g transform="translate(420 700)"><rect width="520" height="26" rx="13" fill="#000004" opacity=".7"/>'
     '<path d="M60 0 L100 -70 L420 -70 L470 0 Z" fill="#1b0c41" stroke="#fb9b06" stroke-width="4"/></g></svg>'
 )
@@ -267,8 +267,8 @@ def _rows(*rows: tuple[str, float, str]) -> list[dict[str, Any]]:
 
 OPENING_CONCEPTS: dict[str, dict[str, str]] = {
     "editorial": {
-        "hook": "Every launch is a promise; the ghost is the one who has to keep it.",
-        "concept": "A friendly ghost sits at a laptop watching a glowing dashboard, one eye on a dipping line.",
+        "hook": "Every launch is a promise; the on-call engineer is the one who has to keep it.",
+        "concept": "An engineer sits at a laptop watching a glowing dashboard, one eye on a dipping line.",
     },
     "data_art": {
         "hook": "Slow drift is oddly beautiful until it is your model.",

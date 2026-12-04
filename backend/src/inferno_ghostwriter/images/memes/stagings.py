@@ -23,6 +23,8 @@ from inferno_ghostwriter.images.kit.props import Stage
 from inferno_ghostwriter.images.memes.cast import ACCESSORIES, EXPRESSIONS, POSES, PROPS, Character, colors_for, draw, kind_of
 from inferno_ghostwriter.images.memes.formats import Box, MemeFormat
 
+DOG_PAW = "#c98b3c"  # the reaching paw when a dog plays the Two Buttons chooser
+
 # One cast pick per role: kind plus optional expression / accessory overrides (validated).
 Cast = dict[str, dict[str, str]]
 
@@ -37,7 +39,7 @@ class CastRole:
 
 def _pick(cast: Cast, role: str, default: str) -> dict[str, str]:
     raw = cast.get(role) or {}
-    # People play every role, as in the original meme; the ghost or robot only when cast on purpose.
+    # People or a dog play every role; any retired kind (ghost, robot, cat) reads as a person.
     kind = kind_of(raw.get("kind"))
     out: dict[str, str] = {"kind": kind}
     if raw.get("expression") in EXPRESSIONS:
@@ -97,14 +99,14 @@ def right_right(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) -
             (
                 p1,
                 [
-                    ("confident", "ghost", "smug", "stand", "right", 0.25, 1.0, 0.7, 0),
-                    ("hopeful", "ghost", "beaming", "stand", "left", 0.75, 1.0, 0.7, 1),
+                    ("confident", "person", "smug", "stand", "right", 0.25, 1.0, 0.7, 0),
+                    ("hopeful", "person", "beaming", "stand", "left", 0.75, 1.0, 0.7, 1),
                 ],
             ),
-            (p2, [("hopeful", "ghost", "hopeful", "stand", "left", 0.5, 1.42, 1.18, 1)]),
-            (p3, [("confident", "ghost", "blank", "stand", "right", 0.5, 1.42, 1.18, 0)]),
+            (p2, [("hopeful", "person", "hopeful", "stand", "left", 0.5, 1.42, 1.18, 1)]),
+            (p3, [("confident", "person", "blank", "stand", "right", 0.5, 1.42, 1.18, 0)]),
             # The punchline: still smiling, but the eyes have understood.
-            (p4, [("hopeful", "ghost", "frozen_smile", "stand", "left", 0.5, 1.42, 1.18, 1)]),
+            (p4, [("hopeful", "person", "frozen_smile", "stand", "left", 0.5, 1.42, 1.18, 1)]),
         )
     ):
         x, y, w, h = box
@@ -159,7 +161,7 @@ def nope_yep(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) -> s
     for i, (expr, pose, facing) in enumerate((("nope", "block_back", "left"), ("smug", "point", "right"))):
         box = (0, i * 540, 540, 540)
         body = [kp.wash(st, box, kp.gradient_rect(st, box, mix_hex(yellow, "#ffffff", 0.2), yellow))]
-        c = ch(cast, "chooser", "ghost", expr, pose, facing, accessory="jacket")
+        c = ch(cast, "chooser", "person", expr, pose, facing, accessory="jacket")
         # Turned away (hand up toward the text on the right), then facing the text and pointing at it.
         body.append(draw(c, 250 if facing == "left" else 230, i * 540 + 600, 580, sch=st.sch, look=st.look).svg)
         out.append(clip(box, "".join(body), f"{st.prefix}-ny{i}"))
@@ -177,7 +179,7 @@ def pointing_twins(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage
     box = (0, 0, w, h)
     body = [kp.basement(st, box)]
     for fx, facing in ((0.3, "right"), (0.7, "left")):
-        c = ch(cast, "twin", "ghost", "shocked", "point", facing, accessory="scarf")
+        c = ch(cast, "twin", "person", "shocked", "point", facing, accessory="scarf")
         body.append(draw(c, w * fx, h * 0.88, h * 0.56, sch=st.sch, look=st.look).svg)
     return clip(box, "".join(body), f"{st.prefix}-pt")
 
@@ -188,7 +190,7 @@ def distracted(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) ->
     body = [kp.street(st, box)]
     body.append(
         draw(
-            ch(cast, "shiny", "ghost", "beaming", "wave", "right", variant=2),
+            ch(cast, "shiny", "person", "beaming", "wave", "right", variant=2),
             w * 0.17,
             h * 0.93,
             h * 0.6,
@@ -197,9 +199,9 @@ def distracted(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) ->
         ).svg
     )
     body.append(
-        draw(ch(cast, "partner", "ghost", "grumpy", "proud", "left", variant=1), w * 0.82, h * 0.93, h * 0.6, sch=st.sch, look=st.look).svg
+        draw(ch(cast, "partner", "person", "grumpy", "proud", "left", variant=1), w * 0.82, h * 0.93, h * 0.6, sch=st.sch, look=st.look).svg
     )
-    body.append(draw(ch(cast, "distracted", "ghost", "love", "point", "left"), w * 0.53, h * 0.95, h * 0.64, sch=st.sch, look=st.look).svg)
+    body.append(draw(ch(cast, "distracted", "person", "love", "point", "left"), w * 0.53, h * 0.95, h * 0.64, sch=st.sch, look=st.look).svg)
     return clip(box, "".join(body), f"{st.prefix}-ds")
 
 
@@ -210,7 +212,7 @@ def two_buttons(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) -
     out.append(kp.big_button(st, 300, 305))
     out.append(kp.big_button(st, 780, 275))
     c = ch(cast, "chooser", "person", "sweating", "wipe")
-    # The man in blue is his own look (a person cast as the chooser); a ghost or robot keeps its own colors.
+    # The man in blue is his own look (a person cast as the chooser); a dog keeps its own colors.
     man = Character(
         c.kind, "sweating", "wipe", "left", c.accessory, "none", c.variant, "sweater" if kind_of(c.kind) == "person" else c.label
     )
@@ -228,7 +230,7 @@ def _reaching_hand(colors: FigureColors, kind: str) -> str:
     units at the same scale and in the same colors as the sweating man below, so the arm is visibly his."""
     s = 1060 / 205  # the bottom panel's figure scale
     ink, w = colors.ink, LINE_W
-    skin = colors.skin if kind == "person" else (colors.ghost if kind == "ghost" else "#eef0f6")
+    skin = colors.skin if kind == "person" else DOG_PAW
     sleeve = colors.shirt if kind == "person" else skin
     # Local units: x = 0 at the hand, y up is negative; the arm enters from the bottom edge (y ~ +44 at 700 px).
     arm = [(10.0, 50.0), (6.0, 24.0), (0.0, 0.0)]
@@ -256,7 +258,7 @@ def midwit(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) -> str
     ):
         out.append(
             draw(
-                ch(cast, role, "ghost", expr, pose, accessory=acc, variant=variant), x + w / 2, y + h, h * 0.95, sch=st.sch, look=st.look
+                ch(cast, role, "person", expr, pose, accessory=acc, variant=variant), x + w / 2, y + h, h * 0.95, sch=st.sch, look=st.look
             ).svg
         )
     return "".join(out)
@@ -270,7 +272,12 @@ def gru_plan(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) -> s
         expr, pose = (("determined", "point"), ("beaming", "point"), ("smug", "point"), ("shocked", "stand"))[i]
         out.append(
             draw(
-                ch(cast, "planner", "ghost", expr, pose, "right", accessory="none"), x + 135, y + h - 30, h * 0.78, sch=st.sch, look=st.look
+                ch(cast, "planner", "person", expr, pose, "right", accessory="none"),
+                x + 135,
+                y + h - 30,
+                h * 0.78,
+                sch=st.sch,
+                look=st.look,
             ).svg
         )
     return "".join(out)
@@ -283,7 +290,7 @@ def always_has_been(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stag
     body.append(kp.planet(st, 290, h + 120, 380))
     body.append(
         draw(
-            ch(cast, "realizer", "ghost", "shocked", "float", "left", accessory="astronaut"),
+            ch(cast, "realizer", "person", "shocked", "float", "left", accessory="astronaut"),
             w * 0.64,
             h * 0.97,
             h * 0.42,
@@ -293,7 +300,7 @@ def always_has_been(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stag
     )
     body.append(
         draw(
-            ch(cast, "knower", "ghost", "deadpan", "point", "left", accessory="astronaut", variant=1),
+            ch(cast, "knower", "person", "deadpan", "point", "left", accessory="astronaut", variant=1),
             w * 0.86,
             h * 0.84,
             h * 0.42,
@@ -308,7 +315,7 @@ def change_my_mind(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage
     w, h = fmt.size
     box = (0, 0, w, h)
     body = [kp.meadow(st, box, horizon=0.5)]
-    body.append(draw(ch(cast, "debater", "ghost", "smug", "sit_hold", "right", prop="mug"), 610, 560, 380, sch=st.sch, look=st.look).svg)
+    body.append(draw(ch(cast, "debater", "person", "smug", "sit_hold", "right", prop="mug"), 610, 560, 380, sch=st.sch, look=st.look).svg)
     body.append(kp.folding_table(st, 610, 440, 620))
     body.append(kp.sign_board(st, (340, 470, 540, 220)))
     return clip(box, "".join(body), f"{st.prefix}-cmm")
@@ -320,7 +327,7 @@ def is_this_a(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) -> 
     body = [kp.garden(st, box)]
     body.append(
         draw(
-            ch(cast, "misjudger", "ghost", "hopeful", "present", "right", accessory="glasses"),
+            ch(cast, "misjudger", "person", "hopeful", "present", "right", accessory="glasses"),
             270,
             h * 0.82,
             h * 0.6,
@@ -338,7 +345,7 @@ def shocked_strip(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage)
     x, y, w, h = a
     body = [
         kp.office(st, a),
-        draw(ch(cast, "decider", "ghost", "beaming", "proud"), x + w * 0.5, y + h * 0.98, h * 0.62, sch=st.sch, look=st.look).svg,
+        draw(ch(cast, "decider", "person", "beaming", "proud"), x + w * 0.5, y + h * 0.98, h * 0.62, sch=st.sch, look=st.look).svg,
     ]
     out.append(clip(a, "".join(body), f"{st.prefix}-ss1"))
     x, y, w, h = b
@@ -347,12 +354,14 @@ def shocked_strip(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage)
         kp.screen(st, (x + w * 0.08, y + h * 0.45, w * 0.38, h * 0.28), "down"),
         kp.object_(st, "fire", (x + w * 0.1, y + h * 0.78, 90, 80)),
     ]
-    body.append(draw(ch(cast, "decider", "ghost", "happy", "sit_type"), x + w * 0.68, y + h * 0.98, h * 0.58, sch=st.sch, look=st.look).svg)
+    body.append(
+        draw(ch(cast, "decider", "person", "happy", "sit_type"), x + w * 0.68, y + h * 0.98, h * 0.58, sch=st.sch, look=st.look).svg
+    )
     out.append(clip(b, "".join(body), f"{st.prefix}-ss2"))
     x, y, w, h = c3
     body = [
         kp.plain(st, c3, tone=0.35),
-        draw(ch(cast, "decider", "ghost", "shocked", "stand"), x + w * 0.5, y + h * 1.55, h * 1.4, sch=st.sch, look=st.look).svg,
+        draw(ch(cast, "decider", "person", "shocked", "stand"), x + w * 0.5, y + h * 1.55, h * 1.4, sch=st.sch, look=st.look).svg,
     ]
     out.append(clip(c3, "".join(body), f"{st.prefix}-ss3"))
     return "".join(out)
@@ -361,7 +370,7 @@ def shocked_strip(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage)
 def classic_caption(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage) -> str:
     w, h = fmt.size
     box = (0, 0, w, h)
-    star = _pick(cast, "star", "ghost")
+    star = _pick(cast, "star", "person")
     c = Character(star["kind"], star.get("expression", "deadpan"), "stand", "right", star.get("accessory", "none"))
     body = [kp.plain(st, box, tone=0.25), draw(c, w / 2, h * 0.84, h * 0.6, sch=st.sch, look=st.look).svg]
     return clip(box, "".join(body), f"{st.prefix}-cc")
@@ -375,7 +384,7 @@ def panik_kalm_panik(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Sta
         body = [kp.plain(st, box, tone=0.15 if i != 1 else 0.0)]
         body.append(
             draw(
-                ch(cast, "reactor", "ghost", expr, "arms_up" if expr == "panic" else "stand"),
+                ch(cast, "reactor", "person", expr, "arms_up" if expr == "panic" else "stand"),
                 x + w / 2,
                 y + h * 1.32,  # low enough that the tail's tip is below the frame, not a stray mark at its edge
                 h * 1.15,
@@ -396,18 +405,18 @@ def running_away_balloon(fmt: MemeFormat, words: dict[str, str], cast: Cast, st:
     body = [kp.meadow(st, a, horizon=0.7), kp.object_(st, "balloon", (x + pw * 0.62, y + ph * 0.05, 140, 300))]
     body.append(
         draw(
-            ch(cast, "chaser", "ghost", "hopeful", "reach", "right"), x + pw * 0.32, y + ph * 0.95, ph * 0.55, sch=st.sch, look=st.look
+            ch(cast, "chaser", "person", "hopeful", "reach", "right"), x + pw * 0.32, y + ph * 0.95, ph * 0.55, sch=st.sch, look=st.look
         ).svg
     )
     out.append(clip(a, "".join(body), f"{st.prefix}-rb1"))
     x, y, pw, ph = b
     body = [kp.meadow(st, b, horizon=0.7), kp.object_(st, "balloon", (x + pw * 0.75, y - ph * 0.05, 120, 260))]
     body.append(
-        draw(ch(cast, "chaser", "ghost", "sad", "reach", "right"), x + pw * 0.48, y + ph * 0.95, ph * 0.55, sch=st.sch, look=st.look).svg
+        draw(ch(cast, "chaser", "person", "sad", "reach", "right"), x + pw * 0.48, y + ph * 0.95, ph * 0.55, sch=st.sch, look=st.look).svg
     )
     body.append(
         draw(
-            ch(cast, "holder", "ghost", "determined", "hold_both", "right", variant=1),
+            ch(cast, "holder", "person", "determined", "hold_both", "right", variant=1),
             x + pw * 0.22,
             y + ph * 0.95,
             ph * 0.55,
@@ -443,9 +452,7 @@ def comic(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage, panels:
             if name in kp.PROP_HINTS:
                 px = POSITIONS.get(prop.get("position", "center"), 0.5)
                 body.append(kp.object_(st, name, (x + w * px - w * 0.14, y + h * 0.6, w * 0.28, h * 0.32)))
-        chars = [c for c in (pick.get("characters") or []) if isinstance(c, dict)][:3] or [
-            {"kind": "robot" if st.look == "inferno_robots" else "person", "expression": "happy"}
-        ]
+        chars = [c for c in (pick.get("characters") or []) if isinstance(c, dict)][:3] or [{"kind": "person", "expression": "happy"}]
         close = pick.get("shot") == "close_up" and len(chars) == 1
         for k, c in enumerate(chars):
             kind = kind_of(c.get("kind"), "person")
@@ -534,19 +541,6 @@ def is_staged(format_id: str) -> bool:
 
 def stage_art(fmt: MemeFormat, words: dict[str, str], cast: Cast, st: Stage, panels: list[dict] | None = None) -> str:
     """The art layer for a staged format, with its defs; '' for formats with no staging."""
-    if st.look == "inferno_robots":
-        # The robots look casts robots wherever Claude kept the default cast (the ghost is the default elsewhere).
-        cast = {**{r.name: {"kind": "robot"} for r in ROLES.get(fmt.id, (CastRole("star", "ghost", ""),))}, **cast}
-        panels = [
-            {
-                **p,
-                "characters": [
-                    {**c, "kind": "robot"} if c.get("kind") == "ghost" and (k > 0 or len(p.get("characters") or []) == 1) else c
-                    for k, c in enumerate(p.get("characters") or [])
-                ],
-            }
-            for p in (panels or [])
-        ]
     if fmt.id in COMICS:
         art = comic(fmt, words, cast, st, panels)
     elif fmt.id in STAGINGS:

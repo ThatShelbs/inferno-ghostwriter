@@ -32,7 +32,6 @@ STYLES: dict[str, KitStyle] = {
     "pixel_arcade": KitStyle("pixel_arcade", 6.0, "flat", INK_DARK),
     "whiteboard": KitStyle("whiteboard", 6.0, "marker"),
     "blueprint": KitStyle("blueprint", 4.0, "line"),
-    "inferno_robots": KitStyle("inferno_robots", 6.0, "soft", INK_DARK),
 }
 DEFAULT_STYLE = STYLES["inferno_flat"]
 

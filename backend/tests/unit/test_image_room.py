@@ -151,7 +151,7 @@ async def test_an_opening_meme_is_drawn_once_without_finalists() -> None:
 
 
 def test_the_cast_stays_our_own() -> None:
-    assert "ghost" in CAST and "never real people" not in menu()  # the catalog itself names no real person
+    assert "dog" in CAST and "never real people" not in menu()  # the catalog itself names no real person
 
 
 # -- the opening room ------------------------------------------------------------------------------------------------
@@ -262,7 +262,8 @@ async def test_native_generation_replaces_drawing_for_a_slot_and_never_adds_a_ri
     assert llm.tasks().count("raster image") >= 1 and "illustration image design" not in llm.tasks()
     assert drawn.provider == "gpt-image" and (drawn.width, drawn.height) == (1536, 1024)
     paint_prompt = next(c["prompt"] for c in llm.calls if c["task"] == "raster image")
-    assert "no" in paint_prompt.lower() and "words" in paint_prompt and "ghost" in paint_prompt
+    assert "no" in paint_prompt.lower() and "words" in paint_prompt and "dog" in paint_prompt
+    assert "ghost" not in paint_prompt.lower() and "robot" not in paint_prompt.lower()
     # An edit of a native image generates again from its stored prompt, shown the current picture.
     edited = await room.repaint(drawn.spec, "make it night", drawn.png, None)
     assert edited.provider == "gpt-image" and llm.calls[-1]["images"] == 1 and "make it night" in llm.calls[-1]["prompt"]
@@ -332,8 +333,8 @@ async def test_gpt_paints_a_famous_meme_whole_with_its_words() -> None:
 
     # An edit and a retype paint again, shown the current picture.
     llm.calls.clear()
-    edited = await maker.edit(result.spec, "make the ghost grin", ART, current_png=result.png)
-    assert edited.provider == "gpt-image" and llm.calls[-1]["images"] == 1 and "make the ghost grin" in llm.calls[-1]["prompt"]
+    edited = await maker.edit(result.spec, "make the dog grin", ART, current_png=result.png)
+    assert edited.provider == "gpt-image" and llm.calls[-1]["images"] == 1 and "make the dog grin" in llm.calls[-1]["prompt"]
     slot = state["build"]["texts"][0]["slot"]
     retyped = await maker.reword(edited.spec, {slot: "brand new words"}, ART, current_png=edited.png)
     assert retyped.provider == "gpt-image" and '"brand new words"' in llm.calls[-1]["prompt"] and llm.calls[-1]["images"] == 1

@@ -2,7 +2,7 @@
 
 Code owns layout and typography; Claude owns the joke, the words and the art inside each region.
 The prompt's format menu is rendered from this catalog, so the prompt and the composer never drift.
-Famous formats are recreated as *formats* (layout, poses, colors) with our own ghost cast, never
+Famous formats are recreated as *formats* (layout, poses, colors) with our own cast of people and dogs, never
 real people's likenesses or someone else's characters.
 """
 
@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 Box = tuple[int, int, int, int]  # x, y, width, height in canvas pixels
 
 FAMILIES = {
-    "classic": "Famous meme formats, recast with our ghosts",
+    "classic": "Famous meme formats, recast with our own people and dogs",
     "chart": "Chart jokes drawn with real chart machinery",
     "comic": "Short comic strips",
     "artifact": "Fake artifacts: chat, terminal, labels, charts of types",
@@ -21,10 +21,9 @@ FAMILIES = {
 }
 
 CAST = (
-    "The star is the Inferno Ghostwriter ghost: a small, friendly spectral blogger (never an evil ghost) with a soft, rounded teardrop "
-    "body that fades into flowing wisps, two big glowing oval eyes and an expressive face, and wispy hands that can hold things or type. "
-    "Its colors and rendering follow this meme's look. Supporting cast: other ghosts in different colors, or simple stylized people "
-    "(dot eyes, no real likenesses, no logos)."
+    "The cast is simple stylized people (simple faces, no real likenesses, no logos), dressed like the original meme's roles, "
+    "or a friendly four-legged cartoon dog. Colors and rendering follow this meme's look. Characters are only ever people "
+    "or dogs: never mascots, spirits, machines or other creatures."
 )
 
 
@@ -144,7 +143,7 @@ def _retold(
 
 
 _QUIET_TOP = (
-    " Keep the top 40% of the panel quiet (plain wall or sky) because the speech bubble goes there; the ghosts stand in the lower 60%."
+    " Keep the top 40% of the panel quiet (plain wall or sky) because the speech bubble goes there; the characters stand in the lower 60%."
 )
 
 
@@ -193,13 +192,13 @@ FORMATS: tuple[MemeFormat, ...] = (
             ArtRegion(
                 "nope",
                 (0, 0, 540, 540),
-                "Warm yellow background. The ghost in an orange puffer jacket, body facing right but head turned away to the left in "
+                "Warm yellow background. The person in an orange puffer jacket, body facing right but head turned away to the left in "
                 "disgust, eyes shut, one mitten hand raised palm-out toward the right as if blocking something.",
             ),
             ArtRegion(
                 "yep",
                 (0, 540, 540, 540),
-                "Same yellow background and jacket. The ghost now faces right with a smug, delighted smile, one finger pointing "
+                "Same yellow background and jacket. The person now faces right with a smug, delighted smile, one finger pointing "
                 "approvingly to the right.",
             ),
         ),
@@ -221,7 +220,7 @@ FORMATS: tuple[MemeFormat, ...] = (
             ArtRegion(
                 "scene",
                 (0, 0, 1200, 800),
-                "Dim basement or warehouse with crates and a single hanging light. Two IDENTICAL copies of the ghost (same scarf and "
+                "Dim basement or warehouse with crates and a single hanging light. Two IDENTICAL copies of the same person (same scarf and "
                 "hat pattern, define it once in cast_defs and <use> it twice, mirroring the second with a transform) stand on the "
                 "left and right thirds, facing each other, each with one arm fully outstretched pointing at the other. Keep the top "
                 "28% and bottom 18% free of detail for labels.",
@@ -230,7 +229,7 @@ FORMATS: tuple[MemeFormat, ...] = (
     ),
     MemeFormat(
         id="distracted",
-        name="Distracted ghost (the distracted boyfriend format)",
+        name="Distracted boyfriend (the distracted boyfriend format)",
         family="classic",
         when_to_use="Someone committed to the sensible thing gets distracted by the shiny new thing.",
         recognizable=(
@@ -248,9 +247,9 @@ FORMATS: tuple[MemeFormat, ...] = (
             ArtRegion(
                 "scene",
                 (0, 0, 1200, 800),
-                "Sunny city street, soft blurred buildings. Left third: an eye-catching, glamorous ghost walking away to the left, "
-                "glancing back. Center: the ghost walking right but twisting around to stare at the left ghost, mouth open, eyebrows "
-                "up. Right third: the ghost's partner ghost, holding its arm, glaring at it in outrage. Keep the torso area of each "
+                "Sunny city street, soft blurred buildings. Left third: an eye-catching, glamorous person walking away to the left, "
+                "glancing back. Center: the person walking right but twisting around to stare at the person on the left, mouth open, "
+                "eyebrows up. Right third: the partner, holding their arm, glaring at them in outrage. Keep the torso area of each "
                 "figure (y 500-700) simple and low-contrast for labels.",
             ),
         ),
@@ -309,7 +308,7 @@ FORMATS: tuple[MemeFormat, ...] = (
                 "scene",
                 (0, 0, 1200, 760),
                 "A cozy room engulfed in stylized orange-yellow flames along the floor and walls, dark smoke under the ceiling. "
-                "The ghost sits on the right half at a small wooden table with a coffee mug, a calm, slightly forced smile and "
+                "The person sits on the right half at a small wooden table with a coffee mug, a calm, slightly forced smile and "
                 "half-closed eyes, a tiny hat optional. Keep the upper-left quarter as smoke only for the speech bubble.",
             ),
         ),
@@ -332,13 +331,13 @@ FORMATS: tuple[MemeFormat, ...] = (
                 "hand",
                 (0, 0, 1080, 700),
                 "A grey-blue control panel surface filling the region. Two big red buttons are drawn on top automatically, centered "
-                "at (300, 315) and (780, 285), each about 380x240: leave those areas plain. Draw one ghost hand reaching up from "
+                "at (300, 315) and (780, 285), each about 380x240: leave those areas plain. Draw one hand reaching up from "
                 "the bottom edge, its fingertip hovering hesitantly between the buttons near (540, 470), with a few sweat drops.",
             ),
             ArtRegion(
                 "sweat",
                 (0, 700, 1080, 600),
-                "Close-up of the ghost sweating heavily, eyes wide in panic, wiping its forehead with a cloth, plain warm background. "
+                "Close-up of the person sweating heavily, eyes wide in panic, wiping their forehead with a cloth, plain warm background. "
                 "Keep the bottom 20% plain for a label.",
             ),
         ),
@@ -362,15 +361,15 @@ FORMATS: tuple[MemeFormat, ...] = (
             ),
         ),
         regions=(
-            ArtRegion("left", (60, 440, 280, 300), "A simple, happy, slightly goofy ghost smiling with its tongue out.", opaque=False),
+            ArtRegion("left", (60, 440, 280, 300), "A simple, happy, slightly goofy person smiling with their tongue out.", opaque=False),
             ArtRegion(
                 "middle",
                 (540, 280, 320, 300),
-                "The ghost crying and sweating, steam wisps curling off its head, glasses askew, a halo of sticky notes orbiting it.",
+                "The person crying and sweating, steam wisps curling off their head, glasses askew, a halo of sticky notes orbiting it.",
                 opaque=False,
             ),
             ArtRegion(
-                "right", (1060, 440, 280, 300), "A serene ghost in a dark hooded cloak, eyes calmly closed, glowing faintly.", opaque=False
+                "right", (1060, 440, 280, 300), "A serene person in a dark hooded cloak, eyes calmly closed, glowing faintly.", opaque=False
             ),
         ),
     ),
@@ -381,7 +380,7 @@ FORMATS: tuple[MemeFormat, ...] = (
         "A confident plan whose third step hides the fatal flaw, discovered in step four.",
         "A 2x2 grid: the presenter points at a flipchart with steps 1-3; "
         "in panel 4 the board repeats step 3 and the presenter does a double-take.",
-        "The ghost stands on the left, confidently pointing at the flipchart on its right, chest out.",
+        "The person stands on the left, confidently pointing at the flipchart on their right, chest out.",
         (
             "Step one: sensible.",
             "Step two: sensible.",
@@ -630,46 +629,48 @@ FORMATS: tuple[MemeFormat, ...] = (
         "Right? Right? (the 'For the better, right?' format)",
         "A grand, optimistic claim about data, a model, a tool or a plan ('this dataset answers everything'), where the hopeful "
         "listener's growing doubt is the joke. A classic for over-promised data sources, silver-bullet tools and 'it will scale' claims.",
-        "Four panels (2x2) of two ghosts in a sunlit meadow: a confident ghost makes a claim; the other smiles hopefully and asks for "
-        "reassurance; the confident ghost just stares blankly; the hopeful ghost's smile fades into a nervous 'Right?'.",
+        "Four panels (2x2) of two people in a sunlit meadow: a confident person makes a claim; the other smiles hopefully and asks for "
+        "reassurance; the confident person just stares blankly; the hopeful person's smile fades into a nervous 'Right?'.",
         (
-            "The confident ghost's grand claim, with real jargon from the post (e.g. 'We can use this dataset to answer everything').",
-            "The hopeful ghost's smiling reply that seeks reassurance (e.g. 'For the better, right?').",
+            "The confident person's grand claim, with real jargon from the post (e.g. 'We can use this dataset to answer everything').",
+            "The hopeful person's smiling reply that seeks reassurance (e.g. 'For the better, right?').",
             "Optional: a silent beat. Leave blank for the classic, or one flat word such as '...'.",
-            "The hopeful ghost again, now nervous, a single word or phrase: 'Right?' (or a sharper twist on it).",
+            "The hopeful person again, now nervous, a single word or phrase: 'Right?' (or a sharper twist on it).",
         ),
         (
-            "Sunlit green meadow with a pale sky. Two ghosts side by side, the confident one on the left facing right with a calm, "
+            "Sunlit green meadow with a pale sky. Two people side by side, the confident one on the left facing right with a calm, "
             "faintly smug smile and eyes front, the hopeful one on the right turned toward it, beaming with big hopeful eyes." + _QUIET_TOP,
-            "Same meadow. Close-up on the hopeful ghost on the right, bright eyes, a warm, trusting smile, tilting toward the left."
+            "Same meadow. Close-up on the hopeful person on the right, bright eyes, a warm, trusting smile, tilting toward the left."
             + _QUIET_TOP,
-            "Same meadow. Close-up on the confident ghost on the left: totally blank, expressionless stare straight ahead, a tiny "
+            "Same meadow. Close-up on the confident person on the left: totally blank, expressionless stare straight ahead, a tiny "
             "wisp of wind blowing past, as if it did not hear the question." + _QUIET_TOP,
-            "Same meadow. Close-up on the hopeful ghost: the smile has frozen and tightened, eyes wide and slightly watery, a bead of "
+            "Same meadow. Close-up on the hopeful person: the smile has frozen and tightened, eyes wide and slightly watery, a bead of "
             "sweat, looking pleadingly at the other." + _QUIET_TOP,
         ),
         optional=("p3",),
     ),
     MemeFormat(
         id="always_has_been",
-        name="Always has been (two ghosts in space)",
+        name="Always has been (two astronauts in space)",
         family="classic",
         when_to_use="A sudden realization that everything is secretly one thing ('wait, it's all just correlations?').",
-        recognizable="Deep space: a shocked ghost gazes at a planet; a calmer ghost floats behind it: Wait, it's all X? Always has been.",
+        recognizable="Deep space: a shocked astronaut gazes at a planet; a calmer one floats behind it: Wait, it's all X? Always has been.",
         size=(1200, 700),
         groups=(("question", "answer"),),
         slots=(
             TextSlot("planet", (70, 420, 440, 170), 40, "outline", "The planet's label: the thing the post says everything reduces to."),
-            TextSlot("question", (520, 24, 640, 170), 60, "bubble", "The shocked ghost: 'Wait, it's all ...?'", bubble=True),
-            TextSlot("answer", (700, 260, 460, 150), 40, "bubble", "The calm ghost: 'Always has been.' (or a sharper twist).", bubble=True),
+            TextSlot("question", (520, 24, 640, 170), 60, "bubble", "The shocked astronaut: 'Wait, it's all ...?'", bubble=True),
+            TextSlot(
+                "answer", (700, 260, 460, 150), 40, "bubble", "The calm astronaut: 'Always has been.' (or a sharper twist).", bubble=True
+            ),
         ),
         regions=(
             ArtRegion(
                 "scene",
                 (0, 0, 1200, 700),
                 "Deep space with stars and a soft nebula. A big planet fills the bottom-left corner (keep its middle, x 70-510 and "
-                "y 420-590, plain and calm for a label). On the right, in the lower half, two ghosts float: the front one turned left "
-                "toward the planet with huge shocked eyes and an open mouth; the second ghost floats just behind it, facing the same "
+                "y 420-590, plain and calm for a label). On the right, in the lower half, two astronauts float: the front one turned left "
+                "toward the planet with huge shocked eyes and an open mouth; the second astronaut floats just behind it, facing the same "
                 "way with a serene, knowing half-smile. Keep the top-right free for two speech bubbles.",
             ),
         ),
@@ -679,7 +680,7 @@ FORMATS: tuple[MemeFormat, ...] = (
         name="Change my mind (the table and the sign)",
         family="classic",
         when_to_use="A confident, slightly provocative opinion a practitioner would defend at a table (a hot take about the post's topic).",
-        recognizable="A ghost sits calmly at a small table with a mug and a big sign on the front reading a hot take.",
+        recognizable="A person sits calmly at a small table with a mug and a big sign on the front reading a hot take.",
         size=(1200, 800),
         slots=(
             TextSlot("sign", (360, 490, 500, 190), 80, "dark", "The hot take written on the sign."),
@@ -689,8 +690,8 @@ FORMATS: tuple[MemeFormat, ...] = (
             ArtRegion(
                 "scene",
                 (0, 0, 1200, 800),
-                "A sunny campus lawn with soft trees. A small folding table in the middle holds a steaming mug; the ghost sits "
-                "behind it, relaxed and serene, one wisp hand around the mug. A big blank WHITE sign board hangs on the front of the "
+                "A sunny campus lawn with soft trees. A small folding table in the middle holds a steaming mug; the person sits "
+                "behind it, relaxed and serene, one hand around the mug. A big blank WHITE sign board hangs on the front of the "
                 "table, facing the viewer, covering x 340-880 and y 470-690: leave it perfectly plain and white for the text. Keep "
                 "the top 14% and the bottom 10% quiet.",
             ),
@@ -698,18 +699,19 @@ FORMATS: tuple[MemeFormat, ...] = (
     ),
     _retold(
         _comic("shocked_strip", "", 1500, 560, 3, 1, 70),
-        "Shocked ghost strip (the 'surprised face' format)",
+        "Shocked face strip (the 'surprised face' format)",
         "A predictable consequence of an obvious decision, followed by a shocked reaction ('we skipped the tests' ... 'bugs in prod?!').",
-        "Three panels: the setup (what the team did), the obvious consequence, then a close-up of a ghost frozen in wide-eyed surprise.",
+        "Three panels: the setup (what the team did), the obvious consequence, then a close-up of a person frozen in wide-eyed surprise.",
         (
             "The setup: the choice that was made, in real jargon from the post.",
             "The predictable consequence, stated flatly.",
-            "Optional: the shocked ghost's one-word reaction. Leave blank for the classic silent stare.",
+            "Optional: the shocked person's one-word reaction. Leave blank for the classic silent stare.",
         ),
         (
-            "A plain office or desk scene; a ghost proudly making the questionable choice, with a thumbs-up." + _QUIET_TOP,
-            "The same scene going quietly wrong: warning lights, a stack of alerts, the ghost not noticing." + _QUIET_TOP,
-            "Extreme close-up of the ghost against a flat pastel color: jaw dropped, eyes enormous and round, a shocked gasp." + _QUIET_TOP,
+            "A plain office or desk scene; a person proudly making the questionable choice, with a thumbs-up." + _QUIET_TOP,
+            "The same scene going quietly wrong: warning lights, a stack of alerts, the person not noticing." + _QUIET_TOP,
+            "Extreme close-up of the person against a flat pastel color: jaw dropped, eyes enormous and round, a shocked gasp."
+            + _QUIET_TOP,
         ),
         optional=("p3",),
     ),
@@ -718,11 +720,11 @@ FORMATS: tuple[MemeFormat, ...] = (
         name="Is this a...? (the misidentification format)",
         family="classic",
         when_to_use="Someone confidently mislabels something (a vanity metric as insight, a chatbot as an agent).",
-        recognizable="A ghost gestures at a glowing butterfly-like thing, with a label on each and a bottom caption asking 'Is this ...?'.",
+        recognizable="A person gestures at a glowing butterfly-like thing, a label on each and a bottom caption asking 'Is this ...?'.",
         size=(1200, 800),
         groups=(("person", "thing"),),
         slots=(
-            TextSlot("person", (60, 380, 380, 160), 36, "outline", "Label on the ghost: who is misjudging (the team, the exec, me)."),
+            TextSlot("person", (60, 380, 380, 160), 36, "outline", "Label on the person: who is misjudging (the team, the exec, me)."),
             TextSlot("thing", (760, 120, 380, 150), 36, "outline", "Label on the glowing thing: what it actually is."),
             TextSlot("question", (40, 640, 1120, 130), 60, "impact", "The bottom caption: 'Is this ...?' naming the wrong thing."),
         ),
@@ -730,9 +732,9 @@ FORMATS: tuple[MemeFormat, ...] = (
             ArtRegion(
                 "scene",
                 (0, 0, 1200, 800),
-                "A soft garden at dusk. On the left, the ghost stands in a relaxed pose with a wisp hand lifted toward the right, "
+                "A soft garden at dusk. On the left, the person stands in a relaxed pose with a hand lifted toward the right, "
                 "head tilted in innocent curiosity. On the right a glowing, butterfly-like creature hovers over a flower. Keep the "
-                "ghost's body (x 60-440, y 380-540) and the area above the creature (x 760-1140, y 120-270) plain for labels, and the "
+                "person's body (x 60-440, y 380-540) and the area above the creature (x 760-1140, y 120-270) plain for labels, and the "
                 "bottom 22% quiet.",
             ),
         ),
@@ -752,7 +754,7 @@ FORMATS: tuple[MemeFormat, ...] = (
             ArtRegion(
                 "scene",
                 (0, 0, 1080, 1080),
-                "One expressive cartoon scene (the ghost or an object reacting) that sets up the joke. Keep the top 18% and bottom 22% "
+                "One expressive cartoon scene (a person or an object reacting) that sets up the joke. Keep the top 18% and bottom 22% "
                 "visually quiet (plain background) because the captions go there. No words in the art.",
             ),
         ),

@@ -33,7 +33,7 @@ Quotes a concrete number from the author's own work (sixty-one dashboards, a 25 
 
 ## Images & Captions
 Captions read "Source: X; Author: Name; Made with Tool".
-**Visual style:** warm flat illustrations in inferno purples and oranges, one friendly ghost, clean diagrams with generous whitespace
+**Visual style:** warm flat illustrations in inferno purples and oranges, clean diagrams with generous whitespace
 
 ## Lexicon
 Likes: "quietly", "honestly", "the smallest fix", "a confession", "career event".
