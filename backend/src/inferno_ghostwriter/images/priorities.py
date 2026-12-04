@@ -19,7 +19,7 @@ from typing import Any
 
 from inferno_ghostwriter.images import remix
 from inferno_ghostwriter.images.kinds import KINDS
-from inferno_ghostwriter.images.memes.formats import FAMILIES, FORMATS
+from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FAMILIES
 from inferno_ghostwriter.images.opening.styles import STYLES
 
 PREFER, AVOID = "prefer", "avoid"
@@ -48,7 +48,7 @@ class Tag:
 def catalog() -> list[Tag]:
     """Every tag the chart offers, in display order."""
     tags = [Tag(f"style:{s.id}", s.label, GROUPS["style"], s.summary) for s in STYLES if s.id != "meme"]
-    tags += [Tag(f"meme:{f.id}", f.name, f"{GROUPS['meme']}: {FAMILIES[f.family]}", f.when_to_use) for f in FORMATS]
+    tags += [Tag(f"meme:{f.id}", f.name, f"{GROUPS['meme']}: {FAMILIES[f.family]}", f.when_to_use) for f in ALL_FORMATS]
     tags += [Tag(f"kind:{k.id}", k.label, GROUPS["kind"], k.use) for k in KINDS.values() if k.id not in ("hero", "meme", "hands_on_viz")]
     for dimension in (remix.PALETTE, remix.MEDIUM, remix.CAST, remix.STAGING):
         tags += [

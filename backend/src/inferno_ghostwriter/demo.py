@@ -1024,6 +1024,20 @@ DEMO_MEME_TEXTS: dict[str, dict[str, str]] = {
     "shocked_strip": {"p1": "We skipped the axis labels.", "p2": "Nobody knows what the chart says.", "p3": "?!"},
     "is_this_a": {"person": "Me, building the dashboard", "thing": "A pie chart", "question": "Is this a bar chart?"},
     "classic_caption": {"top": "When the stakeholder asks for a pie chart", "bottom": "with 14 slices"},
+    # Formats only GPT paints (images/memes/formats.PAINT_ONLY).
+    "blinking": {"top": "When the 3D pie chart has a 14th slice labeled 'Other'"},
+    "clown_makeup": {
+        "row1": "One pie chart won't hurt",
+        "row2": "Add a few more slices",
+        "row3": "Make it 3D for impact",
+        "row4": "Present it to the board",
+    },
+    "they_dont_know": {"thought": "They don't know a sorted bar chart says it better"},
+    "hide_the_pain": {"top": "The stakeholder loves the pie chart", "bottom": "Me, who built the bar chart"},
+    "waiting_alone": {"top": "Me waiting for someone to read a 14-slice pie chart"},
+    "surprised_face": {"setup": "Uses 14 slices in one pie chart", "consequence": "Nobody can tell which slice is biggest"},
+    "yelling_at_cat": {"left": "Bars are easier to compare!", "right": "But the pie is round"},
+    "clown_mask": {"p1": "Ignore the chart advice", "p2": "Pick a pie chart anyway", "p3": "Add a 3D tilt"},
 }
 
 DEMO_MEME_DATA: dict[str, list[dict[str, Any]]] = {

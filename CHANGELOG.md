@@ -6,6 +6,11 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Added
 
+- **Images that look like your favourite ChatGPT pictures.** With ChatGPT signed in, GPT now paints first (about nine in ten illustrations, icons, openers and memes; code draws charts, diagrams and anything GPT cannot make). Each painting gets a full brief in a house look modeled on the pictures in your reference library: a bold inked comic for scenes with people, glowing abstract data art on a dark ground, a crisp infographic cheat sheet, a rich editorial illustration. ChatGPT first expands the brief into an art-directed prompt, the way it does in chat, and is shown your own style sheets (your character kit, data art and cheat sheet) when you have them. The rooms know before pitching that the picture will be painted and add art direction to their ideas. Turn style sheets off, or change any share, under Settings → Optional models. See `docs/images.md#painting-with-chatgpt`.
+- **Painted cheat sheets.** A cheat-sheet opener can now be painted by ChatGPT from exact words; the judge checks the spelling, and the code-drawn cheat sheet with the same words takes over if the lettering is still wrong. *Words* repaints it.
+- **Eight new meme formats, painted by ChatGPT**: the double-take blink, putting on the clown makeup, they don't know, smiling through the pain, waiting alone, shocked by the obvious, yelling at the cat and putting on the clown mask. They are offered only while ChatGPT is signed in.
+- **A wider cast in paintings.** Painted scenes and memes are mostly people, with a dog, a cat or a robot now and then; a ghost only when you ask. Code-drawn figures stay people and dogs.
+- `scripts/paint_prompts.py` shows every painting brief, the request ChatGPT receives and the pictures attached, for free.
 - **Real-data charts and Illustrative charts, chosen smartly and switchable.** Charts are **Real-data charts** (drawn by running example code on a real dataset) when the post is hands-on or your brief says to analyze a real dataset, and **Illustrative charts** (clearly labeled made-up values) everywhere else. The two names are the same on the card, in Versions, Image studio, the dial, the persona page and exports, and the badge (*Real data*, *Illustrative*, *Post’s numbers*, *Sourced data*, *Joke data*) is stored with the image, so editing a caption no longer drops it. Switch one with *Use real data* / *Use illustrative data* (disabled, with a Settings link, while running code is off), or all of them in Image studio; switching to illustrative takes the code and its lead-in out of the post, and one **Undo** brings back the text, the picture and the chart's kind together. The **Real-data or Illustrative charts** dial sets new drafts only. See `docs/images.md#real-data-or-illustrative-data`.
 - **The text follows every change to an image.** Replacing a picture (it is read once so the text knows what it shows), picking a finalist, restoring a version, retyping *Words* and switching a chart's data now match the sentences around the image, like a redraw does; *Redraw all* and Image studio only touch the text for images that really show something else. The card shows **Text updated to match** for all of them, and says so quietly when the post was busy being rewritten.
 
@@ -16,6 +21,10 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Fixed
 
+- **Painted openers come back in the right shape.** They asked for 16:9, which GPT does not paint; they now ask for 3:2 like every other wide painting.
+- **Redraws of paintings no longer see raw JSON.** An edited painting's redraw is told the author's edits in words.
+- **Meme paintings no longer name the original meme or its character.**
+- **Judge references fit the image**: cheat sheets are compared with the cheat sheet in your library, data art with your data art, and chart jokes are found in the *Data Viz Jokes* folder.
 - **Illustrative charts no longer claim a dataset.** A chart drawn from made-up values could be captioned "data: Vega Movies via vega_datasets"; such source claims are now removed and the caption says "illustrative data". A brief that asks for a real dataset now gets real-dataset charts instead of silently falling back to made-up numbers.
 - **Pasting into Medium no longer fails on images ("Uh oh").** The *Copy* export embedded each full-size PNG; it now shrinks images to at most 1400 px wide (PNG or JPEG, whichever is smaller). The zip keeps the originals.
 

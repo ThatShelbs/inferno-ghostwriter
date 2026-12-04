@@ -162,6 +162,12 @@ def brand_guidance(brand_kit: dict[str, Any] | None, persona: Persona) -> tuple[
     return style, "\n".join(lines)
 
 
+def paint_style(brand_kit: dict[str, Any] | None, persona: Persona) -> str:
+    """The visual style a GPT painting follows: the brand kit's or the persona's own, else "" (the house look). The
+    house default for drawings (flat vector) is never sent to GPT: it would flatten the paintings."""
+    return str((brand_kit or {}).get("style") or "").strip() or (persona.visual_style or "").strip()
+
+
 def image_guidance(voice_profile: str) -> str:
     return voice_section(voice_profile, "Images") or "Use clear, relevant images with short captions and a credit."
 
@@ -601,7 +607,7 @@ class ImageService:
             meme = await self.memes.reword(meme_spec(image), words, art, current_png=self._current_png(image))
             drawn = self.opening.with_meme(image.spec, meme) if image.kind == "hero" else meme
         elif image.kind == "hero":
-            drawn = self.opening.reword(image.spec, words, art)
+            drawn = await self.opening.reword(image.spec, words, art, current_png=self._current_png(image))
         else:
             raise ImageProviderError("This image has no words to retype; use Edit instead.")
         return self._save(image_id, {**self._result(image, drawn, persona), "status": "ready", "error": None})
@@ -909,7 +915,7 @@ class ImageService:
             if not 0 <= concept < len(board_ideas):
                 raise ImageProviderError("That idea is no longer available. Open Ideas again for the current pitches.")
             ideas["chosen"], ideas["tried"] = concept, sorted({*ideas.get("tried", []), concept})
-            drawn = await self.body.draw(board_ideas[concept], ctx, "", usage)
+            drawn = await self.body.draw_one(board_ideas[concept], ctx, "", usage)
             return drawn, {"ideas": ideas}
         if format is not None:
             # Another way to draw it (a diagram as a chart): one idea in that kind, from the chosen idea or the brief.
@@ -928,17 +934,17 @@ class ImageService:
         if redraw and not rethink and stored and isinstance(stored.get("chosen"), int):
             # Redraw the idea on show (with the redraw's critique and twist). An image that builds on another has no
             # room to judge it, so the judge looks at it alone (score, fix, alt text).
-            drawn = await self.body.draw(concepts[stored["chosen"]], ctx, variation, usage)
+            drawn = await self.body.draw_one(concepts[stored["chosen"]], ctx, variation, usage)
             return (await self.body.score(drawn, ctx, usage) if image.builds_on else drawn), {}
         if rethink and stored and not pitch:
             untried = [i for i in range(len(concepts)) if i not in set(stored.get("tried", []))]
             if untried:
                 i = untried[0]
                 stored["chosen"], stored["tried"] = i, sorted({*stored.get("tried", []), i})
-                return await self.body.draw(concepts[i], ctx, variation, usage), {"ideas": stored}
+                return await self.body.draw_one(concepts[i], ctx, variation, usage), {"ideas": stored}
         if not fresh_room:
             # An image that builds on another (or a one-candidate setting) is drawn straight from its brief, then judged.
-            return await self.body.score(await self.body.draw(None, ctx, variation, usage), ctx, usage), {}
+            return await self.body.score(await self.body.draw_one(None, ctx, variation, usage), ctx, usage), {}
         exclude = [str(c.get("concept", "")) for c in concepts] if rethink or pitch else []
         pitched = await self.body.pitch(ctx, exclude, usage)
         # The new round joins the board (earlier ideas keep their place); only its ideas compete.
@@ -1016,7 +1022,10 @@ class ImageService:
             rethought = "\nThrow out the previous concept and design a completely different idea that serves the same purpose."
             variation = planned + (rethought if rethink else "")
         if art.edits and image.spec and not rethink:
-            variation += remixing.edit_note(art.edits, image.spec[:MAX_EDIT_SPEC])
+            if image.provider == raster.PROVIDER:  # a painting's spec is its brief: the edits alone say what to keep
+                variation += remixing.painted_edit_note(art.edits)
+            else:
+                variation += remixing.edit_note(art.edits, image.spec[:MAX_EDIT_SPEC])
         return variation
 
     def _body_context(
@@ -1052,6 +1061,10 @@ class ImageService:
             # The author's style reference; else, for an image that builds on an upload, that picture.
             reference=art.reference if art.reference is not None else self._upload_base(image),
             aspect=image.aspect if shapes.accepts(image.kind) else "",
+            paint_style=art.paint_style,
+            motif=art.motif,
+            taste=art.taste,
+            cast=art.cast,
         )
 
     def _upload_base(self, image: ProjectImage) -> bytes | None:
@@ -1179,19 +1192,18 @@ class ImageService:
         label = {"hero": "The opening image", "meme": "A meme"}.get(image.kind, f"A {image.kind}")
         if image.kind in ADOPT_PAINT and await raster.can_paint(self.llm):
             width, height = ADOPT_PAINT[image.kind] or _scaled(image.width, image.height)
+            look = raster.look_for("meme" if image.kind == "meme" else image.kind)
             base = raster.prompt_for(
                 f"{label} for a blog post titled '{title}'. Its job: {image.purpose}",
+                shape=raster.aspect(width, height),
+                look=look,
                 scheme=sch,
                 palette=palette,
-                shape=raster.aspect(width, height),
+                style=paint_style(brand_kit, persona),
                 rules="Keep every word in the attached picture exactly as written; add no new words, logos or watermarks.",
             )
-            painted = await raster.paint(
-                self.llm,
-                f"{base}\nChange the attached picture as follows and keep everything else exactly as it is: {change}",
-                images=[current],
-                usage=usage,
-            )
+            text, shown = raster.change_request(base, note=change, current=current)
+            painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
             if painted is not None:
                 png, width, height = painted
                 alt = image.alt or image.purpose
@@ -1398,7 +1410,13 @@ class ImageService:
     def _art_direction(brand_kit: dict[str, Any] | None, persona: Persona, voice_profile: str) -> ArtDirection:
         visual_style, brand = brand_guidance(brand_kit, persona)
         return ArtDirection(
-            visual_style=visual_style, brand=brand, image_guidance=image_guidance(voice_profile), palette=brand_palette(brand_kit)
+            visual_style=visual_style,
+            brand=brand,
+            image_guidance=image_guidance(voice_profile),
+            palette=brand_palette(brand_kit),
+            paint_style=paint_style(brand_kit, persona),
+            motif=str((brand_kit or {}).get("motif") or "").strip(),
+            taste=voice_section(voice_profile, "Images") if voice_profile else "",
         )
 
     def _siblings(self, image: ProjectImage) -> str:

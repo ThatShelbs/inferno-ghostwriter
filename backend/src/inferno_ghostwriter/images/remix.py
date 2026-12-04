@@ -330,6 +330,12 @@ def edit_note(edits: tuple[str, ...] | list[str], current: str, *, what: str = "
     )
 
 
+def painted_edit_note(edits: tuple[str, ...] | list[str]) -> str:
+    """For a painting (whose stored spec is its brief, not a design): the author's edits a redraw must keep."""
+    lines = "\n".join(f"- {e}" for e in edits)
+    return f"\nThe author changed this picture by these instructions; keep every change in the redraw:\n{lines}\n"
+
+
 def variation_for(art: Any, allowed: tuple[str, ...] | None = None, *, kind: str = "") -> str:
     """The redraw instruction for one builder: the critique plus the twists that make sense for what it draws.
 

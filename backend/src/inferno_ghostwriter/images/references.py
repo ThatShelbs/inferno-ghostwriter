@@ -1,8 +1,9 @@
 """The local reference library: example images the author collected as the quality bar.
 
 The library is a folder (``Settings.image_reference_dir``, by default ``examples/`` at the repository root) with one
-subfolder per category. The images are third-party memes and art, so the folder is git-ignored and never shipped;
-everything works without it, just without references for the judge and the compare galleries.
+subfolder per category. The images are third-party memes and art plus the author's own favourite ChatGPT pictures,
+so the folder is git-ignored and never shipped; everything works without it, just without references for the judge,
+the compare galleries and the style sheets GPT is shown when it paints (``images/paint_refs.py``).
 """
 
 from __future__ import annotations
@@ -15,13 +16,16 @@ from pathlib import Path
 CATEGORIES = {
     "meme": "Meme",
     "data_art": "Data Art",
-    "cartoon": "Cartoon Jokes",
+    # Chart jokes (the zombie pie, the north map); "cartoon" is the old name of the same folder.
+    "data_viz_jokes": "Data Viz Jokes",
+    "cartoon": "Data Viz Jokes",
+    "cheatsheets": "Cheatsheets",
     "diagram": "Others",
-    # The author's Cartoon Character Kit: only its painted meme settings are used (images/memes/settings.py), never its
-    # characters (the cast is our own people and dogs).
+    # The author's Cartoon Character Kit: its painted meme settings (images/memes/settings.py) and, for paintings, its
+    # style sheets (images/paint_refs.py: the look only, never its characters' names or poses).
     "characters": "Cartoon Character Kit",
 }
-IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".avif"}
 
 # Which reference file shows the original of each meme format (a case-insensitive prefix of the file name).
 MEME_REFERENCES = {
@@ -36,7 +40,15 @@ MEME_REFERENCES = {
     "gru_plan": "gru",
     "right_right": "starwars anakin",
     "is_this_a": "is this a",
-    "backs_into_hedge": "simpson bush",
+    # Formats only GPT paints (images/memes/formats.PAINT_ONLY).
+    "blinking": "blinking guy",
+    "clown_makeup": "clown makeup",
+    "they_dont_know": "they don t know",
+    "hide_the_pain": "plain harold",
+    "waiting_alone": "sad pablo",
+    "surprised_face": "suprised pikachu",
+    "yelling_at_cat": "woman yelling",
+    "clown_mask": "mr rogers",
     "joke_pie": "zombie apocalypse",
     "joke_pie_3d": "1_jt-r6",
     "labeled_map": "north still north",
@@ -72,11 +84,19 @@ class ReferenceLibrary:
         prefix = MEME_REFERENCES.get(format_id)
         if not prefix:
             return None
-        found = self.find("meme", prefix) or self.find("cartoon", prefix)
+        found = self.find("meme", prefix) or self.find("data_viz_jokes", prefix)
         return found[0] if found else None
 
     def for_category(self, category: str, limit: int = 2) -> list[Path]:
         return self.images(category)[:limit]
+
+    def preferred(self, category: str, prefixes: Iterable[str], limit: int = 2) -> list[Path]:
+        """The files named by ``prefixes`` first (in that order), then the rest of the category, up to ``limit``."""
+        chosen: list[Path] = []
+        for prefix in prefixes:
+            chosen += [p for p in self.find(category, prefix) if p not in chosen]
+        chosen += [p for p in self.images(category) if p not in chosen]
+        return chosen[:limit]
 
 
 def load_png(paths: Iterable[Path], max_side: int = 768) -> list[bytes]:

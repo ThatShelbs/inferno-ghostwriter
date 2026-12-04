@@ -15,7 +15,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, ClassVar, Literal
 
 from pydantic import BaseModel, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -99,13 +99,34 @@ class ImageRouting(BaseModel):
     raster: bool = True
     # With GPT signed in and ``raster`` on, these shares of the eligible images are generated natively by GPT
     # instead of drawn by code from Claude's design (``images/raster.use_native``). Chosen per slot by a stable hash
-    # that changes with each redraw; never both ways for one candidate. 0 = never, 1 = every eligible image.
+    # that changes with each redraw; never both ways for one candidate. 0 = never, 1 = every eligible image. GPT paints
+    # first: code draws the rest, and whatever painting could not make.
     # Illustrations, icons and the opener's visual metaphors:
-    native_share: float = Field(default=0.6, ge=0, le=1)
+    native_share: float = Field(default=0.9, ge=0, le=1)
     # Closing and opening memes in famous, comic and caption formats (chart and artifact memes stay code-drawn):
-    meme_share: float = Field(default=0.8, ge=0, le=1)
+    meme_share: float = Field(default=0.9, ge=0, le=1)
     # Abstract data art openers:
-    art_share: float = Field(default=0.8, ge=0, le=1)
+    art_share: float = Field(default=0.9, ge=0, le=1)
+    # Cheat sheet openers (and cheat-sheet diagrams), painted from the exact words Claude writes:
+    cheat_share: float = Field(default=0.9, ge=0, le=1)
+    # Show GPT the reference library's style sheets (the character kit, the author's data art and cheat sheet, meme
+    # settings) with each painting, so it paints in the author's favourite looks (``images/paint_refs.py``).
+    style_refs: bool = True
+
+    # The defaults before GPT painted first; saved settings still holding them move to the new defaults (``upgrade``).
+    OLD_SHARES: ClassVar[dict[str, float]] = {"native_share": 0.6, "meme_share": 0.8, "art_share": 0.8}
+
+    @classmethod
+    def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
+        """Saved image routing from before ``cheat_share`` existed: shares still at the old defaults (the author never
+        changed them) become the new ones; a share the author chose stays."""
+        if not isinstance(raw, dict) or "cheat_share" in raw:
+            return raw
+        out = dict(raw)
+        for key, old in cls.OLD_SHARES.items():
+            if key in out and out[key] == old:
+                out[key] = cls.model_fields[key].default
+        return out
 
 
 class SecondarySettings(BaseModel):

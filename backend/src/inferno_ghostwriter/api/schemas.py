@@ -844,6 +844,8 @@ class ImageFormatOut(BaseModel):
     # The group it is listed under (a meme family, "Opening styles", "Ways to draw it").
     group: str
     when_to_use: str
+    # Only ChatGPT can make it (a meme format painted whole): offered while ChatGPT is signed in.
+    paint_only: bool = False
 
 
 class OpeningStyleOut(BaseModel):

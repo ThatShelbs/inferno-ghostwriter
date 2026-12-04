@@ -52,10 +52,15 @@ def _badge(c: Canvas, cx: float, cy: float, r: float, number: int, color: str) -
     c.text((int(cx - r), int(cy - r), int(2 * r), int(2 * r)), str(number), "badge", fill=readable_on(color), group="badge")
 
 
+def cheat_columns(n: int) -> int:
+    """How many columns a cheat sheet of ``n`` cards has (a painted one is asked for the same grid)."""
+    return {1: 1, 2: 2, 3: 3, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 3}.get(n, 4)
+
+
 def cheat_grid(c: Canvas, b: OpeningBuild, body: Box) -> None:
     x, y, w, h = body
     n = len(b.items)
-    cols = {1: 1, 2: 2, 3: 3, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4, 9: 3}.get(n, 4)
+    cols = cheat_columns(n)
     rows = math.ceil(n / cols)
     gap = 22
     tile_w = (w - gap * (cols - 1)) / cols

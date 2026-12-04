@@ -4,10 +4,14 @@ Code owns layout and typography; Claude owns the joke, the words and the art ins
 The prompt's format menu is rendered from this catalog, so the prompt and the composer never drift.
 Famous formats are recreated as *formats* (layout, poses, colors) with our own cast of people and dogs, never
 real people's likenesses or someone else's characters.
+
+``PAINT_ONLY`` formats exist only as GPT paintings (``images/raster.py``): code has no staging for them, so they are
+offered only when the meme will be painted, and a pitch in one that cannot be painted gives way to the next pitch.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 
 Box = tuple[int, int, int, int]  # x, y, width, height in canvas pixels
@@ -70,6 +74,8 @@ class MemeFormat:
     fit_tags: tuple[str, ...] = ()
     # Drawn by code from the kit (images/memes/stagings.py): no art regions, no drawing call.
     staged: bool = False
+    # Only GPT can make it (painted whole); code never draws it.
+    paint_only: bool = False
 
     def slot(self, name: str) -> TextSlot | None:
         return next((s for s in self.slots if s.name == name), None)
@@ -914,19 +920,169 @@ FORMATS = (
     ),
 )
 
-BY_ID = {f.id: f for f in FORMATS}
+_NO_BOX: Box = (0, 0, 0, 0)
+
+
+def _painted(
+    fid: str,
+    name: str,
+    when: str,
+    looks: str,
+    size: tuple[int, int],
+    slots: tuple[tuple[str, int, str, bool], ...],
+    signature: tuple[str, ...],
+    tags: tuple[str, ...],
+) -> MemeFormat:
+    """A format only GPT paints: its looks describe the composition only (never the original's person or show)."""
+    return MemeFormat(
+        id=fid,
+        name=name,
+        family="classic",
+        when_to_use=when,
+        recognizable=looks,
+        size=size,
+        slots=tuple(TextSlot(n, _NO_BOX, chars, "painted", hint, optional=opt) for n, chars, hint, opt in slots),
+        signature=signature,
+        fit_tags=tags,
+        paint_only=True,
+    )
+
+
+WIDE, TALL, SQUARE = (1536, 1024), (1024, 1536), (1024, 1024)
+PAINT_ONLY = (
+    _painted(
+        "blinking",
+        "The double-take blink",
+        "Something so absurd the reader has to look twice: a claim, a config, a result that cannot be right.",
+        "Three side-by-side close-up frames of the same person's face: they look at something off-screen, blink slowly in "
+        "disbelief (eyes shut, head tipped back a little), then look again with a puzzled stare. The words sit in a white "
+        "caption band above the frames.",
+        WIDE,
+        (("top", 90, "What made them blink.", False),),
+        ("three close-ups of one face", "the middle frame mid-blink", "a caption band on top"),
+        ("disbelief", "double take", "wait, what"),
+    ),
+    _painted(
+        "clown_makeup",
+        "Putting on the clown makeup",
+        "Four steps of talking yourself into a bad decision, each one more committed, ending in looking like a clown.",
+        "Four rows on white: text on the left, and on the right the same person in close-up putting on clown makeup one step "
+        "at a time: white face paint, then colour around the eyes and a red smile, then a rainbow wig, and in the last row a "
+        "full clown with a red nose.",
+        TALL,
+        (
+            ("row1", 60, "The first small step of the bad idea.", False),
+            ("row2", 60, "Committing a bit more.", False),
+            ("row3", 60, "All in now.", False),
+            ("row4", 60, "The punchline: now they look like a clown.", False),
+        ),
+        ("four rows", "the same face each row", "a full clown in the last row"),
+        ("self-deception", "escalating bad decision", "sunk cost"),
+    ),
+    _painted(
+        "they_dont_know",
+        "They don't know",
+        "A smug private thought at a party: the one person who knows something nobody else cares about.",
+        "A crowded house party drawn as a simple, slightly crude cartoon: in the corner stands one lonely person with a "
+        "party hat and a drink, lost in thought, while everyone else dances and laughs, not noticing. A thought bubble above "
+        "the loner holds the words.",
+        WIDE,
+        (("thought", 90, "What the loner is thinking ('They don't know that ...').", False),),
+        ("a loner in a party hat in the corner", "everyone else dancing", "a thought bubble"),
+        ("secret knowledge", "niche pride", "nobody cares"),
+    ),
+    _painted(
+        "hide_the_pain",
+        "Smiling through the pain",
+        "Pretending everything is fine while it clearly is not: a polite smile over a painful truth.",
+        "One older person with grey hair and a neat beard at a desk by a bright window, a laptop and a coffee mug in front, "
+        "smiling politely at the viewer while their eyes show quiet pain. Bold captions at the top and bottom.",
+        SQUARE,
+        (("top", 70, "The setup.", True), ("bottom", 80, "The painful truth, smiled through.", False)),
+        ("a polite smile", "pained eyes", "top and bottom captions"),
+        ("forced smile", "quiet suffering", "corporate optimism"),
+    ),
+    _painted(
+        "waiting_alone",
+        "Waiting alone",
+        "Waiting forever for something that will never come (a reply, a merge, a fix, a budget).",
+        "Three panels of the same person waiting alone and bored: slumped on a couch, sitting on a garden swing, then "
+        "standing at a window at dusk, looking wistful. The words sit in a caption band on top.",
+        WIDE,
+        (("top", 90, "What they are waiting for.", False),),
+        ("three panels", "the same lonely person", "a caption band on top"),
+        ("waiting", "loneliness", "never coming"),
+    ),
+    _painted(
+        "surprised_face",
+        "Shocked by the obvious",
+        "Someone makes a choice and is stunned by its completely predictable consequence.",
+        "Two short lines of setup text on white, then a huge close-up of the character's face, mouth wide open and eyes wide "
+        "in exaggerated, cartoonish shock.",
+        SQUARE,
+        (
+            ("setup", 80, "The choice someone makes.", False),
+            ("consequence", 80, "The obvious consequence.", False),
+        ),
+        ("setup lines on top", "a huge shocked face", "mouth wide open"),
+        ("predictable consequence", "surprised by the obvious"),
+    ),
+    _painted(
+        "yelling_at_cat",
+        "Yelling at the cat",
+        "An emotional accusation met by a calm, smug, confused reply: two sides talking past each other.",
+        "Two panels side by side: on the left a person points and yells, tearful and furious, while a friend holds them back; "
+        "on the right a smug white cartoon cat sits at a dinner table behind a plate of salad, looking confused and "
+        "unimpressed. Each panel's caption sits above it.",
+        WIDE,
+        (
+            ("left", 70, "The angry, emotional accusation.", False),
+            ("right", 70, "The cat's calm, confused reply.", False),
+        ),
+        ("a yelling person held back by a friend", "a smug cat at a dinner table", "captions over each side"),
+        ("argument", "talking past each other", "calm vs furious"),
+    ),
+    _painted(
+        "clown_mask",
+        "Putting on the clown mask",
+        "Calmly getting ready to do something foolish on purpose: the setup, the preparation, the foolish result.",
+        "Three panels of the same calm, smiling person in a cosy knitted cardigan and tie: holding up a clown mask, pulling it "
+        "on by its elastic, then wearing it and looking straight out, calm. Each panel has its caption.",
+        WIDE,
+        (
+            ("p1", 50, "The setup.", False),
+            ("p2", 50, "Getting ready.", False),
+            ("p3", 50, "The foolish result, mask on.", False),
+        ),
+        ("three panels", "the same calm person", "the mask on in the last panel"),
+        ("knowingly foolish", "here we go again", "self-aware mistake"),
+    ),
+)
+ALL_FORMATS = (*FORMATS, *PAINT_ONLY)
+
+BY_ID = {f.id: f for f in ALL_FORMATS}
 FALLBACK = BY_ID["classic_caption"]
+
+
+def paint_name(fmt: MemeFormat) -> str:
+    """The format's name for a painting brief: the catalog's note naming the original meme and a leading "The" are
+    left out ("Nope / Yep (the Drake format)" -> "Nope / Yep")."""
+    name = re.sub(r"\s*\([^)]*\bformat\)", "", fmt.name).strip()
+    return re.sub(r"^the\s+", "", name, flags=re.IGNORECASE)
 
 
 def get_format(format_id: str) -> MemeFormat | None:
     return BY_ID.get(format_id.strip())
 
 
-def menu(only: str | None = None) -> str:
-    """The format menu for the ideation prompt (famous formats by name; :func:`build_spec` describes the look)."""
+def menu(only: str | None = None, *, painted: bool = False) -> str:
+    """The format menu for the ideation prompt (famous formats by name; :func:`build_spec` describes the look).
+
+    ``painted`` (the meme will be painted by GPT) adds the formats only GPT can make."""
     lines = []
+    pool = ALL_FORMATS if painted else FORMATS
     for family, label in FAMILIES.items():
-        formats = [f for f in FORMATS if f.family == family and (only is None or f.id == only)]
+        formats = [f for f in pool if f.family == family and (only is None or f.id == only)]
         if not formats:
             continue
         lines.append(f"### {label} (`{family}`)")
@@ -942,6 +1098,8 @@ def menu(only: str | None = None) -> str:
 
 def _cast_line(fmt: MemeFormat) -> str:
     """How a staged format is cast (comics: per-panel picks)."""
+    if fmt.paint_only:
+        return " (painted) Painted whole by GPT: leave `cast` and `panels` empty."
     if not fmt.staged:
         return ""
     if fmt.family == "comic":
