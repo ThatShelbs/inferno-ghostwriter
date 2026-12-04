@@ -1,8 +1,9 @@
 import { ChevronDown, Database, Dices, FlaskConical, SlidersHorizontal } from 'lucide-react'
+import { Link } from 'react-router'
 import { useMemo, useState } from 'react'
 
 import { errorText } from '../../api/client'
-import { useImageFormats, useImageModels, useImageMutations, useRemixOptions, type ImageRoute } from '../../api/hooks'
+import { useImageFormats, useImageModels, useImageMutations, useRemixOptions, useSettings, type ImageRoute } from '../../api/hooks'
 import type { ImageFormatOut, ImageOut, ProjectOut, RemixDimensionOut } from '../../api/types.gen'
 import { Button, Dialog, Field, Input, Notice, Select, Switch, Textarea } from '../../components/ui'
 import { Tabs } from '../../components/tabs'
@@ -80,6 +81,10 @@ export function ImageStudio({
 
   const charts = (project.images ?? []).filter(isSwitchableChart)
   const real = charts.filter((c) => c.kind === 'hands_on_viz').length
+  const postNumbers = charts.filter((c) => c.kind === 'chart' && c.data_origin === 'post_numbers').length
+  const illustrative = charts.length - real - postNumbers
+  const { data: appSettings } = useSettings()
+  const codeOff = appSettings?.allow_code_execution === false
   const switchAll = (mode: 'real' | 'illustrative') =>
     chartData.mutate(
       { mode, image_ids: [] },
@@ -166,17 +171,28 @@ export function ImageStudio({
                 {charts.length > 0 && (
                   <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken p-3" aria-label="Chart data">
                     <p className="min-w-0 flex-1 text-sm">
-                      <span className="font-semibold">Chart data:</span> {real} of {charts.length} {charts.length === 1 ? 'chart uses' : 'charts use'} real data
-                      (code run on a real dataset); the rest are illustrative (made-up values that show the idea).
+                      <span className="font-semibold">Charts:</span> {chartCount(real, 'Real-data chart')} (drawn by running code on a real dataset),{' '}
+                      {chartCount(illustrative, 'Illustrative chart')} (made-up values that show the idea)
+                      {postNumbers > 0 ? `, ${chartCount(postNumbers, 'chart')} of the post’s own numbers` : ''}.
+                      {codeOff && (
+                        <>
+                          {' '}
+                          Real-data charts need{' '}
+                          <Link to="/settings" className="underline">
+                            “Run example code” in Settings
+                          </Link>
+                          .
+                        </>
+                      )}
                     </p>
                     <Button
                       size="sm"
                       variant="secondary"
                       icon={<Database className="size-4" />}
                       loading={chartData.isPending}
-                      disabled={real === charts.length}
+                      disabled={real === charts.length || codeOff}
                       onClick={() => switchAll('real')}
-                      title="Add a short example on a real dataset above each illustrative chart and draw it by running the code"
+                      title="Add a short example on a real dataset above each chart and draw it by running the code"
                     >
                       Make all real data
                     </Button>
@@ -187,7 +203,7 @@ export function ImageStudio({
                       loading={chartData.isPending}
                       disabled={real === 0}
                       onClick={() => switchAll('illustrative')}
-                      title="Draw every real-data chart from made-up values instead; the code stays in the post"
+                      title="Draw every Real-data chart from made-up values instead; their code and lead-ins leave the post"
                     >
                       Make all illustrative
                     </Button>
@@ -479,4 +495,9 @@ function SlotRow({
       )}
     </li>
   )
+}
+
+/** "2 Real-data charts", "1 chart". */
+function chartCount(n: number, label: string): string {
+  return `${n} ${label}${n === 1 ? '' : 's'}`
 }

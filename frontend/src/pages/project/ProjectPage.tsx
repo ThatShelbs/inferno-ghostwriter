@@ -211,7 +211,7 @@ function DialsSummary({ project, onEdit, disabled }: { project: ProjectOut; onEd
       )}
       {d.hands_on_reason && (
         <p>
-          <span className="text-muted">Chart data:</span> {d.hands_on_reason}
+          <span className="text-muted">Real-data or Illustrative charts:</span> {d.hands_on_reason}
           {d.hands_on_blocked && (
             <>
               {' '}

@@ -11,6 +11,9 @@ from PIL import Image
 from inferno_ghostwriter.demo import FakeLLM
 from tests.api.test_flow import create_persona, upload
 
+# What matching the text to retyped words may call (the drawing itself calls nothing).
+TEXT_SYNC = {"image text sync", "ai detection", "twin test"}
+
 
 def post_with(client: TestClient, sample_docx: bytes, **dials: object) -> dict:
     pid = create_persona(client)["id"]
@@ -55,7 +58,8 @@ def test_a_chosen_style_its_pitches_and_words_need_no_new_judging(client: TestCl
     retyped = client.put(f"{url}/words", json={"words": {"headline": "Six rules, zero pies"}})
     assert retyped.status_code == 200, retyped.text
     assert {s["name"]: s["text"] for s in retyped.json()["room"]["slots"]}["headline"] == "Six rules, zero pies"
-    assert fake_llm.calls == [] and len(retyped.json()["history"]) == len(hero["history"]) + 1
+    # Retyping draws with no model call; only the text around the image is matched to the new words.
+    assert set(fake_llm.tasks()) <= TEXT_SYNC and len(retyped.json()["history"]) == len(hero["history"]) + 1
 
     assert client.post(f"{url}/redraw", json={"concept": 2}).json()["status"] == "succeeded"
     assert image(client, project, "hero")["room"]["pitches"][2]["current"]
@@ -97,7 +101,7 @@ def test_a_meme_sandwich(client: TestClient, sample_docx: bytes, fake_llm: FakeL
     fake_llm.calls.clear()
     retyped = client.put(f"{url}/words", json={"words": {slot: "Me, opening with a meme"}})
     assert retyped.status_code == 200, retyped.text
-    assert retyped.json()["room"]["format"] == "meme" and fake_llm.calls == []
+    assert retyped.json()["room"]["format"] == "meme" and set(fake_llm.tasks()) <= TEXT_SYNC
     assert {s["name"]: s["text"] for s in retyped.json()["room"]["slots"]}[slot] == "Me, opening with a meme"
 
     bundle = client.get(f"/api/projects/{project['id']}/export/x")

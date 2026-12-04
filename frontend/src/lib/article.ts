@@ -37,8 +37,21 @@ export function splitHeader(markdown: string): { title: string; subtitle: string
   return { title, subtitle, body: lines.slice(i).join('\n') }
 }
 
-export function fullCaption(image: Pick<ImageOut, 'caption' | 'credit'>): string {
-  const caption = image.caption.trim()
+/** What a published caption says about a chart's numbers (mirrors `export/render.with_data_note`). */
+const DATA_NOTES: Record<string, string> = { real: 'Drawn from real data by the code above', illustrative: 'Illustrative data' }
+
+function withDataNote(caption: string, image: Partial<Pick<ImageOut, 'kind' | 'provider' | 'data_origin'>>): string {
+  const charted = (image.kind === 'chart' || image.kind === 'hands_on_viz') && image.provider !== 'upload'
+  const note = charted ? (DATA_NOTES[image.data_origin ?? ''] ?? '') : ''
+  const lower = caption.toLowerCase()
+  if (!note || lower.includes(note.toLowerCase()) || (image.data_origin === 'illustrative' && lower.includes('illustrative'))) return caption
+  if (!caption) return note
+  return `${caption}${/[.!?]$/.test(caption) ? '' : '.'} ${note}`
+}
+
+/** Caption, then where a chart's numbers come from, then the credit, as the export prints it. */
+export function fullCaption(image: Pick<ImageOut, 'caption' | 'credit'> & Partial<Pick<ImageOut, 'kind' | 'provider' | 'data_origin'>>): string {
+  const caption = withDataNote(image.caption.trim(), image)
   const credit = image.credit.trim()
   if (!credit || caption.toLowerCase().includes(credit.toLowerCase())) return caption
   if (!caption) return credit

@@ -96,7 +96,7 @@ KINDS: dict[str, KindSpec] = {
         KindSpec("meme", "Closing meme", "The joke that lands the ending.", "meme", remix=("palette", "cast")),
         KindSpec(
             "hands_on_viz",
-            "Hands-on data viz",
+            "Real-data chart",
             "The chart the code right above it draws, made by running that code.",
             "code",
             remix=(),

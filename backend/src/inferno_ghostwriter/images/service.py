@@ -29,7 +29,7 @@ from inferno_ghostwriter.db import Persona, Project, ProjectImage
 from inferno_ghostwriter.experiments.models import MONTAGE_SLOT, Scenario
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
-from inferno_ghostwriter.images import board, handson, raster
+from inferno_ghostwriter.images import board, handson, kinds, raster
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
@@ -51,9 +51,9 @@ from inferno_ghostwriter.images.opening.room import load_state as load_opening_s
 from inferno_ghostwriter.images.opening.styles import BY_ID as OPENING_STYLES
 from inferno_ghostwriter.images.palettes import Scheme, brand_scheme, favored_ramp, from_id, house_ramp, scheme
 from inferno_ghostwriter.images.render import add_meme_text, svg_to_png
-from inferno_ghostwriter.images.specs import SvgMemeSpec
-from inferno_ghostwriter.llm import LLM, LLMError
-from inferno_ghostwriter.llm.base import UsageSink
+from inferno_ghostwriter.images.specs import ImageDescription, SvgMemeSpec
+from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
+from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, UsageSink
 from inferno_ghostwriter.llm.router import lead_provider
 from inferno_ghostwriter.llm.secondary import LABELS, MODEL_IDS
 from inferno_ghostwriter.prompts import render
@@ -66,7 +66,22 @@ MAX_EDIT_NOTES = 8
 MAX_EDIT_SPEC = 20000
 STALE_PENDING = "Generation stopped before this image was made. Click Redraw to create it."
 # ``kind`` is kept because a body slot can become a meme (and back), so restoring a version restores what it was.
-HISTORY_FIELDS = ("file_name", "provider", "seed", "prompt", "spec", "alt", "caption", "credit", "width", "height", "edits", "kind")
+HISTORY_FIELDS = (
+    "file_name",
+    "provider",
+    "seed",
+    "prompt",
+    "spec",
+    "alt",
+    "caption",
+    "credit",
+    "width",
+    "height",
+    "edits",
+    "kind",
+    "description",
+    "data_origin",
+)
 
 
 # The task that designs each kind of drawing: with image routing on, an optional model may design it, and the
@@ -444,6 +459,7 @@ class ImageService:
                 "alt": image.purpose or f"The chart the {scenario.label} code draws",
                 "caption": handson.caption_for(library, scenario.lines, scenario.chars),
                 "credit": credit_line(persona, handson.PROVIDER, model),
+                "data_origin": "real",
                 "width": width,
                 "height": height,
                 "seed": None,
@@ -498,10 +514,47 @@ class ImageService:
                 "width": width,
                 "height": height,
                 "credit": credit_line(persona, "upload"),
+                # Read by ``describe_upload`` (a vision call) once the picture is saved; nobody knows its numbers' origin.
+                "description": "",
+                "data_origin": "",
                 "status": "ready",
                 "error": None,
             },
         )
+
+    async def describe_upload(self, image_id: int, *, title: str = "", usage: UsageSink | None = None) -> ProjectImage:
+        """Say in words what the author's own picture shows (one vision call), so the text around it can follow the
+        change and its alt text fits the new picture. A connection that cannot send pictures, or a failed call, leaves
+        the upload undescribed (then the text is not checked)."""
+        image = self._get(image_id)
+        current = self._current_png(image) if image.provider == "upload" else None
+        if current is None:
+            return image
+        prompt = render(
+            "image_describe",
+            kind=kinds.label(image.kind),
+            slot_id=image.slot_id,
+            title=title or "(untitled)",
+            purpose=image.purpose or image.prompt or "(not given)",
+        )
+        try:
+            read = await self.llm.structured(
+                task="image description",
+                system=[SystemBlock("You describe pictures in blog posts plainly and exactly.")],
+                prompt=prompt,
+                schema=ImageDescription,
+                effort="low",
+                max_tokens=2000,
+                usage=usage,
+                images=[thumbnail_png(current, 1200)],
+            )
+        except (LLMImagesUnsupportedError, LLMError) as exc:
+            log.info("Could not read the uploaded picture %s: %s", image_id, exc)
+            return image
+        updates: dict[str, Any] = {"description": read.shows.strip()}
+        if read.alt.strip():
+            updates["alt"] = read.alt.strip()
+        return self._save(image_id, updates, record=False)
 
     async def set_words(
         self, image_id: int, words: dict[str, str], *, persona: Persona, brand_kit: dict[str, Any] | None = None
@@ -531,7 +584,9 @@ class ImageService:
             raise IndexError(index)
         chosen = finalists[index]
         fields: dict[str, Any] = {
-            k: chosen[k] for k in ("file_name", "provider", "spec", "alt", "caption", "width", "height", "credit") if k in chosen
+            k: chosen[k]
+            for k in ("file_name", "provider", "spec", "alt", "caption", "width", "height", "credit", "data_origin")
+            if k in chosen
         }
         if chosen.get("ideas") is not None:
             fields["ideas"] = chosen["ideas"]
@@ -1351,6 +1406,8 @@ class ImageService:
             "spec": drawn.spec,
             "alt": drawn.alt,
             "caption": drawn.caption,
+            "data_origin": drawn.data_origin,
+            "description": "",
         }
 
     @staticmethod
@@ -1363,7 +1420,7 @@ class ImageService:
         if at is None:
             return []
         entry: dict[str, Any] = {
-            k: updates[k] for k in ("file_name", "provider", "spec", "alt", "caption", "width", "height") if k in updates
+            k: updates[k] for k in ("file_name", "provider", "spec", "alt", "caption", "width", "height", "data_origin") if k in updates
         }
         if updates.get("ideas") is not None:
             entry["ideas"] = updates["ideas"]
@@ -1379,6 +1436,7 @@ class ImageService:
             "spec": drawn.spec,
             "alt": drawn.alt,
             "caption": drawn.caption,
+            "data_origin": drawn.data_origin,
             "width": drawn.width,
             "height": drawn.height,
             "label": drawn.label,

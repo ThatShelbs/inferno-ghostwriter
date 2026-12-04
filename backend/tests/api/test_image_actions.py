@@ -15,7 +15,9 @@ from tests.api.test_remix import images, make_post
 
 SYNC = "image text sync"
 # Matching the text to a changed image: the find/replace call and, when the text changed, its fresh AI-detection score.
-TEXT_SYNC = (SYNC, "ai detection")
+TEXT_SYNC = (SYNC, "ai detection", "twin test")
+# Reading the author's own picture so the text can follow it.
+READ = "image description"
 
 
 def calls_besides_sync(fake_llm: FakeLLM) -> list[str]:
@@ -151,3 +153,14 @@ def test_an_upload_can_be_edited_redrawn_and_built_on(client: TestClient, sample
     built = client.post(f"/api/images/{chart['id']}/build-on", json={"slot_id": "img2"}).json()
     assert built["status"] == "succeeded", built
     assert images(client, project)["img3"]["remix"] is None  # no random twist against "same look as the base"
+
+
+def test_replace_reads_the_picture_once_and_checks_the_text_at_most_once(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
+    project = make_post(client, sample_docx)
+    diagram = images(client, project)["img2"]
+    fake_llm.calls.clear()
+    mine = upload(client, diagram)
+    assert mine["text_job_id"]
+    # One vision call to read the picture, then at most one find/replace call (plus the rescore when the text changed).
+    assert fake_llm.tasks().count(READ) == 1 and fake_llm.tasks().count(SYNC) <= 1
+    assert calls_besides_sync(fake_llm) == [READ]

@@ -83,7 +83,7 @@ def is_stale(spec: str | None, markdown: str, slot_id: str) -> bool:
 
 
 def caption_for(library: str, lines: int, chars: int) -> str:
-    return f"What the code above draws ({lines} lines of {LABELS.get(library, 'Python')}, {chars:,} characters)"
+    return f"Drawn from real data by the code above ({lines} lines of {LABELS.get(library, 'Python')}, {chars:,} characters)"
 
 
 def png_size(png: bytes) -> tuple[bytes, int, int]:
@@ -146,7 +146,7 @@ class HandsOn:
         drawn = Drawn(
             png, width, height, PROVIDER, spec,
             alt=purpose or "The chart the code above draws",
-            caption=caption_for(library, lines, chars),
+            caption=caption_for(library, lines, chars), data_origin="real",
         )  # fmt: skip
         return HandsOnResult(drawn, code, new_markdown, changed, note)
 

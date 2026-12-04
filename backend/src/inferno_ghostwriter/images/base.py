@@ -111,4 +111,6 @@ class Drawn:
     # The judge's one change for this picture when it was not applied yet: the first Redraw uses it instead of a
     # new critique call ("" when there is none, or it was already applied as a refine).
     fix: str = ""
+    # Where a chart's numbers come from (real | illustrative | post_numbers); "" for every other drawing.
+    data_origin: str = ""
     finalists: list[Drawn] = field(default_factory=list)

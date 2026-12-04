@@ -32,6 +32,7 @@ def make_engine(db_path: Path) -> Engine:
     rename_legacy_schema(engine)
     SQLModel.metadata.create_all(engine)
     add_missing_columns(engine)
+    backfill_data_origin(engine)
     move_legacy_voice_files(db_path.parent)
     return engine
 
@@ -98,6 +99,25 @@ def add_missing_columns(engine: Engine) -> None:
                 default = _sql_default(getattr(column.default, "arg", None))
                 conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl_type}{default}'))
                 log.info("Added column %s.%s", table.name, column.name)
+
+
+def backfill_data_origin(engine: Engine) -> None:
+    """Charts made before ``ProjectImage.data_origin`` was stored: say where their numbers come from, as the app used to
+    work it out (code-made = real, a caption saying "illustrative" = illustrative, else the post's numbers). Idempotent."""
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "UPDATE projectimage SET data_origin = 'real' "
+                "WHERE data_origin = '' AND kind = 'hands_on_viz' AND provider = 'hands-on-code'"
+            )
+        )
+        conn.execute(
+            text(
+                "UPDATE projectimage SET data_origin = CASE WHEN lower(caption) LIKE '%illustrative%' "
+                "THEN 'illustrative' ELSE 'post_numbers' END "
+                "WHERE data_origin = '' AND kind = 'chart' AND provider NOT IN ('upload', 'placeholder', '')"
+            )
+        )
 
 
 def _sql_default(value: Any) -> str:

@@ -5,6 +5,7 @@ import { errorText } from '../../api/client'
 import type { ImageRoute, useImageMutations } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import { Button, Dialog, Field, Input, Notice, Select, Textarea } from '../../components/ui'
+import { dataBadge } from '../../lib/imageRoom'
 import { ImageModelPicker } from './ImageModelPicker'
 
 type Mutations = ReturnType<typeof useImageMutations>
@@ -18,7 +19,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   'claude-art': 'Claude generative art',
   'claude-diagram': 'Claude diagram',
   'gpt-image': 'GPT image (ChatGPT)',
-  'hands-on-code': 'Code run on this computer',
+  'hands-on-code': 'Real-data chart (code run on this computer)',
   montage: 'Side-by-side sheet',
   placeholder: 'Placeholder',
   upload: 'Your upload',
@@ -124,7 +125,18 @@ export function CaptionDialog({ image, mutations, onClose }: { image: ImageOut; 
 }
 
 /** Every version of the image; clicking one restores it. */
-export function VersionsDialog({ image, mutations, onClose }: { image: ImageOut; mutations: Mutations; onClose: () => void }) {
+export function VersionsDialog({
+  image,
+  mutations,
+  onClose,
+  onRestored,
+}: {
+  image: ImageOut
+  mutations: Mutations
+  onClose: () => void
+  /** The restored image (with the job matching the text to it, when one started). */
+  onRestored?: (out: ImageOut) => void
+}) {
   return (
     <Dialog open onClose={onClose} title="Image versions" wide>
       <p className="mb-3 text-sm text-muted">Click a version to bring it back. Nothing is redrawn and nothing is lost.</p>
@@ -136,12 +148,22 @@ export function VersionsDialog({ image, mutations, onClose }: { image: ImageOut;
             type="button"
             disabled={mutations.revert.isPending}
             className="rounded-xl border border-line p-2 text-left hover:border-accent disabled:opacity-60"
-            onClick={() => mutations.revert.mutate({ id: image.id, index: entry.index }, { onSuccess: onClose })}
+            onClick={() =>
+              mutations.revert.mutate(
+                { id: image.id, index: entry.index },
+                {
+                  onSuccess: (out) => {
+                    onClose()
+                    onRestored?.(out)
+                  },
+                },
+              )
+            }
           >
             <img src={entry.url} alt={`Version ${entry.index + 1}`} className="w-full rounded-lg" />
             <p className="mt-1 text-xs text-muted">
-              v{entry.index + 1} · {PROVIDER_LABEL[entry.provider] ?? entry.provider}{' '}
-              {entry.created_at ? `· ${new Date(entry.created_at).toLocaleString()}` : ''}
+              v{entry.index + 1} · {PROVIDER_LABEL[entry.provider] ?? entry.provider}
+              {dataBadge(entry) ? ` · ${dataBadge(entry)?.label}` : ''} {entry.created_at ? `· ${new Date(entry.created_at).toLocaleString()}` : ''}
             </p>
           </button>
         ))}
