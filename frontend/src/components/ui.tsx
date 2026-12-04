@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
   type ReactNode,
@@ -255,6 +256,168 @@ export function Slider({
         className="w-full accent-[var(--app-accent)]"
       />
     </div>
+  )
+}
+
+// -- Menu ----------------------------------------------------------------------------------
+
+export interface MenuItem {
+  /** Stable key and the item's accessible name. */
+  label: string
+  icon?: ReactNode
+  /** One short line under the label: what the item does, visible on touch screens too (no hover tooltips). */
+  hint?: string
+  onSelect?: () => void
+  /** A link instead of an action (a download). */
+  href?: string
+  download?: string
+  disabled?: boolean
+  danger?: boolean
+}
+
+/**
+ * A button that opens a list of actions. Keyboard: Enter, Space or ArrowDown open it on the first item; ArrowUp and
+ * ArrowDown move, Home and End jump, Escape (or Tab, or a click outside) closes it and focus returns to the button.
+ */
+export function Menu({
+  label,
+  items,
+  icon,
+  disabled,
+  children,
+  align = 'end',
+}: {
+  /** The button's accessible name. */
+  label: string
+  items: MenuItem[]
+  icon?: ReactNode
+  disabled?: boolean
+  /** The button's visible text (defaults to `label`). */
+  children?: ReactNode
+  align?: 'start' | 'end'
+}) {
+  const [open, setOpen] = useState(false)
+  const button = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const focusItem = (index: number) => {
+    const entries = [...(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])]
+    if (entries.length) entries[(index + entries.length) % entries.length].focus()
+  }
+  const close = (refocus = true) => {
+    setOpen(false)
+    if (refocus) button.current?.focus()
+  }
+  useEffect(() => {
+    if (!open) return
+    focusItem(0)
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node
+      if (!list.current?.contains(target) && !button.current?.contains(target)) setOpen(false)
+    }
+    document.addEventListener('pointerdown', onDown)
+    return () => document.removeEventListener('pointerdown', onDown)
+  }, [open])
+  const onKey = (e: React.KeyboardEvent) => {
+    const entries = [...(list.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])') ?? [])]
+    const at = entries.indexOf(document.activeElement as HTMLElement)
+    if (e.key === 'ArrowDown') focusItem(at + 1)
+    else if (e.key === 'ArrowUp') focusItem(at - 1)
+    else if (e.key === 'Home') focusItem(0)
+    else if (e.key === 'End') focusItem(entries.length - 1)
+    else if (e.key === 'Escape') close()
+    else if (e.key === 'Tab') return setOpen(false)
+    else return
+    e.preventDefault()
+    e.stopPropagation()
+  }
+  const itemClass = (item: MenuItem) =>
+    cx(
+      'flex w-full items-start gap-2 rounded-md px-2.5 py-1.5 text-left text-sm outline-none hover:bg-surface-2 focus:bg-surface-2',
+      item.danger ? 'text-danger' : 'text-fg',
+      item.disabled && 'cursor-not-allowed opacity-55',
+    )
+  const body = (item: MenuItem) => (
+    <>
+      {item.icon && (
+        <span className="mt-0.5 shrink-0" aria-hidden>
+          {item.icon}
+        </span>
+      )}
+      <span className="min-w-0">
+        <span className="block font-medium">{item.label}</span>
+        {item.hint && <span className="block text-xs text-muted">{item.hint}</span>}
+      </span>
+    </>
+  )
+  return (
+    <span className="relative inline-flex">
+      <Button
+        ref={button}
+        size="sm"
+        variant="secondary"
+        icon={icon}
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        aria-label={children ? undefined : label}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (!open && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault()
+            setOpen(true)
+          }
+        }}
+      >
+        {children ?? label}
+      </Button>
+      {open && (
+        <div
+          ref={list}
+          id={id}
+          role="menu"
+          aria-label={label}
+          onKeyDown={onKey}
+          className={cx(
+            'absolute top-full z-30 mt-1 max-h-[70vh] w-72 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-line bg-surface p-1 shadow-xl',
+            align === 'end' ? 'right-0' : 'left-0',
+          )}
+        >
+          {items.map((item) =>
+            item.href && !item.disabled ? (
+              <a
+                key={item.label}
+                role="menuitem"
+                tabIndex={-1}
+                href={item.href}
+                download={item.download}
+                className={itemClass(item)}
+                onClick={() => close(false)}
+              >
+                {body(item)}
+              </a>
+            ) : (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                tabIndex={-1}
+                aria-disabled={item.disabled || undefined}
+                className={itemClass(item)}
+                onClick={() => {
+                  if (item.disabled) return
+                  close()
+                  item.onSelect?.()
+                }}
+              >
+                {body(item)}
+              </button>
+            ),
+          )}
+        </div>
+      )}
+    </span>
   )
 }
 

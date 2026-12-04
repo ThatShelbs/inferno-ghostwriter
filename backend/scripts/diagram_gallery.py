@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import subprocess
 import sys
 from pathlib import Path
 
@@ -22,6 +23,19 @@ from inferno_ghostwriter.images.memes.text import load_font
 from inferno_ghostwriter.images.palettes import from_id
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _main_checkout() -> Path:
+    """The main checkout's root (a worktree's git-ignored examples live there), else this repo's root."""
+    try:
+        common = subprocess.run(
+            ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        return Path(common).parent
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT
+
+
 THUMB = 700
 PAD = 28
 LABEL = 44
@@ -54,7 +68,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--schemes", nargs="+", default=["inferno:light_gray", "viridis:white"], help="ramp:surface ids")
     parser.add_argument("--compare", action="store_true", help="add the reference images from examples/Others")
-    parser.add_argument("--refs", type=Path, default=ROOT / "examples" / "Others", help="the reference image folder")
+    parser.add_argument(
+        "--refs", type=Path, default=None, help="the reference image folder (default: examples/Others in the main checkout)"
+    )
     parser.add_argument("--credit", default="@ghostwriter", help="credit handle drawn bottom-right")
     parser.add_argument("--only", nargs="*", default=[], help="template ids to render (default: all)")
     parser.add_argument("--out", type=Path, default=ROOT / "data" / "diagram-gallery")
@@ -67,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     rows: list[tuple[str, list[Image.Image]]] = []
     if args.compare:
+        args.refs = args.refs or _main_checkout() / "examples" / "Others"
         refs = (
             sorted(p for p in args.refs.glob("*") if p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")) if args.refs.is_dir() else []
         )

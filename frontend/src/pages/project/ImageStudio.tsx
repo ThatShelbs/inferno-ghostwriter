@@ -1,10 +1,11 @@
 import { ChevronDown, Database, Dices, FlaskConical, SlidersHorizontal } from 'lucide-react'
+import { Link } from 'react-router'
 import { useMemo, useState } from 'react'
 
 import { errorText } from '../../api/client'
-import { useImageFormats, useImageModels, useImageMutations, useRemixOptions, type ImageRoute } from '../../api/hooks'
+import { useImageFormats, useImageModels, useImageMutations, useRemixOptions, useSettings, useSlotFormats, type ImageRoute } from '../../api/hooks'
 import type { ImageFormatOut, ImageOut, ProjectOut, RemixDimensionOut } from '../../api/types.gen'
-import { Button, Dialog, Field, Input, Notice, Select, Switch, Textarea } from '../../components/ui'
+import { Button, Dialog, Field, Input, Notice, Select, Spinner, Switch, Textarea } from '../../components/ui'
 import { Tabs } from '../../components/tabs'
 import { cx } from '../../lib/cx'
 import { isSwitchableChart } from '../../lib/imageRoom'
@@ -18,6 +19,7 @@ import {
   drawable,
   emptyDraft,
   initialDrafts,
+  offers,
   roomFor,
   runSize,
   slotName,
@@ -47,12 +49,15 @@ export function ImageStudio({
   onClose,
   project,
   onStarted,
+  running = false,
 }: {
   open: boolean
   onClose: () => void
   project: ProjectOut
   /** The job that was started, so the page can show its progress. */
   onStarted: (jobId: string) => void
+  /** A job the studio started is still running (one image drawn alone keeps the studio open). */
+  running?: boolean
 }) {
   const [tab, setTab] = useState<StudioTab>('slots')
   const images = useMemo(() => drawable(project.images ?? []), [project.images])
@@ -60,6 +65,11 @@ export function ImageStudio({
   const { redrawAll, chartData } = useImageMutations(project.id)
   const { data: dimensions = [] } = useRemixOptions(open)
   const memeBank = useImageFormats('meme', '', open)
+  // Each image's own concept menu (the same queries its row makes), so "All images" only sets what a row offers.
+  const menus = useSlotFormats(
+    images.map((image) => ({ id: image.id, room: roomFor(image), kind: image.kind })),
+    open,
+  )
   // Only what the author changed is stored; every slot of the post has a draft (a slot that appeared later starts plain).
   const [edits, setEdits] = useState<Record<number, SlotDraft>>({})
   const drafts = useMemo(() => ({ ...initialDrafts(images), ...edits }), [images, edits])
@@ -67,6 +77,11 @@ export function ImageStudio({
   const [note, setNote] = useState('')
   const [model, setModel] = useState<ImageRoute>('auto')
   const [improve, setImprove] = useState(true)
+  // Unsaved priority chips live here, so switching tabs keeps them (null: nothing changed yet).
+  const [priorityDraft, setPriorityDraft] = useState<Record<string, string> | null>(null)
+  // The one image being drawn on its own ("Draw this image"): the studio stays open and that row shows it.
+  const [drawing, setDrawing] = useState<number | null>(null)
+  const drawingNow = running ? drawing : null
 
   const count = runSize(drafts)
   const patch = (id: number, change: Partial<SlotDraft>) => setEdits({ ...edits, [id]: { ...(drafts[id] ?? emptyDraft()), ...change } })
@@ -74,12 +89,17 @@ export function ImageStudio({
     redrawAll.mutate(buildRequest(drafts, { fresh, note, model, improve }, only), {
       onSuccess: (job) => {
         onStarted(job.id)
-        onClose()
+        if (only === undefined) onClose()
+        else setDrawing(only)
       },
     })
 
   const charts = (project.images ?? []).filter(isSwitchableChart)
   const real = charts.filter((c) => c.kind === 'hands_on_viz').length
+  const postNumbers = charts.filter((c) => c.kind === 'chart' && c.data_origin === 'post_numbers').length
+  const illustrative = charts.length - real - postNumbers
+  const { data: appSettings } = useSettings()
+  const codeOff = appSettings?.allow_code_execution === false
   const switchAll = (mode: 'real' | 'illustrative') =>
     chartData.mutate(
       { mode, image_ids: [] },
@@ -101,13 +121,13 @@ export function ImageStudio({
           value={tab}
           onChange={setTab}
           tabs={[
-            { id: 'slots', label: `Slots (${images.length})` },
+            { id: 'slots', label: `Images (${images.length})` },
             { id: 'priorities', label: 'Priorities' },
           ]}
         />
         {tab === 'priorities' ? (
           <div role="tabpanel" id={panelDomId('studio', 'priorities')} aria-labelledby="studio-tab-priorities">
-            <PrioritiesTab projectId={project.id} />
+            <PrioritiesTab projectId={project.id} edited={priorityDraft} onEdit={setPriorityDraft} />
           </div>
         ) : (
           <div role="tabpanel" id={panelDomId('studio', 'slots')} aria-labelledby="studio-tab-slots" className="space-y-4">
@@ -119,7 +139,7 @@ export function ImageStudio({
                   <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                     <span className="flex items-center gap-2 text-sm font-semibold">
                       <Switch checked={fresh} onChange={setFresh} label="Pitch all-new ideas" />
-                      {fresh ? 'Start over: pitch all-new ideas' : 'Keep each slot’s idea, just redraw it'}
+                      {fresh ? 'Start over: pitch all-new ideas' : 'Keep each image’s idea, just redraw it'}
                     </span>
                     {!fresh && (
                       <span className="flex items-center gap-2 text-sm">
@@ -140,7 +160,7 @@ export function ImageStudio({
                       </label>
                     )}
                   </div>
-                  <Field label="Feedback for every slot (optional)" hint="Say what to change in your own words, or tap a quick steer." htmlFor="studio-note">
+                  <Field label="Feedback for every image (optional)" hint="Say what to change in your own words, or tap a quick steer." htmlFor="studio-note">
                     <div className="space-y-2">
                       <SteerChips note={note} onChange={setNote} />
                       <Textarea
@@ -160,23 +180,34 @@ export function ImageStudio({
                   memeBank={memeBank.data ?? []}
                   models={models}
                   fresh={fresh}
-                  onChange={(change) => setEdits(applyToAll(drafts, change))}
+                  onChange={(change) => setEdits(applyToAll(drafts, change, (id, concept) => offers(menus.get(id), concept)))}
                 />
 
                 {charts.length > 0 && (
                   <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-sunken p-3" aria-label="Chart data">
                     <p className="min-w-0 flex-1 text-sm">
-                      <span className="font-semibold">Chart data:</span> {real} of {charts.length} {charts.length === 1 ? 'chart uses' : 'charts use'} real data
-                      (code run on a real dataset); the rest are illustrative (made-up values that show the idea).
+                      <span className="font-semibold">Charts:</span> {chartCount(real, 'Real-data chart')} (drawn by running code on a real dataset),{' '}
+                      {chartCount(illustrative, 'Illustrative chart')} (made-up values that show the idea)
+                      {postNumbers > 0 ? `, ${chartCount(postNumbers, 'chart')} of the post’s own numbers` : ''}.
+                      {codeOff && (
+                        <>
+                          {' '}
+                          Real-data charts need{' '}
+                          <Link to="/settings" className="underline">
+                            “Run example code” in Settings
+                          </Link>
+                          .
+                        </>
+                      )}
                     </p>
                     <Button
                       size="sm"
                       variant="secondary"
                       icon={<Database className="size-4" />}
                       loading={chartData.isPending}
-                      disabled={real === charts.length}
+                      disabled={real === charts.length || codeOff}
                       onClick={() => switchAll('real')}
-                      title="Add a short example on a real dataset above each illustrative chart and draw it by running the code"
+                      title="Add a short example on a real dataset above each chart and draw it by running the code"
                     >
                       Make all real data
                     </Button>
@@ -187,7 +218,7 @@ export function ImageStudio({
                       loading={chartData.isPending}
                       disabled={real === 0}
                       onClick={() => switchAll('illustrative')}
-                      title="Draw every real-data chart from made-up values instead; the code stays in the post"
+                      title="Draw every Real-data chart from made-up values instead; their code and lead-ins leave the post"
                     >
                       Make all illustrative
                     </Button>
@@ -195,7 +226,7 @@ export function ImageStudio({
                   </div>
                 )}
 
-                <ul className="space-y-2" aria-label="Slots">
+                <ul className="space-y-2" aria-label="Images">
                   {images.map((image) => (
                     <SlotRow
                       key={image.id}
@@ -204,7 +235,8 @@ export function ImageStudio({
                       dimensions={dimensions}
                       models={models}
                       fresh={fresh}
-                      busy={redrawAll.isPending}
+                      busy={redrawAll.isPending || running}
+                      drawing={drawingNow === image.id}
                       onChange={(change) => patch(image.id, change)}
                       onRunOne={() => run(image.id)}
                     />
@@ -213,7 +245,13 @@ export function ImageStudio({
 
                 {redrawAll.error && <Notice tone="error">{errorText(redrawAll.error)}</Notice>}
                 <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
-                  <Button variant="flame" icon={<Dices className="size-4" />} loading={redrawAll.isPending} disabled={count === 0} onClick={() => run()}>
+                  <Button
+                    variant="flame"
+                    icon={<Dices className="size-4" />}
+                    loading={redrawAll.isPending}
+                    disabled={count === 0 || running}
+                    onClick={() => run()}
+                  >
                     {fresh ? `Start over: ${count} ${count === 1 ? 'image' : 'images'}` : `Redraw ${count} ${count === 1 ? 'image' : 'images'}`}
                   </Button>
                   <p className="text-xs text-muted">Earlier versions stay under Versions on each image. Uploads and hands-on charts are left alone.</p>
@@ -309,11 +347,11 @@ function AllSlotsRow({
   const [concept, setConcept] = useState(KEEP)
   const [model, setModel] = useState<ImageRoute | ''>('')
   return (
-    <section aria-label="All slots" className="space-y-2 rounded-xl border border-dashed border-line p-3">
-      <h3 className="text-sm font-bold">All slots at once</h3>
+    <section aria-label="All images" className="space-y-2 rounded-xl border border-dashed border-line p-3">
+      <h3 className="text-sm font-bold">All images at once</h3>
       <div className="grid gap-2 sm:grid-cols-3">
         <Select
-          aria-label="Idea for all slots"
+          aria-label="Idea for all images"
           value={concept}
           onChange={(e) => {
             setConcept(e.target.value)
@@ -323,7 +361,7 @@ function AllSlotsRow({
           <option value={KEEP}>Idea: {fresh ? 'a new one each' : 'keep each'}</option>
           <option value={NEXT}>Idea: the next one each</option>
           {groupFormats(memeBank).map(({ group, formats }) => (
-            <optgroup key={group} label={`Make every slot a meme · ${group}`}>
+            <optgroup key={group} label={`Make every image a meme · ${group}`}>
               {formats.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.label}
@@ -353,7 +391,7 @@ function AllSlotsRow({
           }}
         />
       </div>
-      <p className="text-xs text-muted">Sets the choice on every slot below. Change any slot afterwards to make it different.</p>
+      <p className="text-xs text-muted">Sets the choice on every image below. Change any image afterwards to make it different.</p>
     </section>
   )
 }
@@ -369,6 +407,7 @@ function SlotRow({
   models,
   fresh,
   busy,
+  drawing = false,
   onChange,
   onRunOne,
 }: {
@@ -378,6 +417,8 @@ function SlotRow({
   models: ImageRoute[]
   fresh: boolean
   busy: boolean
+  /** This image is being drawn on its own right now. */
+  drawing?: boolean
   onChange: (change: Partial<SlotDraft>) => void
   onRunOne: () => void
 }) {
@@ -401,23 +442,28 @@ function SlotRow({
           aria-label={`Include ${slotName(image)}`}
         />
         {image.url ? (
-          <img src={image.url} alt="" className="h-10 w-[4.5rem] rounded-md border border-line bg-sunken object-contain" />
+          <img
+            src={image.url}
+            alt=""
+            className={cx('h-10 w-[4.5rem] rounded-md border border-line bg-sunken object-contain', drawing && 'animate-pulse opacity-50')}
+          />
         ) : (
           <span className="h-10 w-[4.5rem] rounded-md border border-line bg-sunken" />
         )}
         <div className="min-w-40 flex-1">
           <p className="text-sm font-semibold">{slotName(image)}</p>
-          <p className="text-xs text-muted">{slotSummary(draft, formats, fresh)}</p>
+          {drawing ? <Spinner label="Drawing this image…" /> : <p className="text-xs text-muted">{slotSummary(draft, formats, fresh)}</p>}
         </div>
         <Button
           size="sm"
           variant="secondary"
           icon={<Dices className="size-4" />}
           disabled={busy}
+          loading={drawing}
           onClick={onRunOne}
-          title="Draw only this slot, with exactly these choices"
+          title="Draw only this image, with exactly these choices"
         >
-          Draw this slot
+          Draw this image
         </Button>
         <Button
           size="sm"
@@ -471,7 +517,7 @@ function SlotRow({
             </Field>
           ))}
           <div className="sm:col-span-3">
-            <Field label="A note for this slot only" htmlFor={`${id}-note`} hint="Replaces the feedback above for this slot.">
+            <Field label="A note for this image only" htmlFor={`${id}-note`} hint="Replaces the feedback above for this image.">
               <Input id={`${id}-note`} maxLength={500} value={draft.note} onChange={(e) => onChange({ note: e.target.value })} />
             </Field>
           </div>
@@ -479,4 +525,9 @@ function SlotRow({
       )}
     </li>
   )
+}
+
+/** "2 Real-data charts", "1 chart". */
+function chartCount(n: number, label: string): string {
+  return `${n} ${label}${n === 1 ? '' : 's'}`
 }

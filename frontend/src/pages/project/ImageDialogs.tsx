@@ -1,10 +1,12 @@
-import { Layers, Wand2 } from 'lucide-react'
+import { Layers, Trash2, Wand2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { errorText } from '../../api/client'
 import type { ImageRoute, useImageMutations } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
-import { Button, Dialog, Field, Input, Notice, Select, Textarea } from '../../components/ui'
+import { Badge, Button, Dialog, Field, Input, Notice, Select, Textarea } from '../../components/ui'
+import { cx } from '../../lib/cx'
+import { currentVersion, dataBadge, kindLabel } from '../../lib/imageRoom'
 import { ImageModelPicker } from './ImageModelPicker'
 
 type Mutations = ReturnType<typeof useImageMutations>
@@ -18,7 +20,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   'claude-art': 'Claude generative art',
   'claude-diagram': 'Claude diagram',
   'gpt-image': 'GPT image (ChatGPT)',
-  'hands-on-code': 'Code run on this computer',
+  'hands-on-code': 'Real-data chart (code run on this computer)',
   montage: 'Side-by-side sheet',
   placeholder: 'Placeholder',
   upload: 'Your upload',
@@ -46,7 +48,7 @@ export function EditDialog({
   // A hands-on picture is the output of the code above it, so editing it edits that code (and the post) and runs it again.
   const code = image.kind === 'hands_on_viz'
   return (
-    <Dialog open onClose={onClose} title={code ? 'Edit the code' : 'Edit this image'}>
+    <Dialog open onClose={onClose} title={code ? 'Edit the code' : 'Edit: change only this'}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -68,8 +70,8 @@ export function EditDialog({
             code
               ? 'Claude changes the code in your post as you describe, runs it again and keeps the new chart. The current picture stays in Versions and the old code in the post history.'
               : image.provider === 'upload'
-                ? 'Your picture is recreated with this change (same content, words and layout). From then on it edits, redraws and builds on like any image. The original stays in Versions.'
-                : 'Claude keeps the idea and layout and changes only what you describe. The current version stays in Versions.'
+                ? 'Change only this: your picture is recreated with this change (same content, words and layout). From then on it edits, redraws and builds on like any image. The original stays in Versions.'
+                : 'Change only this: Claude keeps the idea and layout and changes only what you describe. To try the idea again instead, use Redraw. The current version stays in Versions.'
           }
           htmlFor={`instruct-${image.id}`}
         >
@@ -98,7 +100,7 @@ export function CaptionDialog({ image, mutations, onClose }: { image: ImageOut; 
   const [alt, setAlt] = useState(image.alt)
   const [credit, setCredit] = useState(image.credit)
   return (
-    <Dialog open onClose={onClose} title="Caption and credit">
+    <Dialog open onClose={onClose} title="Caption & alt text">
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -112,9 +114,12 @@ export function CaptionDialog({ image, mutations, onClose }: { image: ImageOut; 
         <Field label="Credit" hint="Who made it and with what model or tool." htmlFor={`credit-${image.id}`}>
           <Input id={`credit-${image.id}`} value={credit} onChange={(e) => setCredit(e.target.value)} />
         </Field>
-        <Field label="Alt text" hint="Describes the image for screen readers." htmlFor={`alt-${image.id}`}>
+        <Field label="Alt text" hint="Describes the image for screen readers. The judge writes it from what the picture shows." htmlFor={`alt-${image.id}`}>
           <Input id={`alt-${image.id}`} value={alt} onChange={(e) => setAlt(e.target.value)} />
         </Field>
+        {!alt.trim() && (
+          <Notice tone="warn">No alt text: readers using a screen reader will not know what this picture shows, and exports use its purpose instead.</Notice>
+        )}
         <Button type="submit" loading={mutations.update.isPending}>
           Save
         </Button>
@@ -123,28 +128,76 @@ export function CaptionDialog({ image, mutations, onClose }: { image: ImageOut; 
   )
 }
 
-/** Every version of the image; clicking one restores it. */
-export function VersionsDialog({ image, mutations, onClose }: { image: ImageOut; mutations: Mutations; onClose: () => void }) {
+/**
+ * Every version of the image, the one on show marked; clicking another brings it back through the card, so the card
+ * offers Undo afterwards (the same restore path as the ideas board's "Bring it back" and the finalists).
+ */
+export function VersionsDialog({
+  image,
+  pending,
+  onRestore,
+  onClose,
+}: {
+  image: ImageOut
+  pending?: boolean
+  onRestore: (index: number) => void
+  onClose: () => void
+}) {
+  const shown = currentVersion(image)
   return (
     <Dialog open onClose={onClose} title="Image versions" wide>
-      <p className="mb-3 text-sm text-muted">Click a version to bring it back. Nothing is redrawn and nothing is lost.</p>
-      {mutations.revert.error && <Notice tone="error">{errorText(mutations.revert.error)}</Notice>}
+      <p className="mb-3 text-sm text-muted">Click a version to bring it back. Nothing is redrawn and nothing is lost; Undo on the card goes back.</p>
       <div className="grid gap-4 sm:grid-cols-2">
-        {image.history.map((entry) => (
-          <button
-            key={entry.index}
-            type="button"
-            disabled={mutations.revert.isPending}
-            className="rounded-xl border border-line p-2 text-left hover:border-accent disabled:opacity-60"
-            onClick={() => mutations.revert.mutate({ id: image.id, index: entry.index }, { onSuccess: onClose })}
+        {image.history.map((entry) => {
+          const current = entry.index === shown
+          return (
+            <button
+              key={entry.index}
+              type="button"
+              disabled={pending || current}
+              aria-current={current || undefined}
+              className={cx(
+                'rounded-xl border-2 p-2 text-left disabled:cursor-default',
+                current ? 'border-accent' : 'border-line hover:border-accent disabled:opacity-60',
+              )}
+              onClick={() => onRestore(entry.index)}
+            >
+              <img src={entry.url} alt={`Version ${entry.index + 1}`} className="w-full rounded-lg" />
+              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                {current && <Badge tone="accent">On show</Badge>}v{entry.index + 1} · {PROVIDER_LABEL[entry.provider] ?? entry.provider}
+                {dataBadge(entry) ? ` · ${dataBadge(entry)?.label}` : ''} {entry.created_at ? `· ${new Date(entry.created_at).toLocaleString()}` : ''}
+              </p>
+            </button>
+          )
+        })}
+      </div>
+    </Dialog>
+  )
+}
+
+/** Take an in-body image out of the post. The text history keeps the post from before, so it can be brought back. */
+export function RemoveDialog({ image, mutations, onClose }: { image: ImageOut; mutations: Mutations; onClose: () => void }) {
+  return (
+    <Dialog open onClose={onClose} title="Remove this image?">
+      <div className="space-y-4">
+        <p className="text-sm">
+          The {kindLabel(image).toLowerCase()} and its spot in the post are taken out; the paragraphs around it close up. Changed your mind? Restore
+          &ldquo;Before removing an image&rdquo; from the post&rsquo;s text history and it comes back with every version.
+        </p>
+        {mutations.remove.error && <Notice tone="error">{errorText(mutations.remove.error)}</Notice>}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="danger"
+            icon={<Trash2 className="size-4" />}
+            loading={mutations.remove.isPending}
+            onClick={() => mutations.remove.mutate(image.id, { onSuccess: onClose })}
           >
-            <img src={entry.url} alt={`Version ${entry.index + 1}`} className="w-full rounded-lg" />
-            <p className="mt-1 text-xs text-muted">
-              v{entry.index + 1} · {PROVIDER_LABEL[entry.provider] ?? entry.provider}{' '}
-              {entry.created_at ? `· ${new Date(entry.created_at).toLocaleString()}` : ''}
-            </p>
-          </button>
-        ))}
+            Remove image
+          </Button>
+          <Button variant="secondary" onClick={onClose}>
+            Keep it
+          </Button>
+        </div>
       </div>
     </Dialog>
   )

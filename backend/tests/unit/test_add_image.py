@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from inferno_ghostwriter.writer.add_image import next_slot_id, place_placeholder
+from inferno_ghostwriter.writer.add_image import move_placeholder, next_slot_id, place_placeholder, remove_placeholder
 
 TAG = "{{image:img9}}"
 
@@ -46,3 +46,33 @@ def test_slot_ids_continue_the_numbering() -> None:
     assert next_slot_id({"hero", "img2", "img5", "meme"}) == "img6"
     assert next_slot_id({"hero", "meme"}) == "img2"
     assert next_slot_id({"x1", "x2"}) == "img2"
+
+
+POST = (
+    "# T\n\n{{image:hero}}\n\n## One\n\nFirst.\n\n" + TAG + "\n\nHere is the file:\n\n```python\nx = 1\n```\n\n"
+    "## Two\n\nSecond.\n\n```python\nplot()\n```\n\n{{image:img4}}\n\nThird.\n\n{{image:meme}}\n"
+)
+
+
+def test_moving_skips_headings_lead_ins_and_code_with_its_picture() -> None:
+    down = move_placeholder(POST, TAG, "down")
+    assert down is not None
+    # Not between the lead-in and its code, not under a heading: after the code block.
+    assert "x = 1\n```\n\n" + TAG in down
+    down2 = move_placeholder(down, TAG, "down")
+    assert down2 is not None and "Second.\n\n" + TAG in down2
+    # Never between code and the chart it draws: past that chart to the next paragraph.
+    down3 = move_placeholder(down2, TAG, "down")
+    assert down3 is not None and "Third.\n\n" + TAG + "\n\n{{image:meme}}" in down3
+    assert move_placeholder(down3, TAG, "down") is None
+
+
+def test_moving_up_stops_below_the_opening_image() -> None:
+    assert move_placeholder(POST, TAG, "up") is None
+    back = move_placeholder(move_placeholder(POST, TAG, "down") or "", TAG, "up")
+    assert back is not None and back.index(TAG) == POST.index(TAG)
+
+
+def test_removing_a_placeholder_closes_the_gap() -> None:
+    out = remove_placeholder(POST, TAG)
+    assert TAG not in out and "First.\n\nHere is the file:" in out

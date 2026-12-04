@@ -95,9 +95,17 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   // The opening image: its ideas room (ranked pitches, a steer, another format), the finalist strip, and retypeable words
   const opening = page.locator('figure').filter({ hasText: 'Opening image · Versus split' })
   await expect(opening).toBeVisible()
-  for (const action of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'Words', 'Replace', 'Caption']) {
+  for (const action of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'More']) {
     await expect(opening.getByRole('button', { name: action, exact: true })).toBeVisible()
   }
+  // The rest of the tools wait in More (the opening image is never moved or removed)
+  await opening.getByRole('button', { name: 'More', exact: true }).click()
+  for (const action of ['Words', 'Replace', 'Caption', 'Download PNG']) {
+    await expect(opening.getByRole('menuitem', { name: new RegExp(`^${action}`) })).toBeVisible()
+  }
+  await expect(opening.getByRole('menuitem', { name: /^Remove image/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(opening.getByRole('menu')).toHaveCount(0)
   await opening.getByRole('button', { name: 'Ideas' }).click()
   const ideas = page.getByRole('dialog', { name: 'Opening image ideas' })
   const pitches = ideas.getByRole('list', { name: 'Pitched ideas' }).getByRole('listitem')
@@ -121,11 +129,15 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(picked).toBeDisabled()
   await expect(finalists.getByRole('button', { name: /^Finalist \d+: /, pressed: true })).toHaveCount(1)
 
-  await opening.getByRole('button', { name: 'Words' }).click()
+  await opening.getByRole('button', { name: 'More', exact: true }).click()
+  await opening.getByRole('menuitem', { name: /^Words/ }).click()
   const words = page.getByRole('dialog', { name: 'Edit the words' })
   await words.getByRole('textbox').first().fill('Stop slicing your data')
   await words.getByRole('button', { name: 'Save words' }).click()
   await expect(words).toHaveCount(0, { timeout: 30_000 })
+  // New words change what the picture says, so the text around it is matched in a job; wait for it before editing more text
+  await expect(opening.getByRole('status')).toHaveCount(0, { timeout: 30_000 })
+  await expect(opening.getByRole('button', { name: 'Redraw', exact: true })).toBeEnabled()
 
   // References: five sources, quotes and resources worked into the post, each one redrawable
   await expect(page.getByRole('heading', { name: 'References' })).toBeVisible()
@@ -189,17 +201,23 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
 
   // Remaking the closing meme in another format fixes the text that described the old one; undo puts it back
   const closing = page.locator('figure').filter({ hasText: 'Closing meme' })
+  // Earlier changes (the opening image's new words) may already have matched a line of text
+  const synced = page.getByText(/The picture changed, so this line did too\./)
+  const syncedBefore = await synced.count()
   await closing.getByRole('button', { name: 'Ideas' }).click()
   const memeIdeas = page.getByRole('dialog', { name: 'Meme ideas' })
   await expect(memeIdeas.getByRole('list', { name: 'Pitched ideas' }).getByRole('listitem')).toHaveCount(6)
   // Formats are chips now; picking one that is not the current format remakes the meme in it.
   const formatChips = memeIdeas.getByLabel('Try another format')
   await formatChips.getByRole('button', { name: 'Venn diagram', exact: true }).first().click()
-  await expect(memeIdeas).toHaveCount(0)
+  // The board stays open while the new format is drawn, then the author closes it.
   await expect(closing.getByText('Text updated to match')).toBeVisible({ timeout: 60_000 })
-  await expect(page.getByText(/The picture changed, so this line did too\./)).toBeVisible()
+  await expect(memeIdeas).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(memeIdeas).toHaveCount(0)
+  await expect(synced).toHaveCount(syncedBefore + 1)
   await page.getByRole('button', { name: 'Undo last change' }).click()
-  await expect(page.getByText(/The picture changed, so this line did too\./)).toHaveCount(0)
+  await expect(synced).toHaveCount(syncedBefore)
 
   // Brief & settings: the original brief, the planned outline, every dial
   await page.getByRole('button', { name: 'Edit brief & settings' }).click()

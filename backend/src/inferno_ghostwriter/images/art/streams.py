@@ -14,7 +14,7 @@ def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 160
     pal = ArtPalette(scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
-    split = width * lerp(0.4, 0.58, params.focus)  # where the threads meet the field
+    split = width * lerp(0.3, 0.68, params.focus)  # where the threads meet the field
     backdrop(svg, pal, cx=split / width, cy=0.5, tint=0.22 if pal.dark else 0.08, tint_t=0.3)
 
     n_in = params.inputs or rng.choice((3, 3, 4))
@@ -22,7 +22,7 @@ def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 160
     mid = (top + bottom) / 2
     spread_in = (bottom - top) * lerp(0.42, 0.6, rng.random())
     sources = [mid + (k - (n_in - 1) / 2) * spread_in / max(1, n_in - 1) for k in range(n_in)] if n_in > 1 else [mid]
-    src_x = width * lerp(0.17, 0.28, params.focus)
+    src_x = width * lerp(0.08, 0.3, params.focus)
     field_top, field_bottom = top + 10, bottom - 10
     colors = [pal.tone(lerp(0.45, 1.0, k / max(1, n_in - 1))) for k in range(n_in)]
     rng.shuffle(colors)
@@ -94,10 +94,32 @@ def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 160
                 (pixels_sharp if depth < 0.5 or rng.random() < 0.4 else pixels_soft).append(cell_svg)
             x += cell * (1 + depth * rng.uniform(0, 1.6))
 
+    # the accent: one bright strand from one source to one row, carried far across the field in the glow colour
+    accent: list[str] = []
+    if params.accent >= 0.05 and band_rows:
+        k = rng.randrange(n_in)
+        row_idx = band_rows[min(len(band_rows) - 1, int(len(band_rows) * rng.uniform(0.3, 0.7)))]
+        ey = field_top + row_idx * cell + cell / 2
+        sy = sources[k]
+        for t in range(2 + round(params.accent * 6)):
+            c1x = lerp(src_x, split, 0.45 + 0.04 * t)
+            c2x = lerp(src_x, split, 0.7 + 0.03 * t)
+            accent.append(
+                f'<path d="M{f(src_x)},{f(sy)}C{f(c1x)},{f(sy)} {f(c2x)},{f(ey + t - 2)} {f(split)},{f(ey + t - 2)}" fill="none" '
+                f'stroke="{pal.glow()}" stroke-width="{f(rng.uniform(1.2, 2.4))}" stroke-opacity="0.95"/>'
+            )
+        x = split + 4
+        reach = lerp(0.5, 1.0, params.accent)
+        while x < split + (width - split) * reach:
+            size = cell * rng.uniform(0.7, 1.0)
+            accent.append(f'<rect x="{f(x)}" y="{f(ey - size / 2)}" width="{f(size)}" height="{f(size)}" fill="{pal.glow()}"/>')
+            x += cell * rng.uniform(1.0, 1.8)
+
     svg.group(soft + pixels_soft, filter_id=svg.blur(2.2))
     svg.group(sharp, filter_id=svg.glow(1.8, strength=0.9))
     svg.group(pixels_sharp, filter_id=svg.glow(2.4, strength=0.7))
     svg.group(streaks, filter_id=svg.glow(3.0, strength=1.4))
+    svg.group(accent, filter_id=svg.glow(2.6, strength=lerp(1.0, 1.8, params.accent)))
     # a soft light at the seam where everything meets
     svg.radial("seam", [(0.0, pal.glow(), 0.35 if pal.dark else 0.15), (1.0, pal.glow(), 0.0)], cx=0.5, cy=0.5, r=0.5)
     svg.add(f'<ellipse cx="{f(split)}" cy="{f(mid)}" rx="90" ry="{f((bottom - top) / 2)}" fill="url(#seam)"/>')

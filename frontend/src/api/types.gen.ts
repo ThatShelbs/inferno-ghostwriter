@@ -619,6 +619,18 @@ export interface ImageHistoryOut {
   provider: string;
   caption: string;
   created_at: string;
+  data_origin?: string;
+  current?: boolean;
+}
+
+export interface ImageJobOut {
+  id: string;
+  kind: string;
+  status: string;
+  progress: number;
+  message: string;
+  image_ids: number[];
+  stages?: Record<string, string>;
 }
 
 export interface ImageOut {
@@ -648,6 +660,11 @@ export interface ImageOut {
   remix?: RemixOut | null;
   remix_dimensions?: string[];
   hands_on?: HandsOnOut | null;
+  text_job_id?: string | null;
+  text_skipped?: string;
+  aspect?: string;
+  aspects?: string[];
+  has_svg?: boolean;
 }
 
 export interface ImagePrioritiesIn {
@@ -815,6 +832,10 @@ export interface LinkedInPostOut {
   written_by: "claude" | "template";
 }
 
+export interface MoveImageIn {
+  direction: "up" | "down";
+}
+
 export interface OpeningCatalogOut {
   styles: OpeningStyleOut[];
   suggested_by_type: Record<string, string[]>;
@@ -883,6 +904,7 @@ export interface PersonaOut {
   default_formula: FormulaParts;
   default_opening_style: string;
   default_interview: boolean;
+  image_quality?: string;
   visual_style: string;
   credit_template: string;
   voice_profile_words: number;
@@ -932,6 +954,7 @@ export interface PersonaUpdate {
   voice_sample_min_words?: number | null;
   voice_influence_weight?: number | null;
   pinned_voice_profile_version?: number | null;
+  image_quality?: "" | "lean" | "max" | null;
 }
 
 export interface PickIn {
@@ -1112,6 +1135,7 @@ export interface RedrawIn {
   tweaks?: Record<string, string> | null;
   improve?: boolean;
   model?: "auto" | "claude" | "codex" | "gemini";
+  aspect?: "" | "16:9" | "3:2" | "1:1" | "4:5" | null;
 }
 
 export interface ReferenceHistoryOut {

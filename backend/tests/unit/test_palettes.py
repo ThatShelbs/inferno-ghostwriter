@@ -119,8 +119,7 @@ def test_builds_differ_in_style_and_only_weak_winners_are_refined(settings) -> N
 
 
 def test_condense_keeps_every_section_in_the_posts_own_words() -> None:
-    from inferno_ghostwriter.images.memes.generate import clip_post
-    from inferno_ghostwriter.images.story import anchored, condense
+    from inferno_ghostwriter.images.story import anchored, clip_post, condense
 
     sections = [
         f"## Part {n}\n\nFirst point of part {n} is clear. Then a detail follows here. And another one. And a last one.\n\n"

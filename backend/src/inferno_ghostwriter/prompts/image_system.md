@@ -16,7 +16,7 @@ Chart data is honest: a Vega-Lite chart is illustrative (made-up values built to
 
 - Aim for the polish of a modern flat-vector editorial illustration: a clear focal point, layered depth (background shapes, midground subject, foreground accents), a limited palette, generous negative space, and a deliberate composition (rule of thirds or strong symmetry).
 - Build depth with `<linearGradient>` / `<radialGradient>`, soft shadows (`<filter>` with `feGaussianBlur` and `feOffset`), subtle highlights, and overlapping translucent shapes. Use paths and curves, not just stacked rectangles.
-- Characters, if any, come from the figure library (`<use href="#fig-...">`, listed when you may use them): never draw people or characters yourself, and no real people's likenesses or brand logos. Most images need no characters at all.
+- Characters, if any, are people or a dog from the figure library (`<use href="#fig-...">`, listed when you may use them), never any other creature: never draw people or characters yourself, and no real people's likenesses or brand logos. Most images need no characters at all.
 - Colors: use the palette given with each image (inferno or viridis by default, a brand palette when the post has one), dark to light. Lean on its vivid range for energy and its deep end for contrast. Off-palette colors are moved to the nearest palette color in code. Follow the persona's visual style when one is given.
 - Always paint a full-canvas background first (a gradient or solid fill), so the image never renders transparent.
 

@@ -4,19 +4,21 @@ from __future__ import annotations
 
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Svg, backdrop, band, clamp, f, lerp
+from inferno_ghostwriter.images.art.canvas import ArtPalette, Svg, backdrop, band, clamp, f, focus_x, lerp
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
 
-def _series(rng: random.Random, n: int, vol: float) -> list[tuple[float, float, float, float]]:
-    """A random walk as open/high/low/close, normalised to 0..1."""
+def _series(
+    rng: random.Random, n: int, vol: float, *, jump_at: int | None = None, jump: float = 0.0
+) -> list[tuple[float, float, float, float]]:
+    """A random walk as open/high/low/close, normalised to 0..1; ``jump`` adds a break at ``jump_at``."""
     price = 0.0
     drift = rng.uniform(-0.02, 0.05)
     out = []
-    for _ in range(n):
+    for i in range(n):
         o = price
-        c = o + rng.gauss(drift, vol)
+        c = o + rng.gauss(drift, vol) + (jump if i == jump_at else 0.0)
         h = max(o, c) + abs(rng.gauss(0, vol * 0.7))
         lo = min(o, c) - abs(rng.gauss(0, vol * 0.7))
         out.append((o, h, lo, c))
@@ -32,7 +34,7 @@ def glow_candles(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
     pal = ArtPalette(scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
-    backdrop(svg, pal, cx=lerp(0.3, 0.7, params.focus), cy=0.5, tint=0.18 if pal.dark else 0.05, tint_t=0.4)
+    backdrop(svg, pal, cx=focus_x(params.focus, width) / width, cy=0.5, tint=0.18 if pal.dark else 0.05, tint_t=0.4)
     vol = lerp(0.06, 0.16, params.energy)
     up_color, down_color = pal.tone(0.95), pal.tone(0.45)
 
@@ -62,25 +64,50 @@ def glow_candles(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
             yy += h + rng.uniform(2, 6)
     svg.group(cols, filter_id=svg.glow(1.0, strength=0.6))
 
-    def draw(series: list[tuple[float, float, float, float]], x0: float, x1: float, y0: float, y1: float, body_w: float) -> list[str]:
-        out = []
+    def draw(
+        series: list[tuple[float, float, float, float]],
+        x0: float,
+        x1: float,
+        y0: float,
+        y1: float,
+        body_w: float,
+        *,
+        hot: set[int] | None = None,
+        sink: list[str] | None = None,
+    ) -> list[str]:
+        """Candles as SVG; the ``hot`` ones (the accent) go to ``sink`` in the glow colour, a little wider."""
+        out: list[str] = []
         step = (x1 - x0) / len(series)
         for i, (o, h, lo, c) in enumerate(series):
             x = x0 + (i + 0.5) * step
             ys = [lerp(y1, y0, v) for v in (o, h, lo, c)]
-            color = up_color if c >= o else down_color
-            out.append(f'<rect x="{f(x - 0.9)}" y="{f(ys[1])}" width="1.8" height="{f(max(1.0, ys[2] - ys[1]))}" fill="{color}"/>')
+            is_hot = hot is not None and i in hot and sink is not None
+            color = pal.glow() if is_hot else up_color if c >= o else down_color
+            bw = body_w * (1.5 if is_hot else 1.0)
+            target = sink if is_hot and sink is not None else out
+            target.append(f'<rect x="{f(x - 0.9)}" y="{f(ys[1])}" width="1.8" height="{f(max(1.0, ys[2] - ys[1]))}" fill="{color}"/>')
             yb, ye = min(ys[0], ys[3]), max(ys[0], ys[3])
-            out.append(f'<rect x="{f(x - body_w / 2)}" y="{f(yb)}" width="{f(body_w)}" height="{f(max(2.0, ye - yb))}" fill="{color}"/>')
+            target.append(f'<rect x="{f(x - bw / 2)}" y="{f(yb)}" width="{f(bw)}" height="{f(max(2.0, ye - yb))}" fill="{color}"/>')
         return out
 
     # far, focal and near rows of candles: small and soft, sharp and glowing, huge and blurred
     far = draw(_series(rng, int(lerp(40, 70, params.density)), vol), -20, width + 20, top + 40, bottom - 120, 7)
     svg.group(far, filter_id=svg.blur(3.5), opacity=0.55)
+    # ``inputs`` focal series share the band, stacked; the accent is a breakout (a jump and a run of hot candles)
+    # in the first one, where the focus is.
     n_focus = int(lerp(18, 30, params.density))
-    fx = width * lerp(0.22, 0.5, params.focus)
-    focus = draw(_series(rng, n_focus, vol), fx - 120, fx + width * 0.55, top + 20, bottom - 20, 13)
-    svg.group(focus, filter_id=svg.glow(3.0, strength=1.3))
+    fx = focus_x(params.focus, width, 0.1, 0.62)
+    tracks = max(1, min(4, params.inputs or 1))
+    track_h = (bottom - top - 40) / tracks
+    hot_candles: list[str] = []
+    for t in range(tracks):
+        jump_at = int(n_focus * rng.uniform(0.55, 0.75)) if t == 0 and params.accent >= 0.05 else None
+        series = _series(rng, n_focus, vol, jump_at=jump_at, jump=vol * lerp(3.0, 9.0, params.accent) * rng.choice((1, 1, -1)))
+        hot = set(range(jump_at, min(n_focus, jump_at + 1 + round(params.accent * 3)))) if jump_at is not None else None
+        y0 = top + 20 + t * track_h
+        focus = draw(series, fx - 120, fx + width * 0.55, y0, y0 + track_h, 13 if tracks == 1 else 10, hot=hot, sink=hot_candles)
+        svg.group(focus, filter_id=svg.glow(3.0, strength=1.3), opacity=1.0 if t == 0 else 0.8)
+    svg.group(hot_candles, filter_id=svg.glow(4.0, strength=lerp(1.2, 2.0, params.accent)))
     near = draw(_series(rng, 6, vol * 1.4), -60, width + 60, -80, height + 80, 46)
     svg.group(near, filter_id=svg.blur(18.0), opacity=0.5 if pal.dark else 0.35)
 

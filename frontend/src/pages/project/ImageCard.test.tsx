@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -137,8 +137,14 @@ describe('ImageCard', () => {
           <ImageCard projectId={3} image={image} images={[image]} />
         </QueryClientProvider>,
       )
-      for (const name of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'Replace', 'Caption']) {
+      for (const name of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'More']) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      // The rest wait in More, so the card stays calm.
+      expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      for (const name of ['Replace', 'Caption', 'Download PNG', 'View full size']) {
+        expect(screen.getByRole('menuitem', { name: new RegExp(name) })).toBeInTheDocument()
       }
       expect(screen.queryByRole('button', { name: 'I like this one' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Feed preview' })).not.toBeInTheDocument()
@@ -191,6 +197,69 @@ describe('ImageCard', () => {
     await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ concept: 1, concept_edit: { hook: 'Overlap, sharper' } }))
   })
 
+  it('keeps the ideas board open while a new round is pitched', async () => {
+    const { sent } = setup()
+    await userEvent.click(screen.getByRole('button', { name: 'Ideas' }))
+    const venn = within(screen.getByLabelText('Pitched ideas')).getAllByRole('listitem')[1]
+    // Each pick says what it costs before the click.
+    expect(venn).toHaveTextContent('Drawn by code as written: no model call.')
+    await userEvent.click(screen.getByRole('button', { name: 'Pitch new ideas' }))
+    await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ pitch: true }))
+    expect(screen.getByLabelText('Pitched ideas')).toBeInTheDocument()
+    expect(screen.getByText(/new ideas appear on this board/)).toBeInTheDocument()
+  })
+
+  it('opens More from the keyboard and closes it with Escape, focus back on the button', async () => {
+    setup()
+    const more = screen.getByRole('button', { name: 'More' })
+    more.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    const menu = screen.getByRole('menu')
+    expect(within(menu).getAllByRole('menuitem')[0]).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(within(menu).getAllByRole('menuitem')[1]).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+    expect(more).toHaveFocus()
+  })
+
+  it('moves and removes an in-body image, never the meme', async () => {
+    const diagram = meme({ id: 8, kind: 'diagram', slot_id: 'img2', provider: 'claude-svg', has_svg: true, room: { ...ROOM, room: 'body', slots: [] } })
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ id: 3, images: [] })))
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageCard projectId={3} image={diagram} images={[diagram]} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: /Download SVG/ })).toHaveAttribute('href', '/api/images/8/svg')
+    await userEvent.click(screen.getByRole('menuitem', { name: /Move up/ }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/images/8/move' && init?.method === 'POST')).toBe(true))
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Remove image/ }))
+    await userEvent.click(within(screen.getByRole('dialog', { name: 'Remove this image?' })).getByRole('button', { name: 'Remove image' }))
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/images/8' && init?.method === 'DELETE')).toBe(true))
+  })
+
+  it('has no Move or Remove for the closing meme', async () => {
+    setup()
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect(screen.queryByRole('menuitem', { name: /Remove image/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /Move up/ })).not.toBeInTheDocument()
+  })
+
+  it('marks the version on show and offers Undo after bringing another back', async () => {
+    const history = [0, 1].map((index) => ({ index, url: `/h${index}.png`, provider: 'claude-meme', caption: '', created_at: '', current: index === 1 }))
+    const { sent } = setup(meme({ history }))
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Versions/ }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Image versions' }))
+    expect(dialog.getByRole('button', { name: /Version 2/ })).toBeDisabled()
+    expect(dialog.getByText('On show')).toBeInTheDocument()
+    await userEvent.click(dialog.getByRole('button', { name: /Version 1/ }))
+    await waitFor(() => expect(sent('/api/images/7/revert')).toEqual({ index: 0 }))
+  })
+
   it('shows a refused redraw instead of failing silently', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) =>
       String(url).includes('/redraw') && init?.method === 'POST'
@@ -232,11 +301,17 @@ describe('hands-on data viz card', () => {
   it('offers only code tools and reports the size of the code', () => {
     renderCard(handsOn())
     expect(screen.getByLabelText('The code behind this picture')).toHaveTextContent('12 lines of Matplotlib, 345 characters')
-    for (const name of ['Rerun code', 'Edit code', 'Replace', 'Caption']) {
-      expect(screen.getByRole('button', { name })).toBeInTheDocument()
-    }
-    for (const name of ['Ideas', 'Redraw', 'Redraw options', 'Words']) {
+    expect(screen.getByRole('button', { name: 'Edit code' })).toBeInTheDocument()
+    for (const name of ['Ideas', 'Redraw', 'Redraw options', 'Rerun code', 'Words']) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    for (const name of ['Rerun code', 'Replace', 'Caption']) {
+      expect(screen.getByRole('menuitem', { name: new RegExp(name) })).toBeInTheDocument()
+    }
+    // A hands-on chart stays under its code: it is not moved on its own; Words is for pictures with text.
+    for (const name of ['Words', 'Move up']) {
+      expect(screen.queryByRole('menuitem', { name: new RegExp(name) })).not.toBeInTheDocument()
     }
     expect(screen.queryByText(/code above changed/)).not.toBeInTheDocument()
   })
@@ -258,9 +333,11 @@ describe('hands-on data viz card', () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response(JSON.stringify({ id: 'job2', kind: 'chart_data', status: 'running' })))
-    renderCard(handsOn())
-    expect(screen.getByText(/Real data · code/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Use illustrative data' }))
+    renderCard(handsOn({ data_origin: 'real', kind_label: 'Real-data chart' }))
+    expect(screen.getByText('Real-data chart')).toBeInTheDocument()
+    expect(screen.getByText('Real data')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Use illustrative data/ }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/projects/3/chart-data')).toBe(true))
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/projects/3/chart-data')
     expect(JSON.parse(String(call?.[1]?.body))).toEqual({ image_ids: [9], mode: 'illustrative' })
@@ -270,11 +347,59 @@ describe('hands-on data viz card', () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response(JSON.stringify({ id: 'job3', kind: 'chart_data', status: 'running' })))
-    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Chart' }))
-    expect(screen.getByText('Chart · Illustrative data')).toBeInTheDocument()
-    expect(screen.getByLabelText("Where this chart's numbers come from")).toHaveTextContent('Made-up values')
-    await userEvent.click(screen.getByRole('button', { name: 'Use a real dataset' }))
+    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Illustrative chart' }))
+    expect(screen.getByText('Illustrative chart')).toBeInTheDocument()
+    expect(screen.getByText('Illustrative')).toBeInTheDocument()
+    expect(screen.getByLabelText("Where this chart's numbers come from")).toHaveTextContent('made-up values')
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /Use real data/ }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/projects/3/chart-data')).toBe(true))
+  })
+
+  it('gives the post’s numbers their own badge', () => {
+    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'post_numbers', kind_label: 'Chart' }))
+    expect(screen.getByText('Post’s numbers')).toBeInTheDocument()
+  })
+
+  it('disables real data, pointing to Settings, while running code is off', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url) === '/api/settings' ? new Response(JSON.stringify({ allow_code_execution: false })) : new Response('{}'),
+    )
+    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Illustrative chart' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Use real data/ })).toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByText(/Needs “Run example code” in Settings/)).toBeInTheDocument()
+  })
+
+  it('follows the text job after Replace and says when the text was updated', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url) === '/api/images/9/upload' ? new Response(JSON.stringify({ ...handsOn(), provider: 'upload', text_job_id: 'job9' })) : new Response('{}'),
+    )
+    // The job finishes at once with one text edit.
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        addEventListener(type: string, listener: (event: { lastEventId: string; data: string }) => void) {
+          if (type === 'status')
+            setTimeout(() =>
+              listener({ lastEventId: '1', data: JSON.stringify({ status: 'succeeded', result: { text_edits: 1, text_summary: 'Named the new picture.' } }) }),
+            )
+        }
+        close() {}
+      },
+    )
+    renderCard(handsOn())
+    await userEvent.upload(screen.getByLabelText('Upload replacement image'), new File(['x'], 'mine.png', { type: 'image/png' }))
+    expect(await screen.findByText('Text updated to match')).toBeInTheDocument()
+    expect(screen.getByText(/Named the new picture/)).toBeInTheDocument()
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        addEventListener() {}
+        close() {}
+      },
+    )
   })
 
   it('points to Settings when running code is off', () => {

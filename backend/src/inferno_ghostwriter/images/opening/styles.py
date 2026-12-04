@@ -49,7 +49,7 @@ STYLES: list[OpeningStyle] = [
             "dropping through a plinko board into channel buckets; a single source of truth as several specialists each lighting "
             "one part of an elephant. Specific to this post, labelled with its own terms only when a label is essential, never a "
             "generic tech scene. Drawn as one clean flat-vector scene; most need no characters, and when a person helps, they "
-            "are simple figures from the figure library (or the house ghost or robot)."
+            "are simple figures from the figure library (people or a dog)."
         ),
         builder="svg",
         always=True,

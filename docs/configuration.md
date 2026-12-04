@@ -12,7 +12,7 @@ Inferno Ghostwriter works with zero configuration. Most settings live in the app
 | Model | Settings → Advanced | `claude-opus-5-5` |
 | Voice editing passes | Settings → Advanced | 1 |
 | Refusal fallback | Settings → Advanced | on |
-| Run example code (draw hands-on data viz images by running the Python example above them) | Settings → Advanced | off |
+| Run example code (draw Real-data charts by running the Python example above them) | Settings → Advanced | off |
 | AI-detection judge (twin test) | Settings → Advanced | on (the free scan always runs) |
 | Humanize rounds | Settings → Humanizing | 1 |
 | AI detectors | Settings → Humanizing | the built-in light check; trained models are optional (one-time ~1.3 GB download) |
@@ -127,7 +127,7 @@ Claude handles web research. When Claude's quota is exhausted, eligible text can
 
 ## Run example code
 
-Hands-on data viz images ([images.md](images.md#hands-on-data-viz)) are made by running the Python example above them. This is off by default: turn on **Settings → Run example code** (`allow_code_execution`) to allow it. Each block is checked first (allowed libraries only, no shelling out, no `eval`) and then runs on this computer in an empty scratch folder through `uv run --no-project --with <libraries>`, with an environment that has none of your keys, tokens or the app's secrets, a time limit, and its process tree stopped on timeout. It is a guarded local process, not a hard sandbox, so leave it off if you do not want the app to run code on your computer. It needs uv, and Bokeh or Plotly charts also need Edge or Chrome to be saved as pictures. While it is off, the **Chart data** dial resolves to *none* (illustrative charts), and the post page says real-dataset charts need this setting. The kit never runs code.
+Real-data charts ([images.md](images.md#real-data-charts-hands-on-data-viz)) are made by running the Python example above them. This is off by default: turn on **Settings → Run example code** (`allow_code_execution`) to allow it. Each block is checked first (allowed libraries only, no shelling out, no `eval`) and then runs on this computer in an empty scratch folder through `uv run --no-project --with <libraries>`, with an environment that has none of your keys, tokens or the app's secrets, a time limit, and its process tree stopped on timeout. It is a guarded local process, not a hard sandbox, so leave it off if you do not want the app to run code on your computer. It needs uv, and Bokeh or Plotly charts also need Edge or Chrome to be saved as pictures. While it is off, the **Real-data or Illustrative charts** dial resolves to *none* (Illustrative charts), the post page says Real-data charts need this setting, and *Use real data* on a chart card is disabled with a link here. The kit never runs code.
 
 ## GitHub (hands-on kits)
 

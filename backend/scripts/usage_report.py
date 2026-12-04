@@ -10,6 +10,11 @@ reports, for each task, the number of calls, how many characters of system promp
 how many images were shown. Characters are a stand-in for input tokens (about four per token), so a change
 that trims a prompt or drops a call shows up here before any real run. Real runs record the same breakdown per
 provider in each job's ``usage.by_model``.
+
+``cached kB`` is the part of the system prompt up to its last cache marker (read from the prompt cache after the
+first call over the same prefix); ``fresh kB`` is everything else, paid in full on every call. The last line gives
+the image calls' sequential depth: how many rounds of calls one after another the images of a post take (every
+fake call takes a moment, so calls in flight together count as one round; approximate, an upper bound).
 """
 
 from __future__ import annotations
@@ -18,6 +23,7 @@ import argparse
 import asyncio
 import json
 import tempfile
+import time
 from collections import defaultdict
 from pathlib import Path
 from typing import Any
@@ -67,10 +73,27 @@ class _StubCodex(SecondaryCLI):
         return await self.fake.paint(prompt, images=images, usage=usage)
 
 
+# How long every recorded call takes, so calls in flight together overlap and sequential ones do not.
+STEP = 0.02
+
+
 class _Recorder(FakeLLM):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         MADE.append(self)
+
+    async def _timed(self, call: Any) -> Any:
+        start = time.perf_counter()
+        await asyncio.sleep(STEP)
+        result = await call()  # the fake records the call and answers without awaiting, so calls[-1] is this one
+        self.calls[-1].update(start=start, end=time.perf_counter())
+        return result
+
+    async def structured(self, **kwargs: Any) -> Any:
+        return await self._timed(lambda: super(_Recorder, self).structured(**kwargs))
+
+    async def text(self, **kwargs: Any) -> Any:
+        return await self._timed(lambda: super(_Recorder, self).text(**kwargs))
 
 
 def _area(task: str) -> str:
@@ -80,13 +103,37 @@ def _area(task: str) -> str:
     return "images" if any(word in lowered for word in IMAGE_WORDS) else "text"
 
 
+def _cached_chars(system: list[Any]) -> int:
+    """Characters of the system prompt up to and including its last cache marker."""
+    last = max((i for i, block in enumerate(system) if getattr(block, "cache", False)), default=-1)
+    return sum(len(block.text) for block in system[: last + 1])
+
+
+def depth(calls: list[dict[str, Any]]) -> int:
+    """Rounds of calls one after another: a call is one round after the deepest call that ended before it started."""
+    timed = sorted((c for c in calls if "start" in c), key=lambda c: c["start"])
+    rounds: list[tuple[float, int]] = []
+    deepest = 0
+    for call in timed:
+        level = 1 + max((d for end, d in rounds if end <= call["start"]), default=0)
+        rounds.append((call["end"], level))
+        deepest = max(deepest, level)
+    return deepest
+
+
 def tally(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    rows: dict[str, dict[str, Any]] = defaultdict(lambda: {"calls": 0, "system_chars": 0, "prompt_chars": 0, "images": 0})
+    rows: dict[str, dict[str, Any]] = defaultdict(
+        lambda: {"calls": 0, "system_chars": 0, "prompt_chars": 0, "cached_chars": 0, "fresh_chars": 0, "images": 0}
+    )
     for call in calls:
         row = rows[call["task"]]
+        system = list(call.get("system") or [])
+        total = sum(len(block.text) for block in system) + len(call.get("prompt") or "")
         row["calls"] += 1
-        row["system_chars"] += sum(len(block.text) for block in call.get("system") or [])
+        row["system_chars"] += sum(len(block.text) for block in system)
         row["prompt_chars"] += len(call.get("prompt") or "")
+        row["cached_chars"] += _cached_chars(system)
+        row["fresh_chars"] += total - _cached_chars(system)
         row["images"] += int(call.get("images") or 0)
     out = [{"task": task, "area": _area(task), **row} for task, row in rows.items()]
     return sorted(out, key=lambda r: (r["area"], -(r["system_chars"] + r["prompt_chars"])))
@@ -115,23 +162,38 @@ async def run(with_chatgpt: bool = False) -> list[dict[str, Any]]:
             services.engine.dispose()
         claude_rows = tally([call for fake in MADE for call in fake.calls])
         codex_rows = tally([call for fake in CODEX for call in fake.calls])
-    return [{"model": "claude", **r} for r in claude_rows] + [{"model": "chatgpt", **r} for r in codex_rows]
+        image_calls = [call for fake in MADE for call in fake.calls if _area(call["task"]) == "images"]
+    rows = [{"model": "claude", **r} for r in claude_rows] + [{"model": "chatgpt", **r} for r in codex_rows]
+    return [*rows, {"model": "all", "area": "images", "task": "sequential depth", "depth": depth(image_calls)}]
 
 
 def print_table(rows: list[dict[str, Any]]) -> None:
-    print(f"{'model':<8} {'area':<7} {'task':<34} {'calls':>5} {'system kB':>10} {'prompt kB':>10} {'images':>6}")
-    totals: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0, 0])
+    print(
+        f"{'model':<8} {'area':<7} {'task':<34} {'calls':>5} {'system kB':>10} {'prompt kB':>10} {'cached kB':>10} "
+        f"{'fresh kB':>9} {'images':>6}"
+    )
+    totals: dict[str, list[int]] = defaultdict(lambda: [0, 0, 0, 0, 0, 0])
+    keys = ("calls", "system_chars", "prompt_chars", "cached_chars", "fresh_chars", "images")
+    depths = [r for r in rows if "depth" in r]
     for r in rows:
-        system, prompt = r["system_chars"] / 1000, r["prompt_chars"] / 1000
-        print(f"{r['model']:<8} {r['area']:<7} {r['task'][:34]:<34} {r['calls']:>5} {system:>10.1f} {prompt:>10.1f} {r['images']:>6}")
+        if "depth" in r:
+            continue
+        kb = [r[k] / 1000 for k in keys[1:5]]
+        print(
+            f"{r['model']:<8} {r['area']:<7} {r['task'][:34]:<34} {r['calls']:>5} {kb[0]:>10.1f} {kb[1]:>10.1f} {kb[2]:>10.1f} "
+            f"{kb[3]:>9.1f} {r['images']:>6}"
+        )
         t = totals[f"{r['model']:<8} {r['area']}"]
-        t[0] += r["calls"]
-        t[1] += r["system_chars"]
-        t[2] += r["prompt_chars"]
-        t[3] += r["images"]
+        for k, key in enumerate(keys):
+            t[k] += r[key]
     print()
-    for area, (calls, system, prompt, images) in sorted(totals.items()):
-        print(f"{area:<16} {'TOTAL':<34} {calls:>5} {system / 1000:>10.1f} {prompt / 1000:>10.1f} {images:>6}")
+    for area, (calls, system, prompt, cached, fresh, images) in sorted(totals.items()):
+        print(
+            f"{area:<16} {'TOTAL':<34} {calls:>5} {system / 1000:>10.1f} {prompt / 1000:>10.1f} {cached / 1000:>10.1f} "
+            f"{fresh / 1000:>9.1f} {images:>6}"
+        )
+    for r in depths:
+        print(f"\nImage calls in a row (sequential depth, approximate): {r['depth']}")
 
 
 def run_actions() -> list[dict[str, Any]]:

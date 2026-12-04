@@ -16,7 +16,7 @@ def test_every_tweak_belongs_to_a_dimension_and_palettes_carry_colors() -> None:
     assert {t.dimension for t in remix.TWEAKS} == set(remix.DIMENSIONS)
     assert len({(t.dimension, t.id) for t in remix.TWEAKS}) == len(remix.TWEAKS)
     assert all(len(t.colors) >= 3 for t in remix.TWEAKS if t.dimension == remix.PALETTE)
-    assert {"ghost", "robots", "dogs", "people"} <= {t.id for t in remix.TWEAKS if t.dimension == remix.CAST}
+    assert {t.id for t in remix.TWEAKS if t.dimension == remix.CAST} == {"dogs", "people", "none"}
 
 
 def test_a_twist_picks_dimensions_that_suit_the_image_and_skips_recent_ones() -> None:

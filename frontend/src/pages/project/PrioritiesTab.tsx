@@ -1,4 +1,4 @@
-import { Ban, Star } from 'lucide-react'
+import { Ban, RotateCcw, Star } from 'lucide-react'
 import { useState } from 'react'
 
 import { errorText } from '../../api/client'
@@ -11,11 +11,22 @@ import { chartSummary, cyclePriority, groupTags, setPriority, type Priority } fr
  * The chart of styles, formats and looks to favor or avoid. Each chip cycles Neutral -> Prefer -> Avoid. The chart
  * steers every new round of ideas and every random experiment in this post; a pin set on one image still wins.
  */
-export function PrioritiesTab({ projectId }: { projectId: number }) {
+export function PrioritiesTab({
+  projectId,
+  edited: liftedEdited,
+  onEdit,
+}: {
+  projectId: number
+  /** Unsaved changes, kept by the parent so switching tabs does not lose them (null: nothing changed yet). */
+  edited?: Record<string, string> | null
+  onEdit?: (chart: Record<string, string> | null) => void
+}) {
   const { data, isLoading, error } = useImagePriorities(projectId)
   const save = useSetImagePriorities(projectId)
   // What the author changed here; until then the chart is the persona's defaults with this post's own choices on top.
-  const [edited, setEdited] = useState<Record<string, string> | null>(null)
+  const [ownEdited, setOwnEdited] = useState<Record<string, string> | null>(null)
+  const edited = onEdit ? (liftedEdited ?? null) : ownEdited
+  const setEdited = onEdit ?? setOwnEdited
   const [asDefault, setAsDefault] = useState(false)
   const [saved, setSaved] = useState(false)
   const chart = edited ?? { ...data?.persona, ...data?.post }
@@ -73,8 +84,32 @@ export function PrioritiesTab({ projectId }: { projectId: number }) {
         </section>
       ))}
       <div className="flex flex-wrap items-center gap-4 border-t border-line pt-4">
-        <Button loading={save.isPending} onClick={() => save.mutate({ post: chart, save_as_default: asDefault }, { onSuccess: () => setSaved(true) })}>
+        <Button
+          loading={save.isPending}
+          onClick={() =>
+            save.mutate(
+              { post: chart, save_as_default: asDefault },
+              {
+                onSuccess: () => {
+                  setSaved(true)
+                  setEdited(null)
+                },
+              },
+            )
+          }
+        >
           Save priorities
+        </Button>
+        <Button
+          variant="ghost"
+          icon={<RotateCcw className="size-4" />}
+          onClick={() => {
+            setSaved(false)
+            setEdited({ ...data.persona })
+          }}
+          title="Start from the persona's own chart again; nothing is saved until you save"
+        >
+          Reset to persona defaults
         </Button>
         <span className="flex items-center gap-2 text-sm">
           <Switch checked={asDefault} onChange={setAsDefault} label="Make this my default for every post" />

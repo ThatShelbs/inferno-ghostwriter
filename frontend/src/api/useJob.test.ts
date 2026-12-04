@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest'
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { initialJobState, reduceJob } from './useJob'
+import { checkJob, initialJobState, LOST_JOB, reduceJob, RETRY_DELAYS, useJob } from './useJob'
 
 describe('reduceJob', () => {
   it('streams draft text, resets on revision, and finishes', () => {
@@ -43,5 +44,103 @@ describe('reduceJob', () => {
 
   it('ignores unknown events', () => {
     expect(reduceJob(initialJobState, { type: 'mystery', data: {} })).toBe(initialJobState)
+  })
+})
+
+const noWait = () => Promise.resolve()
+const reply = (status: number, body: unknown = {}) => Promise.resolve(new Response(JSON.stringify(body), { status }))
+
+describe('checkJob (after the event stream drops)', () => {
+  it('reports a job the server no longer knows as lost', async () => {
+    expect(await checkJob('j', () => reply(404), [1, 1], noWait)).toEqual({ kind: 'lost' })
+  })
+
+  it('retries while the server is down, then gives up', async () => {
+    const fetchJob = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')))
+    expect(await checkJob('j', fetchJob, [1, 2, 4], noWait)).toEqual({ kind: 'lost' })
+    expect(fetchJob).toHaveBeenCalledTimes(3)
+  })
+
+  it('resumes a running job and finishes an ended one', async () => {
+    let calls = 0
+    const fetchJob = () => (++calls === 1 ? Promise.reject(new TypeError('down')) : reply(200, { status: 'running', progress: 0.4 }))
+    expect(await checkJob('j', fetchJob, [1, 1], noWait)).toEqual({ kind: 'resume' })
+    const ended = { status: 'failed', error: 'Interrupted', result: null, progress: 0.4 }
+    expect(await checkJob('j', () => reply(200, ended), [1], noWait)).toEqual({ kind: 'status', data: ended })
+  })
+})
+
+class FakeSource {
+  static last: FakeSource | null = null
+  onerror: (() => void) | null = null
+  closed = false
+  listeners: Record<string, (event: MessageEvent<string>) => void> = {}
+  url: string
+  constructor(url: string) {
+    this.url = url
+    FakeSource.last = this
+  }
+  addEventListener(type: string, fn: (event: MessageEvent<string>) => void) {
+    this.listeners[type] = fn
+  }
+  close() {
+    this.closed = true
+  }
+  send(type: string, seq: number, data: unknown) {
+    this.listeners[type]?.({ lastEventId: String(seq), data: JSON.stringify(data) } as MessageEvent<string>)
+  }
+}
+
+describe('useJob', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('fails with a clear message, instead of spinning forever, when the server lost the job', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', FakeSource)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => reply(404)),
+    )
+    const finished = vi.fn()
+    const { result } = renderHook(() => useJob('abc', finished))
+    const source = FakeSource.last!
+    act(() => source.send('progress', 0, { progress: 0.3, message: 'Judging' }))
+    expect(result.current.message).toBe('Judging')
+
+    act(() => source.onerror?.())
+    expect(source.closed).toBe(true)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RETRY_DELAYS[0])
+    })
+    expect(result.current.status).toBe('failed')
+    expect(result.current.error).toBe(LOST_JOB)
+    expect(finished).toHaveBeenCalledWith(expect.objectContaining({ status: 'failed', error: LOST_JOB }))
+  })
+
+  it('listens again from where it left off when the job is still running', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('EventSource', FakeSource)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => reply(200, { status: 'running', progress: 0.5 })),
+    )
+    const { result } = renderHook(() => useJob('abc'))
+    const first = FakeSource.last!
+    act(() => first.send('image_progress', 3, { image_id: 7, message: 'Drawing 2 candidates' }))
+    expect(result.current.imageStages).toEqual({ 7: 'Drawing 2 candidates' })
+
+    act(() => first.onerror?.())
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(RETRY_DELAYS[0])
+    })
+    const second = FakeSource.last!
+    expect(second).not.toBe(first)
+    expect(second.url).toBe('/api/jobs/abc/events?after=3')
+    act(() => second.send('image_ready', 4, { image_id: 7 }))
+    expect(result.current.imagesReady).toEqual([7])
+    expect(result.current.imageStages).toEqual({})
   })
 })

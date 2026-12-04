@@ -38,7 +38,7 @@ EXPRESSIONS: dict[str, Expression] = {
     "disgusted": Expression("eyes squeezed shut, frown, turning away (Drake 'nope')", "tight", "frown", (3.0, 0.0)),
     "shocked": Expression("eyes wide, brows up, mouth a small o", "wide", "o", (-4.5, -4.5)),
     "impressed": Expression("brows up, eyes on the prize, an appreciative 'ooh' (the distracted look)", "open", "o", (-3.5, -3.0)),
-    "cool": Expression("dark sunglasses and a confident grin (the house ghost Specter's signature look)", "shades", "smirk", None),
+    "cool": Expression("dark sunglasses and a confident grin", "shades", "smirk", None),
 }
 
 

@@ -1,9 +1,14 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { Check, Loader2 } from 'lucide-react'
+import { useEffect } from 'react'
 
+import { keys, useProject } from '../../api/hooks'
+import type { ImageOut } from '../../api/types.gen'
 import type { JobState, SourceProgress } from '../../api/useJob'
 import { Article } from '../../components/Article'
-import { Card, ProgressBar } from '../../components/ui'
+import { Badge, Card, ProgressBar, Spinner } from '../../components/ui'
 import { cx } from '../../lib/cx'
+import { kindLabel } from '../../lib/imageRoom'
 
 const READING = 'Reading your sources'
 
@@ -28,7 +33,38 @@ function sourceLine(s: SourceProgress) {
   return `${s.label}${files}${s.warning ? ` · ${s.warning}` : ''}`
 }
 
-export function GenerationView({ job }: { job: JobState }) {
+/** One image slot while the post is written: a placeholder, then what the image is doing, then the image itself. */
+function SlotPreview({ slot, image, job }: { slot: string; image: ImageOut | undefined; job: JobState }) {
+  if (image && job.imagesReady.includes(image.id) && image.url) {
+    return (
+      <figure className="relative my-6 overflow-hidden rounded-xl border border-line bg-sunken font-sans">
+        <img src={image.url} alt={image.alt} className="mx-auto h-auto max-h-[60vh] w-full object-contain" />
+        <div className="absolute top-2 left-2">
+          <Badge tone="accent">{kindLabel(image)}</Badge>
+        </div>
+      </figure>
+    )
+  }
+  const stage = image ? job.imageStages[image.id] : undefined
+  return (
+    <div className="my-6 flex aspect-[16/7] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-sunken font-sans text-sm text-muted">
+      {image && <Badge tone="accent">{kindLabel(image)}</Badge>}
+      {stage ? <Spinner label={stage} /> : image ? 'Waiting for its turn' : `Image “${slot}” is created after the text`}
+    </div>
+  )
+}
+
+export function GenerationView({ job, projectId }: { job: JobState; projectId?: number }) {
+  const qc = useQueryClient()
+  // Each image shows up as soon as it is ready (the post is fetched again for its picture).
+  const project = useProject(projectId ?? 0, !!projectId)
+  const ready = job.imagesReady.length
+  // Once images are being drawn (their rows exist), and after each one is finished.
+  const drawing = ready > 0 || Object.keys(job.imageStages).length > 0
+  useEffect(() => {
+    if (projectId && drawing) void qc.invalidateQueries({ queryKey: keys.project(projectId), exact: true })
+  }, [qc, projectId, drawing, ready])
+  const images = project.data?.images ?? []
   const steps = stepsFor(job)
   const active = steps.findIndex((s) => job.progress < s.until)
   const critique = job.critique
@@ -36,14 +72,7 @@ export function GenerationView({ job }: { job: JobState }) {
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <Card padded={false} className="min-w-0 p-6 sm:p-10" aria-live="polite" aria-busy="true">
         {job.draft ? (
-          <Article
-            markdown={job.draft}
-            renderImage={(slot) => (
-              <div className="my-6 flex aspect-[16/7] items-center justify-center rounded-xl border border-dashed border-line bg-sunken font-sans text-sm text-muted">
-                Image “{slot}” is created after the text
-              </div>
-            )}
-          />
+          <Article markdown={job.draft} renderImage={(slot) => <SlotPreview slot={slot} image={images.find((i) => i.slot_id === slot)} job={job} />} />
         ) : (
           <div className="flex min-h-80 flex-col items-center justify-center gap-4 text-center">
             <img src="/logo-mark.png" alt="" className="size-20 animate-pulse" />

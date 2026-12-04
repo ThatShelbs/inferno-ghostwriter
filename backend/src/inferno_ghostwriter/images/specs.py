@@ -23,6 +23,16 @@ class ChartSpec(BaseModel):
     data_is_illustrative: bool = Field(description="True when the values are illustrative rather than real data.")
 
 
+class ImageDescription(BaseModel):
+    """What the author's own picture shows, read from the picture (so the post's text can follow the change)."""
+
+    shows: str = Field(
+        description="Two or three plain sentences on what the picture shows: its kind (chart, diagram, screenshot, photo, meme), "
+        "its subject, and every label, number or word in it that a sentence of the post could refer to."
+    )
+    alt: str = Field(description="Alt text for screen readers: one sentence describing the picture.")
+
+
 class HandsOnFix(BaseModel):
     """A corrected version of a post's example code (it failed to run, or the author asked for a change)."""
 

@@ -31,15 +31,22 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import board, raster
-from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
+from inferno_ghostwriter.images.base import (
+    REPAIR_MAX_TOKENS,
+    Drawn,
+    ImageProviderError,
+    draw_with_retry,
+    guest_pitches,
+    repair_note,
+    thumbnail_png,
+)
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
 from inferno_ghostwriter.images.figures import inject as inject_figures
-from inferno_ghostwriter.images.judge import judge_sheet, rank_pitches, to_refine
+from inferno_ghostwriter.images.judge import alt_from, judge_sheet, rank_pitches, rejudge, to_refine
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, MemeResult
-from inferno_ghostwriter.images.memes.generate import clip_post
 from inferno_ghostwriter.images.memes.generate import load_state as load_meme_state
 from inferno_ghostwriter.images.opening import facts, templates
 from inferno_ghostwriter.images.opening.canvas import SAFE_BOTTOM, SAFE_TOP
@@ -54,8 +61,9 @@ from inferno_ghostwriter.images.palettes import pick as pick_colors
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.remix import dimensions_for, edit_note, variation_for
 from inferno_ghostwriter.images.render import svg_to_png
+from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, announce_opening, drawing, stage
 from inferno_ghostwriter.images.specs import SvgSpec
-from inferno_ghostwriter.images.story import anchored, deal
+from inferno_ghostwriter.images.story import IN_SYSTEM, anchored, clip_post, deal, post_block, with_post
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import Citation, LLMRefusalError, ResearchResult, UsageSink
 from inferno_ghostwriter.prompts import raw, render
@@ -69,7 +77,6 @@ FIXED_COUNT = 4
 VETO = 5
 # Concepts tried before falling back to a visual metaphor drawn from scratch.
 MAX_BUILDS = 3
-POST_LIMIT = 8000
 JUDGES = ("scroller", "art_director", "fact_checker", "author")
 NOT_AN_OPENING = "This image was made before opening styles existed; click New idea to pitch openings for it."
 
@@ -281,6 +288,16 @@ def _concept_text(concept: OpeningConcept) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def art_alt(concept: OpeningConcept, reads_as: str = "") -> str:
+    """Alt text for a piece of data art: what it is of (the concept) and, once judged, what it reads as."""
+    idea = (concept.reader_takeaway or concept.concept).strip().rstrip(".")
+    alt = f"Abstract data art: {idea[:1].lower() + idea[1:]}." if idea else "Abstract generative data art in the post's colors."
+    seen = reads_as.strip().rstrip(".")
+    if seen and seen.lower() not in alt.lower():
+        alt += f" It reads as {seen[:1].lower() + seen[1:]}."
+    return alt[:400]
+
+
 def _png_aspect_ok(width: int, height: int) -> bool:
     return abs(width / max(1, height) - 16 / 9) < 0.03
 
@@ -290,7 +307,8 @@ class OpeningRoom:
         self.llm = llm
         self.settings = settings
         self.memes = memes
-        self.system = [SystemBlock(raw("opening_system"), cache=True)]
+        # The figure library rides in the cached system prompt; the post follows in its own cached block (``with_post``).
+        self.system = [SystemBlock(raw("opening_system") + "\n\n## Figure library\n" + catalog_text(), cache=True, ttl="1h")]
         self.references = ReferenceLibrary(settings.image_reference_dir)
 
     # -- public ------------------------------------------------------------------------
@@ -371,6 +389,7 @@ class OpeningRoom:
             order = [i for i in order if i in new] or order
         if index is not None:
             order = [index, *(i for i in order if i != index)]
+        self._announce(state, order, index, meme_format)
         tried = set(state.get("tried", []))
         state.pop("fallback_from", None)
         previous_scheme = str(state.get("scheme") or "")
@@ -433,6 +452,19 @@ class OpeningRoom:
         result.finalists = finalists
         return result
 
+    @staticmethod
+    def _announce(state: dict[str, Any], order: list[int], index: int | None, meme_format: str | None) -> None:
+        """Tell a waiting closing meme, right after ranking, whether this opener will be a meme (``images/signals.py``).
+
+        The first concept that is not ruled out is the one built first (``pick_builds``); if it later cannot be built
+        the opener falls back to another concept and the closer may have been told about a meme that never came."""
+        entries = state.get("concepts") or []
+        top = index if index is not None else next((i for i in order if not ruled_out(entries[i])), order[0] if order else None)
+        entry = entries[top] if top is not None and 0 <= top < len(entries) else {}
+        meme = meme_format is not None or entry.get("style") == "meme"
+        premise = " ".join(str(entry.get(k) or "").strip() for k in ("concept", "hook")).strip()
+        announce_opening(meme=meme, format=meme_format or str(entry.get("meme_format") or ""), premise=premise if meme else "")
+
     async def _build_and_choose(
         self,
         state: dict[str, Any],
@@ -445,7 +477,7 @@ class OpeningRoom:
     ) -> tuple[int, _Built, list[Drawn]] | None:
         """Build the best concepts at once, let the judge look at the pictures, refine the best and keep them as
         finalists; None if none could be built."""
-        picks = pick_builds(state["concepts"], order, max(2, min(self.settings.image_candidates, self.settings.image_builds)))
+        picks = pick_builds(state["concepts"], order, max(2, min(self.settings.image_candidates, fanout(self.settings).builds)))
         concepts = load_concepts(state)
         scratch = [json.loads(json.dumps(state)) for _ in picks]
         options: list[list[Any]] = []
@@ -460,6 +492,7 @@ class OpeningRoom:
             ):
                 paint_styles.add(style_id)
         paintable = [i for i in order if concepts[i].style in paint_styles and not ruled_out(state["concepts"][i])]
+        await drawing(len(picks))
         if paintable:
             chosen = [paintable[k % len(paintable)] for k in range(len(picks))]
             made = await asyncio.gather(*(self._paint(concepts[i], ctx, art, sch, usage=usage) for i in chosen))
@@ -481,26 +514,57 @@ class OpeningRoom:
         refs, note = self._references([concepts[o[0]].style for o in options], [o[2] for o in options])
         if art.reference is not None:
             refs, note = [*refs, art.reference], (note + "; " if note else "") + "the last one is the author's style reference"
+        await stage(*JUDGING)
+        post = post_block(ctx.markdown)
+        lines = [
+            f"{label}\n   Meant to say: {concepts[o[0]].reader_takeaway or concepts[o[0]].concept}"
+            for label, o in zip(labels, options, strict=True)
+        ]
         sheet = await judge_sheet(
             self.llm,
             self.settings,
             context=self._panel_context(ctx),
-            candidates=[
-                f"{label}\n   Meant to say: {concepts[o[0]].reader_takeaway or concepts[o[0]].concept}"
-                for label, o in zip(labels, options, strict=True)
-            ],
+            candidates=lines,
             pngs=[thumbnail_png(o[1].png) for o in options],
             references=refs,
             reference_note=note,
+            kinds=[concepts[o[0]].style for o in options],
             usage=usage,
+            post=post,
+            feed=True,
         )
         review: dict[str, Any]
         refined: set[int] = set()
+        scores = list(sheet.scores) if sheet is not None else []
+        reads = list(sheet.reads_as) if sheet is not None else []
         if sheet is not None:
             ranked = sheet.order()[:keep]
             review = {"why": sheet.why, "candidates": [o[0] for o in options]}
             for k, o in enumerate(options):
                 state["concepts"][o[0]]["reads_as"] = sheet.reads_as[k]
+
+            async def keep_better(k: int, before: _Built, fix_text: str) -> None:
+                """One small look at both versions: the fix stays only if it helped; the kept one gets its own score."""
+                second = await rejudge(
+                    self.llm,
+                    self.settings,
+                    context=self._panel_context(ctx),
+                    candidate=lines[k],
+                    fix=fix_text,
+                    before=before.png,
+                    after=options[k][1].png,
+                    usage=usage,
+                    post=post,
+                )
+                if second is None:
+                    refined.add(k)
+                    return
+                if second.keep_after:
+                    refined.add(k)
+                else:
+                    options[k][1] = before
+                scores[k] = second.score
+                reads[k] = second.reads_as or reads[k]
 
             async def refine(k: int) -> None:
                 i, current, scratch_state = options[k]
@@ -520,18 +584,23 @@ class OpeningRoom:
                     )
                     if repainted is not None:
                         options[k][1] = repainted
-                        refined.add(k)
+                        await keep_better(k, current, fix_text)
                     return
                 fix = (
                     "\nThe judge looked at the finished picture and asked for one change; keep everything else exactly as it "
                     f"is:\n<instruction>\n{fix_text}\n</instruction>\n" + self._current_note(current.state)
                 )
+                if current.state.get("art"):
+                    scratch_state["art"] = current.state["art"]  # the dials the fix starts from
                 again = await self._build(concepts[i], scratch_state, ctx, art, sch, redraw=False, usage=usage, fix=fix, keep_research=True)
                 if again is not None:
                     options[k][1] = again
-                    refined.add(k)
+                    await keep_better(k, current, fix_text)
 
-            await asyncio.gather(*(refine(k) for k in to_refine(sheet.scores, ranked, self.settings)))
+            refining = to_refine(sheet.scores, ranked, self.settings)
+            if any(sheet.fixes[k] for k in refining):
+                await stage(*REFINING)
+            await asyncio.gather(*(refine(k) for k in refining))
         else:
             ranked = list(range(min(keep, len(options))))
             review = {"skipped": True, "note": "Ranked from the pitches (this connection cannot show Claude pictures)."}
@@ -544,13 +613,19 @@ class OpeningRoom:
                 if key in scratch_state:
                     snapshot[key] = scratch_state[key]
             snapshot["chosen"] = i
+            if sheet is not None and sheet.reads_as[k] and concepts[i].style == "data_art":
+                built.alt = art_alt(concepts[i], sheet.reads_as[k])  # what the judge saw, for screen readers
             drawn = self._finish(snapshot, built)
             drawn.label = labels[k]
-            drawn.score = round(sheet.scores[k], 2) if sheet is not None else None
-            drawn.reads_as = sheet.reads_as[k] if sheet is not None else ""
+            drawn.score = round(scores[k], 2) if sheet is not None else None
+            drawn.reads_as = reads[k] if sheet is not None else ""
+            # The alt text says what the judge saw in the picture (a meme keeps its exact words after it).
+            drawn.alt = alt_from(drawn.reads_as, drawn.alt, words=concepts[i].style == "meme")
             drawn.fix = sheet.fixes[k] if sheet is not None and k not in refined and concepts[i].style != "meme" else ""
             finalists.append(drawn)
         i, built, scratch_state = options[ranked[0]]
+        if sheet is not None:
+            built.alt = alt_from(reads[ranked[0]], built.alt, words=concepts[i].style == "meme")
         for key in ("research", "post_numbers"):
             if key in scratch_state:
                 state[key] = scratch_state[key]
@@ -588,7 +663,7 @@ class OpeningRoom:
             f"This is the opening image and thumbnail of a technical blog post.\nPost title: {ctx.title}\n"
             f"The post's hook: {ctx.hook or '(not planned)'}\nHumor level {ctx.humor}/10.\n"
             + (f"The author asked: {ctx.note}\n" if ctx.note else "")
-            + f"The post's opening:\n<post>\n{clip_post(ctx.markdown, 5000, tail=0)}\n</post>"
+            + "The post is in the system prompt."
         )
 
     async def edit(
@@ -699,6 +774,7 @@ class OpeningRoom:
         return allowed or [FALLBACK]
 
     async def _pitch(self, ctx: OpeningContext, only: str | None, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
+        await stage(*PITCHING)
         styles = self._styles_for(ctx, only)
         fixed = len(styles) == 1
         count = FIXED_COUNT if fixed else AUTO_COUNT
@@ -738,14 +814,15 @@ class OpeningRoom:
             exclude=("\nThese ideas were already used; pitch different ones:\n" + "\n".join(f"- {e}" for e in exclude) + "\n")
             if exclude
             else "",
-            post=clip_post(ctx.markdown, POST_LIMIT, tail=0),
+            post=IN_SYSTEM,
             count=count,
         )
+        system = with_post(self.system, ctx.markdown)
 
         async def ask(note: str) -> OpeningIdeas:
             return await self.llm.structured(
                 task="opening ideas",
-                system=self.system,
+                system=system,
                 prompt=prompt + note,
                 schema=OpeningIdeas,
                 effort=self.settings.effort_opening_ideas,
@@ -776,7 +853,7 @@ class OpeningRoom:
                 "Avoid these existing ideas:\n" + "\n".join(f"- {c.concept}" for c in concepts)
             )
             for guest in await guest_pitches(
-                self.llm, self.settings, task="opening ideas", system=self.system, prompt=pitch, schema=OpeningIdeas, usage=usage
+                self.llm, self.settings, task="opening ideas", system=system, prompt=pitch, schema=OpeningIdeas, usage=usage
             ):
                 for concept in self._clean(guest.concepts[:2], styles, fixed):
                     key = concept.concept.strip().casefold()
@@ -847,7 +924,12 @@ class OpeningRoom:
     ) -> str:
         """One judge call ranks the concepts; without an answer the pitch order stands. Unanchored concepts rank last."""
         result = await rank_pitches(
-            self.llm, self.settings, context=self._panel_context(ctx), candidates=[_concept_text(c) for c in concepts], usage=usage
+            self.llm,
+            self.settings,
+            context=self._panel_context(ctx),
+            candidates=[_concept_text(c) for c in concepts],
+            usage=usage,
+            post=post_block(ctx.markdown),
         )
         for i, entry in enumerate(entries):
             if result is None:
@@ -956,7 +1038,7 @@ class OpeningRoom:
         png, width, height = painted
         style = "data_art" if is_art else FALLBACK
         state = {"style": style, "template": "", "svg": None, "build": None, "medium": "raster", "prompt": base}
-        alt = "Abstract generative data art in the post's colors." if is_art else concept.reader_takeaway or concept.concept
+        alt = art_alt(concept) if is_art else concept.reader_takeaway or concept.concept
         return _Built(png, width, height, raster.PROVIDER, alt, "", state)
 
     async def _build_art(
@@ -973,7 +1055,7 @@ class OpeningRoom:
         usage: UsageSink | None,
     ) -> _Built:
         """Data art from a code engine: Claude picks the engine and its dials (one small call), code draws it."""
-        from inferno_ghostwriter.images.art import ENGINES, DataArtSpec, render_art
+        from inferno_ghostwriter.images.art import ENGINES, DataArtSpec, render_art, tune
 
         previous = state.get("art") if redraw else None
         variation = ""
@@ -984,28 +1066,34 @@ class OpeningRoom:
                 + "\nKeep what works, change the seed, and try one bolder dial (or another engine if it fits better).\n"
                 + (variation_for(art, dimensions_for("hero", style.id)) or "")
             )
+        # A judge's fix, an edit or a redraw critique speaks in pictures; code turns it into dial targets first.
+        current = previous or state.get("art") or None
+        improvements = art.improvement.improvements if art.improvement is not None and previous else []
+        asked = "\n".join(part for part in (fix, *improvements) if part)
+        changes = tune.dial_changes(asked, current) if current else {}
         prompt = render(
             "opening_build_art",
             title=ctx.title,
             concept=_concept_text(concept),
             variation=variation,
-            fix=fix,
+            fix=fix + tune.describe(changes, current),
             engines="\n".join(f"- `{k}`: {v}" for k, v in ENGINES.items()),
-            post=clip_post(ctx.markdown, 5000, tail=0),
+            post=IN_SYSTEM,
         )
         spec = await self.llm.structured(
             task="opening data art",
-            system=self.system,
+            system=with_post(self.system, ctx.markdown),
             prompt=prompt,
             schema=DataArtSpec,
             effort=self.settings.effort_images,
             max_tokens=4000,
             usage=usage,
         )
+        spec = tune.enforce(spec, changes, current)
         if previous and spec.seed == previous.get("seed"):
             spec = spec.model_copy(update={"seed": (spec.seed * 7919 + 13) % (2**31 - 1)})
         png, width, height = svg_to_png(render_art(spec, sch), width=1600)
-        alt = f"Abstract generative data art ({spec.engine.replace('_', ' ')}) in the post's colors."
+        alt = art_alt(concept)
         return _Built(
             png,
             width,
@@ -1036,7 +1124,7 @@ class OpeningRoom:
                 "stream splitting in two, buckets become lanes) and keep the subject only as a subtle hint.\n"
             )
         if style.id == "editorial":
-            fix += "\n" + catalog_text() + "\n"
+            fix += "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
         prompt = render(
             "opening_build_svg",
             style_label=style.label,
@@ -1053,17 +1141,30 @@ class OpeningRoom:
             ),
             fix=fix,
             image_guidance=art.image_guidance,
-            post=clip_post(ctx.markdown, 5000, tail=0),
+            post=IN_SYSTEM,
         )
+        system = with_post(self.system, ctx.markdown)
 
         async def ask(note: str) -> SvgSpec:
             return await self.llm.structured(
                 task=f"opening {style.id} drawing",
-                system=self.system,
+                system=system,
                 prompt=prompt + note,
                 schema=SvgSpec,
                 effort=self.settings.effort_images,
                 max_tokens=24000,
+                usage=usage,
+            )
+
+        async def repair(made: SvgSpec, problems: str) -> SvgSpec:
+            # A targeted repair of the SVG that failed its checks, not a new design.
+            return await self.llm.structured(
+                task=f"opening {style.id} drawing",
+                system=system,
+                prompt=repair_note(made.svg, problems, alt=made.alt, caption=made.caption),
+                schema=SvgSpec,
+                effort=self.settings.effort_images,
+                max_tokens=REPAIR_MAX_TOKENS,
                 usage=usage,
             )
 
@@ -1081,7 +1182,7 @@ class OpeningRoom:
                 raise ImageProviderError("Use viewBox `0 0 1600 900`: the opening image must be 16:9.")
             return png, width, height
 
-        made, (png, width, height) = await draw_with_retry(ask, draw)
+        made, (png, width, height) = await draw_with_retry(ask, draw, repair=repair)
         return _Built(
             png, width, height, "claude-svg", made.alt, made.caption, {"style": style.id, "template": "", "svg": made.svg, "build": None}
         )
@@ -1102,7 +1203,7 @@ class OpeningRoom:
     ) -> _Built:
         template = templates.get_template(concept.template) or templates.get_template(style.templates[0])
         assert template is not None
-        post_text = clip_post(ctx.markdown, POST_LIMIT, tail=0)
+        post_text = clip_post(ctx.markdown)  # what the system prompt shows (``post_block``), so the fact check matches
         research_text, citations = "", []
         if style.needs_data:
             stored = state.get("research") or {}
@@ -1158,13 +1259,14 @@ class OpeningRoom:
             fix=fix,
             facts=facts_block,
             image_guidance=art.image_guidance,
-            post=post_text,
+            post=IN_SYSTEM,
         )
+        system = with_post(self.system, ctx.markdown)
 
         async def ask(note: str) -> OpeningBuild:
             return await self.llm.structured(
                 task=f"opening {template.id} build",
-                system=self.system,
+                system=system,
                 prompt=prompt + note,
                 schema=OpeningBuild,
                 effort=self.settings.effort_images,

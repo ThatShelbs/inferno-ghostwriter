@@ -9,7 +9,7 @@ from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images.body import clean_chart_caption
 from inferno_ghostwriter.images.codeblocks import code_before
 from inferno_ghostwriter.services import Services
-from inferno_ghostwriter.writer.chart_data import with_example
+from inferno_ghostwriter.writer.chart_data import with_example, without_example
 from inferno_ghostwriter.writer.dials import Dials, hands_on_decision, resolve, wants_real_data
 from tests.api.test_flow import ready_post
 
@@ -91,8 +91,32 @@ def test_a_chart_switches_to_real_data_and_back(client: TestClient, services: Se
 
     back = client.post(f"{url}/chart-data", json={"mode": "illustrative", "image_ids": [chart["id"]]}).json()
     assert back["status"] == "succeeded", back
-    final = next(i for i in client.get(url).json()["images"] if i["id"] == chart["id"])
+    assert back["result"]["undo_revisions"] == 1
+    post = client.get(url).json()
+    final = next(i for i in post["images"] if i["id"] == chart["id"])
     assert final["kind"] == "chart" and final["status"] == "ready" and len(final["history"]) >= 2
+    assert final["data_origin"] == "illustrative"
+    # The code no longer makes the picture, so it leaves the post with its lead-in.
+    assert code_before(post["markdown"], chart["slot_id"]) is None and "vega_datasets" not in post["markdown"]
+
+    # One Undo brings back the text, the picture and the slot's kind together.
+    undone = client.post(f"{url}/revisions/0/restore").json()
+    restored = next(i for i in undone["images"] if i["id"] == chart["id"])
+    assert restored["kind"] == "hands_on_viz" and restored["data_origin"] == "real"
+    assert code_before(undone["markdown"], chart["slot_id"]) is not None
+    assert next(s for s in undone["plan"]["image_slots"] if s["slot_id"] == chart["slot_id"])["kind"] == "hands_on_viz"
+
+
+def test_switching_to_illustrative_takes_out_the_code_and_its_lead_in() -> None:
+    fence = "```python\nprint(1)\n```"
+    post = f"## A\n\nWhy it matters. Here is the code on the movies dataset.\n\n{fence}\n\n{{{{image:img2}}}}\n\nMore.\n"
+    out = without_example(post, "img2")
+    assert "```" not in out and "Here is the code" not in out and "Why it matters." in out and "{{image:img2}}" in out
+    # A paragraph that is only the lead-in goes whole; prose that does not introduce the code stays.
+    assert without_example(f"Intro:\n\n{fence}\n\n{{{{image:img2}}}}\n", "img2").strip() == "{{image:img2}}"
+    kept = without_example(f"We measured it twice.\n\n{fence}\n\n{{{{image:img2}}}}\n", "img2")
+    assert kept.startswith("We measured it twice.") and "```" not in kept
+    assert without_example("No code.\n\n{{image:img2}}\n", "img2") == "No code.\n\n{{image:img2}}\n"
 
 
 def test_an_unknown_image_is_refused(client: TestClient, sample_docx: bytes) -> None:

@@ -3,9 +3,9 @@ import { useState } from 'react'
 
 import type { ImageRoute } from '../../api/hooks'
 import type { ImageFormatOut, ImageRoomOut, PitchOut } from '../../api/types.gen'
-import { Badge, Button, Dialog, Field, Input, Textarea } from '../../components/ui'
+import { Badge, Button, Dialog, Field, Input, Spinner, Textarea } from '../../components/ui'
 import { cx } from '../../lib/cx'
-import { boardSections, formatGroups, moreLikeThis, scoreLabel } from '../../lib/imageRoom'
+import { boardSections, formatGroups, moreLikeThis, pickCost, roundCost, scoreLabel } from '../../lib/imageRoom'
 import { ImageModelPicker } from './ImageModelPicker'
 import { SteerChips } from './RedrawDialog'
 
@@ -39,6 +39,8 @@ export function ImageRoomDialog({
   onFormat,
   onRestore,
   models = [],
+  busy = false,
+  busyLabel = '',
 }: {
   open: boolean
   onClose: () => void
@@ -55,6 +57,9 @@ export function ImageRoomDialog({
   onRestore?: (version: number) => void
   /** The models the author may choose from (empty: no optional model is signed in, so no choice is shown). */
   models?: ImageRoute[]
+  /** A job for this image is running: the board stays open, shows it, and fills in when the new ideas land. */
+  busy?: boolean
+  busyLabel?: string
 }) {
   const [note, setNote] = useState('')
   const [model, setModel] = useState<ImageRoute>('auto')
@@ -67,6 +72,8 @@ export function ImageRoomDialog({
       key={pitch.index}
       pitch={pitch}
       isNew={newest > 0 && (pitch.batch ?? 0) === newest && !pitch.tried}
+      cost={pickCost(room.room)}
+      busy={busy}
       onPick={(edit) => onPick(pitch, model, edit)}
       onMore={() => onPitch(moreLikeThis(pitch, note), model)}
       onRestore={onRestore}
@@ -79,6 +86,12 @@ export function ImageRoomDialog({
         <p className="text-sm text-muted">
           Every idea pitched for this image. Each riffs on a passage of your post. Picking one draws it exactly as written; Adjust changes it first.
         </p>
+        {busy && (
+          <div className="sticky top-0 z-10 rounded-xl border border-accent/50 bg-accent-soft px-3 py-2" aria-live="polite">
+            <Spinner label={busyLabel || 'Working…'} />
+            <p className="mt-0.5 text-xs text-muted">Stay here: the new ideas appear on this board when they are ready.</p>
+          </div>
+        )}
         <ul className="space-y-3" aria-label="Pitched ideas">
           {current && (
             <>
@@ -125,16 +138,24 @@ export function ImageRoomDialog({
                 size="sm"
                 variant="secondary"
                 icon={<SkipForward className="size-4" />}
+                disabled={busy}
                 onClick={() => onNext(model)}
                 title="Draw the best idea not drawn yet; nothing new is pitched"
               >
                 Draw next idea
               </Button>
             )}
-            <Button size="sm" icon={<RefreshCw className="size-4" />} onClick={() => onPitch(note.trim(), model)} title="A new round is added to this board">
+            <Button
+              size="sm"
+              icon={<RefreshCw className="size-4" />}
+              loading={busy}
+              onClick={() => onPitch(note.trim(), model)}
+              title="A new round is added to this board"
+            >
               {(room.pitches ?? []).length ? 'Pitch new ideas' : 'Pitch ideas'}
             </Button>
           </div>
+          <p className="text-xs text-muted">{roundCost(room.room)} New ideas join this board; nothing you saw goes away.</p>
           {groups.length > 0 && (
             <div className="space-y-2" aria-label="Try another format">
               <p className="text-sm font-semibold">Try another format</p>
@@ -146,9 +167,10 @@ export function ImageRoomDialog({
                       key={f.id}
                       type="button"
                       title={f.when_to_use}
+                      disabled={busy}
                       onClick={() => onFormat(f.id, note.trim(), model)}
                       className={cx(
-                        'rounded-full border px-2.5 py-0.5 text-xs hover:border-accent',
+                        'rounded-full border px-2.5 py-0.5 text-xs hover:border-accent disabled:cursor-not-allowed disabled:opacity-55',
                         group === 'Suggested' ? 'border-accent bg-accent-soft' : 'border-line',
                       )}
                     >
@@ -176,12 +198,17 @@ function SectionLabel({ children }: { children: string }) {
 function PitchCard({
   pitch,
   isNew,
+  cost,
+  busy,
   onPick,
   onMore,
   onRestore,
 }: {
   pitch: PitchOut
   isNew: boolean
+  /** What drawing this idea costs, shown next to "Use this one". */
+  cost: string
+  busy?: boolean
   onPick: (edit?: PitchEdit) => void
   onMore: () => void
   onRestore?: (version: number) => void
@@ -196,7 +223,7 @@ function PitchCard({
       {pitch.thumb_url && (
         <button
           type="button"
-          disabled={!restore}
+          disabled={!restore || busy}
           onClick={() => restore && pitch.version != null && restore(pitch.version)}
           title={restore ? 'Bring this version back (no model call)' : undefined}
           className="shrink-0 self-start"
@@ -259,17 +286,25 @@ function PitchCard({
             {pitch.note && <p className="mt-1 text-xs text-muted">Judge: {pitch.note}</p>}
             <div className="mt-2 flex flex-wrap gap-2">
               {!pitch.current && (
-                <Button size="sm" variant="secondary" icon={<Lightbulb className="size-4" />} onClick={() => onPick()}>
+                <Button size="sm" variant="secondary" icon={<Lightbulb className="size-4" />} disabled={busy} onClick={() => onPick()}>
                   Use this one
                 </Button>
               )}
-              <Button size="sm" variant="ghost" icon={<PencilLine className="size-4" />} onClick={() => setAdjusting(true)}>
+              <Button size="sm" variant="ghost" icon={<PencilLine className="size-4" />} disabled={busy} onClick={() => setAdjusting(true)}>
                 Adjust
               </Button>
-              <Button size="sm" variant="ghost" icon={<Sparkles className="size-4" />} onClick={onMore} title="Pitch a new round seeded by this idea">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Sparkles className="size-4" />}
+                disabled={busy}
+                onClick={onMore}
+                title="Pitch a new round seeded by this idea"
+              >
                 More like this
               </Button>
             </div>
+            {!pitch.current && <p className="mt-1 text-xs text-muted">{cost}</p>}
           </>
         )}
       </div>

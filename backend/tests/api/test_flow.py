@@ -682,7 +682,9 @@ def test_meme_ideas_board_and_word_editing_need_no_claude(client: TestClient, sa
     body = edited.json()
     assert {s["name"]: s["text"] for s in body["room"]["slots"]}["out3"] == "fatal: nobody owns this chart"
     assert "nobody owns this chart" in body["alt"] and len(body["history"]) == versions + 1 and body["caption"] == "Pie logic"
-    assert fake_llm.calls == []
+    # Redrawing the words asks no model; only the text around the meme is matched to the new words (at most one call).
+    assert body["text_job_id"] and set(fake_llm.tasks()) <= {"image text sync", "ai detection", "twin test"}
+    assert fake_llm.tasks().count("image text sync") == 1
 
     assert client.put(f"{url}/words", json={"words": {"out3": " "}}).status_code == 422
     assert client.put(f"/api/images/{diagram['id']}/words", json={"words": {"top": "x"}}).status_code == 422

@@ -30,11 +30,13 @@ class Figure:
     credit: str
     width: int
     height: int
+    # Where a chart's numbers come from (``ProjectImage.data_origin``): readers are told for real and illustrative ones.
+    data_origin: str = ""
 
     @property
     def full_caption(self) -> str:
-        """Caption followed by the credit, in the "caption; credit" style of blog captions."""
-        caption, credit = self.caption.strip(), self.credit.strip()
+        """Caption, then where a chart's numbers come from, then the credit, in the "caption; credit" style of blog captions."""
+        caption, credit = with_data_note(self.caption.strip(), self.data_origin), self.credit.strip()
         if not credit or credit.lower() in caption.lower():
             return caption
         if not caption:
@@ -54,9 +56,24 @@ def figures_for(images: list[ProjectImage], image_dir: Path) -> dict[str, Figure
             credit=img.credit,
             width=img.width,
             height=img.height,
+            data_origin=img.data_origin if img.kind in ("chart", "hands_on_viz") and img.provider != "upload" else "",
         )
         for img in images
     }
+
+
+# What a published caption says about a chart's numbers (the same words as the badges in the app).
+DATA_NOTES = {"real": "Drawn from real data by the code above", "illustrative": "Illustrative data"}
+
+
+def with_data_note(caption: str, origin: str) -> str:
+    """The caption with a note on where the chart's numbers come from, unless it already says so."""
+    note = DATA_NOTES.get(origin, "")
+    if not note or note.lower() in caption.lower() or (origin == "illustrative" and "illustrative" in caption.lower()):
+        return caption
+    if not caption:
+        return note
+    return f"{caption}{'' if caption.endswith(('.', '!', '?')) else '.'} {note}"
 
 
 def strip_title(markdown: str) -> str:

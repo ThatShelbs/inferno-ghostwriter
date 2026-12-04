@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -23,6 +23,7 @@ from inferno_ghostwriter.api.schemas import (
     GenerateIn,
     ImageEditIn,
     ImageFormatOut,
+    ImageJobOut,
     ImageOut,
     ImagePrioritiesIn,
     ImagePrioritiesOut,
@@ -31,6 +32,7 @@ from inferno_ghostwriter.api.schemas import (
     InterviewIn,
     JobOut,
     LinkedInPostOut,
+    MoveImageIn,
     OpeningCatalogOut,
     OpeningStyleOut,
     PickIn,
@@ -59,11 +61,13 @@ from inferno_ghostwriter.db import Idea, Persona, PersonaEvolution, Project, Pro
 from inferno_ghostwriter.evolution import change_stage, edit_rate, start_analysis
 from inferno_ghostwriter.experiments.models import Experiment, Scenario, default_scenarios
 from inferno_ghostwriter.experiments.service import rerun as rerun_experiment
-from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post
-from inferno_ghostwriter.images import ImageProviderError, priorities, raster
+from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post, missing_alt
+from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, kinds, priorities, raster
+from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
 from inferno_ghostwriter.images.render import upload_to_png
+from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.router import image_model
@@ -88,15 +92,23 @@ from inferno_ghostwriter.writer import (
     tweak_post,
     word_count,
 )
-from inferno_ghostwriter.writer.add_image import add_image_at
-from inferno_ghostwriter.writer.chart_data import NEEDS_CODE_SETTING, switch_charts
-from inferno_ghostwriter.writer.image_text import describe_image, failed_sync_result, sync_text_to_images
+from inferno_ghostwriter.writer.add_image import add_image_at, move_placeholder, remove_placeholder
+from inferno_ghostwriter.writer.chart_data import NEEDS_CODE_SETTING, switch_charts, undo_switch
+from inferno_ghostwriter.writer.image_text import (
+    ImageSnapshot,
+    describe_image,
+    failed_sync_result,
+    shows_something_else,
+    snapshot,
+    sync_text_to_images,
+)
 from inferno_ghostwriter.writer.interview import plan_interview
 from inferno_ghostwriter.writer.pipeline import measure
 from inferno_ghostwriter.writer.references import in_post, project_references
 from inferno_ghostwriter.writer.social import write_linkedin_post
 from inferno_ghostwriter.writer.tweak import locate
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
@@ -486,6 +498,33 @@ def _drop_added_image(session: Session, services: Services, project: Project, sl
     project.plan = plan
 
 
+def _bring_back_image(session: Session, project: Project, removed: dict[str, Any]) -> None:
+    """Put back an image the author removed (its row as it was and its plan slot). The caller commits."""
+    row, slot = dict(removed.get("row") or {}), removed.get("slot")
+    slot_id = str(row.get("slot_id") or "")
+    if not slot_id:
+        return
+    taken = session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id, ProjectImage.slot_id == slot_id)).first()
+    if taken is None:
+        row.pop("id", None)
+        session.add(ProjectImage.model_validate({**row, "project_id": project.id}))
+    plan = dict(project.plan or {})
+    slots = list(plan.get("image_slots") or [])
+    if isinstance(slot, dict) and not any(s.get("slot_id") == slot_id for s in slots):
+        plan["image_slots"] = [*slots, slot]
+        project.plan = plan
+
+
+def _reorder_images(session: Session, project: Project) -> None:
+    """Number the post's images in the order their placeholders appear in the text. The caller commits."""
+    order = {slot: i for i, slot in enumerate(PLACEHOLDER_RE.findall(project.markdown or ""))}
+    for row in session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id)):
+        position = order.get(row.slot_id, len(order) + row.position)
+        if row.position != position:
+            row.position = position
+            session.add(row)
+
+
 @router.post("/projects/{project_id}/revisions/{index}/restore", response_model=ProjectOut)
 def restore_revision(project_id: int, index: int, session: SessionDep, services: ServicesDep) -> ProjectOut:
     """Bring back an earlier text version; the current text becomes a version too, so this can be undone."""
@@ -494,13 +533,21 @@ def restore_revision(project_id: int, index: int, session: SessionDep, services:
     if not 0 <= index < len(revisions):
         raise HTTPException(404, "No such version.")
     _check_idle(services, project_id)
+    # A chart switch's text version also holds the chart's earlier picture and kind: restoring it (or an older version)
+    # brings those back too, newest first so the oldest restored state wins.
+    for undone in revisions[: index + 1]:
+        undo_switch(session, project, undone)
     entry = revisions.pop(index)
     project.revisions = revisions
     for added in [entry["added_slot"]] if entry.get("added_slot") else entry.get("added_slots") or []:
         # The text from before an image was added: the image goes too, or its placeholder would come straight back.
         _drop_added_image(session, services, project, str(added))
+    if isinstance(entry.get("removed_image"), dict):
+        # The text from before an image was removed: the image comes back with it (its files were kept).
+        _bring_back_image(session, project, entry["removed_image"])
     push_revision(project, f"Before restoring: {entry.get('label', '')}", "restore")
     project.markdown = finish_text(str(entry.get("markdown", "")), project.plan)
+    _reorder_images(session, project)
     title, subtitle = split_title(project.markdown)
     project.title = title or str(entry.get("title", "")) or project.title
     project.subtitle = subtitle or str(entry.get("subtitle", "")) or project.subtitle
@@ -605,10 +652,16 @@ def update_image(image_id: int, body: ImageUpdate, session: SessionDep) -> Image
     return image_out(image)
 
 
+# Why the text was not checked after an image changed: another job is rewriting the post right now.
+TEXT_BUSY = "The text around the image was not checked, because the post is being rewritten right now."
+
+
 async def _sync_text(services: Services, project_id: int, changes: list[tuple[str, str, str]], ctx) -> dict:  # type: ignore[no-untyped-def]
-    """After images are redrawn, fix the sentences that described the old ones. Never fails the redraw."""
-    if services.jobs.active_for(project_id=project_id, kinds=TEXT_JOBS):
+    """After images change, fix the sentences that described the old ones. Never fails the image change."""
+    if not changes:
         return {"text_edits": 0, "text_summary": ""}
+    if services.jobs.active_for(project_id=project_id, kinds=TEXT_JOBS):
+        return {"text_edits": 0, "text_summary": "", "text_skipped": TEXT_BUSY}
     try:
         await ctx.progress(0.85, "Updating the text around the image")
         return await sync_text_to_images(
@@ -648,7 +701,7 @@ async def _image_job(
     brand_kit = dict(project.brand_kit or {})
     voice_profile = current_voice_profile(session, project.persona_id)
     markdown, title, voice = project.markdown, project.title, voice_profile.markdown if voice_profile else ""
-    before, before_core, before_caption = describe_image(image), describe_image(image, substance=True), image.caption
+    before = snapshot(image)
     if instruction:
         step = "Editing image"
     elif concept is not None:
@@ -682,21 +735,15 @@ async def _image_job(
                 pitch=pitch,
                 concept_edit=concept_edit,
                 usage=ctx.add_usage,
+                # Each room stage ("Judging") moves the card's bar between the first step and the text check.
+                progress=lambda message, fraction: ctx.progress(0.1 + 0.7 * fraction, message),
             )
         if result.status == "error":
             raise ImageProviderError(result.error or "Image generation failed.")
         # The text around the image is checked only when what the image is changed (another idea, format or words),
         # or an edit changed its caption: a plain redraw of the same idea rewords its alt text, which the post never quotes.
-        changed = (
-            describe_image(result, substance=True) != before_core
-            or format is not None
-            or (bool(instruction) and result.caption != before_caption)
-        )
-        synced = (
-            await _sync_text(services, image.project_id, [(result.slot_id, before, describe_image(result))], ctx)
-            if changed
-            else {"text_edits": 0, "text_summary": ""}
-        )
+        changed = format is not None or shows_something_else(before, result, caption_counts=bool(instruction))
+        synced = await _sync_text(services, image.project_id, [_change(before, result)] if changed else [], ctx)
         return {
             "image_id": image_id,
             # Images that extend this one were drawn from its old version; the card offers to match them.
@@ -704,7 +751,7 @@ async def _image_job(
             **synced,
         }
 
-    job = await services.jobs.start("edit_image" if instruction else "redraw_image", run, project_id=project.id)
+    job = await services.jobs.start("edit_image" if instruction else "redraw_image", run, project_id=project.id, image_ids=[image_id])
     return JobOut(**job.model_dump())
 
 
@@ -717,6 +764,13 @@ async def redraw_image(image_id: int, body: RedrawIn, session: SessionDep, servi
     ``note`` steers the redraw in the author's words."""
     image = image_or_404(session, image_id)
     _check_slot_inputs(image, tweaks=body.tweaks, format=body.format, concept=body.concept, pitch_hook=body.pitch_hook)
+    if body.aspect is not None and body.aspect != image.aspect:
+        if body.aspect and (not shapes.accepts(image.kind) or image.provider == "upload"):
+            raise HTTPException(422, "This image keeps its own shape.")
+        await _require_model(services, body.model)
+        image.aspect = body.aspect
+        session.add(image)
+        session.commit()
     return await _image_job(
         services,
         session,
@@ -763,18 +817,58 @@ def _check_slot_inputs(
             raise HTTPException(409, "The ideas for this image changed since you opened them. Open Ideas again to see the current ones.")
 
 
+def _change(before: ImageSnapshot, after: ProjectImage) -> tuple[str, str, str]:
+    return (before.slot_id, before.full, describe_image(after))
+
+
+def _changes(before: dict[int, ImageSnapshot], after: dict[int, ProjectImage]) -> list[tuple[str, str, str]]:
+    """The images whose substance changed (another idea, format, words or data); a reworded alt text is no change."""
+    return [_change(before[i], img) for i, img in after.items() if i in before and shows_something_else(before[i], img)]
+
+
+async def _follow(services: Services, image: ProjectImage, before: ImageSnapshot, *, read_upload: bool = False) -> ImageOut:
+    """The image after a change made with no job (a finalist picked, a version restored, words retyped, a picture
+    uploaded), plus the job that matches the text to it when what it shows changed. An upload is read first (one
+    vision call) so there is something to compare. While a text job runs, nothing is started and the card says so."""
+    out = image_out(image)
+    if not read_upload and not shows_something_else(before, image):
+        return out
+    busy = bool(services.jobs.active_for(project_id=image.project_id, kinds=TEXT_JOBS))
+    if busy and not read_upload:
+        return out.model_copy(update={"text_skipped": TEXT_BUSY})
+    image_id, project_id = image.id, image.project_id
+    assert image_id is not None
+    with Session(services.engine) as session:
+        project = session.get(Project, project_id)
+        title = project.title if project is not None else ""
+
+    async def run(ctx):  # type: ignore[no-untyped-def]
+        after = image
+        if read_upload:
+            await ctx.progress(0.1, "Reading your picture")
+            after = await services.images.describe_upload(image_id, title=title, usage=ctx.add_usage)
+            await ctx.emit("image_ready", {"image_id": image_id})
+        changes = [_change(before, after)] if shows_something_else(before, after) else []
+        return {"image_id": image_id, **await _sync_text(services, project_id, changes, ctx)}
+
+    job = await services.jobs.start("read_upload" if read_upload else "image_text", run, project_id=project_id)
+    return out.model_copy(update={"text_job_id": job.id})
+
+
 def _room_kind(image: ProjectImage) -> str:
     return {"hero": "opening", "meme": "meme"}.get(image.kind, "body")
 
 
 @router.post("/images/{image_id}/pick", response_model=ImageOut)
-def pick_finalist(image_id: int, body: PickIn, session: SessionDep, services: ServicesDep) -> ImageOut:
-    """Show another finalist of the image's last fresh run (no call to Claude)."""
-    image_or_404(session, image_id)
+async def pick_finalist(image_id: int, body: PickIn, session: SessionDep, services: ServicesDep) -> ImageOut:
+    """Show another finalist of the image's last fresh run (no call to Claude for the picture; the text around it is
+    matched in a job, ``text_job_id``, when the finalist shows something else)."""
+    before = snapshot(image_or_404(session, image_id))
     try:
-        return image_out(services.images.pick(image_id, body.index))
+        picked = services.images.pick(image_id, body.index)
     except IndexError as exc:
         raise HTTPException(404, "No such finalist.") from exc
+    return await _follow(services, picked, before)
 
 
 @router.get("/images/{image_id}/finalists/{index}/file")
@@ -784,6 +878,84 @@ def finalist_file(image_id: int, index: int, session: SessionDep, services: Serv
     if not 0 <= index < len(finalists):
         raise HTTPException(404, "No such finalist.")
     return _image_file(services, image, finalists[index].get("file_name"))
+
+
+@router.get("/images/{image_id}/svg")
+def image_svg(image_id: int, session: SessionDep, services: ServicesDep) -> Response:
+    """The picture on show as SVG (Claude's own SVG, or a code-drawn diagram laid out again); 404 when it has none."""
+    image = image_or_404(session, image_id)
+    project = project_or_404(session, image.project_id)
+    svg = services.images.svg_source(image, project.brand_kit)
+    if svg is None:
+        raise HTTPException(404, "This picture has no SVG source: download the PNG instead.")
+    name = f"{image.slot_id or 'image'}.svg"
+    return Response(svg, media_type="image/svg+xml", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _image_text_change(session: Session, services: Services, image: ProjectImage) -> Project:
+    """The post an image's placement is about to change in, once nothing else is changing it (409 otherwise)."""
+    project = project_or_404(session, image.project_id)
+    if not project.markdown:
+        raise HTTPException(409, "Generate the post first.")
+    _check_no_open_test(session, image.project_id)
+    if services.jobs.active_for(project_id=image.project_id):
+        raise HTTPException(409, "Images or text of this post are still being worked on. Wait for that to finish.")
+    if image.kind in ("hero", "meme") or image.slot_id in ("hero", "meme"):
+        raise HTTPException(422, "The opening image and the closing meme stay where they are.")
+    return project
+
+
+def _store_text(session: Session, project: Project, markdown: str) -> None:
+    """Save the post's new text (the caller pushed the undo point) with fresh measures and image order. Commits."""
+    project.markdown = markdown
+    voice_profile = current_voice_profile(session, project.persona_id)
+    if voice_profile is not None:
+        project.fidelity = measure(project.markdown, voice_profile.baseline_stylometrics)
+    _reorder_images(session, project)
+    project.updated_at = utcnow()
+    session.add(project)
+    session.commit()
+    session.refresh(project)
+
+
+@router.delete("/images/{image_id}", response_model=ProjectOut)
+def remove_image(image_id: int, session: SessionDep, services: ServicesDep) -> ProjectOut:
+    """Take an in-body image out of the post: its placeholder, plan slot and row. One undo point in the text history:
+    restoring it brings the image back as it was (its files are kept)."""
+    image = image_or_404(session, image_id)
+    project = _image_text_change(session, services, image)
+    slot_id = image.slot_id
+    plan = dict(project.plan or {})
+    slots = list(plan.get("image_slots") or [])
+    slot = next((s for s in slots if s.get("slot_id") == slot_id), None)
+    push_revision(project, f"Before removing an image ({kinds.label(image.kind)})", "image")
+    if project.revisions:
+        removed = {"row": image.model_dump(exclude={"project_id"}), "slot": slot}
+        project.revisions = [{**project.revisions[0], "removed_image": removed}, *project.revisions[1:]]
+    plan["image_slots"] = [s for s in slots if s.get("slot_id") != slot_id]
+    project.plan = plan
+    for other in session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id, ProjectImage.builds_on == slot_id)):
+        other.builds_on = ""  # it keeps its picture and stands alone
+        session.add(other)
+    session.delete(image)
+    session.flush()
+    _store_text(session, project, finish_text(remove_placeholder(project.markdown, f"{{{{image:{slot_id}}}}}"), plan))
+    return project_out(session, project, services)
+
+
+@router.post("/images/{image_id}/move", response_model=ProjectOut)
+def move_image(image_id: int, body: MoveImageIn, session: SessionDep, services: ServicesDep) -> ProjectOut:
+    """Move an in-body image up or down the post to the next safe paragraph break (one undo point in the text history)."""
+    image = image_or_404(session, image_id)
+    project = _image_text_change(session, services, image)
+    if image.kind == "hands_on_viz":
+        raise HTTPException(422, "A hands-on chart stays under the code that draws it. Move the code instead.")
+    moved = move_placeholder(project.markdown, f"{{{{image:{image.slot_id}}}}}", body.direction)
+    if moved is None:
+        raise HTTPException(409, f"This image cannot move further {body.direction}.")
+    push_revision(project, f"Before moving an image {body.direction} ({kinds.label(image.kind)})", "image")
+    _store_text(session, project, finish_text(moved, project.plan))
+    return project_out(session, project, services)
 
 
 @router.get("/image-formats", response_model=list[ImageFormatOut])
@@ -851,7 +1023,7 @@ async def redraw_dependents(image_id: int, session: SessionDep, services: Servic
     markdown, title, voice = project.markdown, project.title, voice_profile.markdown if voice_profile else ""
     rows = {r.slot_id: r for r in project_images(session, image.project_id)}
     ids = [i for i in (rows[s].id for s in slots) if i is not None]
-    before = {rows[s].id: (s, describe_image(rows[s])) for s in slots}
+    before = {i: snapshot(rows[s]) for s in slots if (i := rows[s].id) is not None}
 
     async def run(ctx):  # type: ignore[no-untyped-def]
         redrawn: dict[int, ProjectImage] = {}
@@ -869,10 +1041,9 @@ async def redraw_dependents(image_id: int, session: SessionDep, services: Servic
                 usage=ctx.add_usage,
             )
             await ctx.emit("image_ready", {"image_id": dependent_id})
-        changes = [(before[i][0], before[i][1], describe_image(img)) for i, img in redrawn.items() if i in before]
-        return {"image_ids": ids, **await _sync_text(services, image.project_id, changes, ctx)}
+        return {"image_ids": ids, **await _sync_text(services, image.project_id, _changes(before, redrawn), ctx)}
 
-    job = await services.jobs.start("redraw_images", run, project_id=image.project_id)
+    job = await services.jobs.start("redraw_images", run, project_id=image.project_id, image_ids=ids)
     return JobOut(**job.model_dump())
 
 
@@ -927,10 +1098,12 @@ async def set_words(image_id: int, body: WordsIn, session: SessionDep, services:
     image = image_or_404(session, image_id)
     project = project_or_404(session, image.project_id)
     persona = persona_or_404(session, project.persona_id)
+    before = snapshot(image)
     try:
-        return image_out(await services.images.set_words(image_id, body.words, persona=persona, brand_kit=dict(project.brand_kit or {})))
+        changed = await services.images.set_words(image_id, body.words, persona=persona, brand_kit=dict(project.brand_kit or {}))
     except ImageProviderError as exc:
         raise HTTPException(422, str(exc)) from exc
+    return await _follow(services, changed, before)
 
 
 @router.get("/opening-styles", response_model=OpeningCatalogOut)
@@ -947,6 +1120,18 @@ def opening_styles() -> OpeningCatalogOut:
         ],
         suggested_by_type=suggested_by_type([t.id for t in ARTICLE_TYPES]),
     )
+
+
+@router.get("/projects/{project_id}/image-jobs", response_model=list[ImageJobOut])
+def image_jobs(project_id: int, session: SessionDep, services: ServicesDep) -> list[ImageJobOut]:
+    """The jobs drawing this post's images right now, with the images each has still to finish.
+
+    Image cards use it to show themselves busy after a reload and while Image studio or *Redraw all* runs."""
+    project_or_404(session, project_id)
+    return [
+        ImageJobOut(id=job.id, kind=job.kind, status=job.status, progress=job.progress, message=job.message, image_ids=ids, stages=stages)
+        for job, ids, stages in services.jobs.images_in_progress(project_id)
+    ]
 
 
 @router.post("/projects/{project_id}/images/redraw", response_model=JobOut, status_code=202)
@@ -973,7 +1158,7 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
     else:
         targets = [i for i in rows.values() if i.provider not in ("upload", "placeholder")]
     drawn = [(i.id, i.kind) for i in targets if i.id is not None]
-    before = {i.id: (i.slot_id, describe_image(i)) for i in rows.values()}
+    before = {i: snapshot(row) for i, row in rows.items()}
     image_ids = [image_id for image_id, _ in drawn]
     if not image_ids:
         raise HTTPException(409, "This post has no drawn images to redraw.")
@@ -982,19 +1167,17 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
         await _require_model(services, slot.model)
         _check_slot_inputs(rows[slot.image_id], tweaks=slot.tweaks, format=slot.format, concept=slot.concept, pitch_hook=slot.pitch_hook)
 
+    jobs = [ImageJob(i.id, i.kind, i.slot_id, i.builds_on) for i in targets if i.id is not None]
+    may_be_meme = any(kind == "hero" for _, kind in drawn) and services.images.opening_may_be_meme(project_id, persona)
+
     async def run(ctx):  # type: ignore[no-untyped-def]
         done = 0
-        semaphore = asyncio.Semaphore(3)
         redrawn: dict[int, ProjectImage] = {}
-        # The closing meme waits for the opening image, so a meme sandwich's closer knows the new opener.
-        opened = asyncio.Event()
-        if not any(kind == "hero" for _, kind in drawn) or not services.images.opening_may_be_meme(project_id, persona):
-            opened.set()
 
-        async def one(image_id: int, kind: str) -> None:
-            nonlocal done
-            if kind == "meme":
-                await opened.wait()
+        # The shared scheduler (``images/schedule.py``): three at a time, the closing meme after the opener's decision,
+        # and an image that builds on another after that one's new picture.
+        async def one(job: ImageJob) -> None:
+            image_id = job.image_id
             slot = own.get(image_id)
             # A slot's own choice wins over the run's: a stored idea or format is drawn as it is, "next" takes the next
             # idea, and otherwise the run either pitches all-new ideas (start over) or redraws the idea on show.
@@ -1006,43 +1189,49 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
             note = (slot.note if slot is not None and slot.note is not None else plan.note).strip()
             tweaks = slot.tweaks if slot is not None else None
             model = slot.model if slot is not None and slot.model is not None else plan.model
-            try:
-                async with semaphore:
-                    with image_model(model):
-                        redrawn[image_id] = await services.images.create(
-                            image_id,
-                            persona=persona,
-                            title=title,
-                            markdown=markdown,
-                            voice_profile=voice,
-                            redraw=True,
-                            rethink=rethink,
-                            pitch=pitch,
-                            concept=slot.concept if slot is not None else None,
-                            format=slot.format if slot is not None else None,
-                            note=note,
-                            tweaks=tweaks,
-                            improve=plan.improve,
-                            remix=bool(tweaks) or (plan.improve and not plan.fresh and not picked and not rethink),
-                            brand_kit=brand_kit,
-                            usage=ctx.add_usage,
-                        )
-            finally:
-                if kind == "hero":
-                    opened.set()
+            with image_model(model):
+                redrawn[image_id] = await services.images.create(
+                    image_id,
+                    persona=persona,
+                    title=title,
+                    markdown=markdown,
+                    voice_profile=voice,
+                    redraw=True,
+                    rethink=rethink,
+                    pitch=pitch,
+                    concept=slot.concept if slot is not None else None,
+                    format=slot.format if slot is not None else None,
+                    note=note,
+                    tweaks=tweaks,
+                    improve=plan.improve,
+                    remix=bool(tweaks) or (plan.improve and not plan.fresh and not picked and not rethink),
+                    brand_kit=brand_kit,
+                    usage=ctx.add_usage,
+                    progress=stage_events(ctx, image_id),
+                )
+
+        async def ready(job: ImageJob) -> None:
+            nonlocal done
             done += 1
-            await ctx.emit("image_ready", {"image_id": image_id})
+            await ctx.emit("image_ready", {"image_id": job.image_id})
             await ctx.progress(done / len(image_ids), f"Redrew {done} of {len(image_ids)} images")
 
         await ctx.progress(0.05, f"Redrawing {len(image_ids)} images")
-        await asyncio.gather(*(one(i, kind) for i, kind in drawn))
+        await draw_images(jobs, one, opener_may_be_meme=may_be_meme, on_ready=ready)
         failed = [img for img in redrawn.values() if img.status == "error"]
         if failed and len(failed) == len(redrawn):
             raise ImageProviderError(failed[0].error or "Image generation failed.")
-        changes = [(before[i][0], before[i][1], describe_image(img)) for i, img in redrawn.items() if i in before]
+        # Only images that show something else count (a plain redraw rewords alt text the post never quotes); a slot
+        # drawn in another format always does.
+        reformatted = {s.image_id for s in plan.slots if s.format is not None}
+        changes = [
+            _change(before[i], img)
+            for i, img in redrawn.items()
+            if i in before and img.status != "error" and (i in reformatted or shows_something_else(before[i], img))
+        ]
         return {"image_ids": image_ids, **await _sync_text(services, project_id, changes, ctx)}
 
-    job = await services.jobs.start("redraw_images", run, project_id=project_id)
+    job = await services.jobs.start("redraw_images", run, project_id=project_id, image_ids=image_ids)
     return JobOut(**job.model_dump())
 
 
@@ -1102,6 +1291,7 @@ async def switch_chart_data_route(project_id: int, body: ChartDataIn, session: S
             ctx=ctx,
         ),
         project_id=project_id,
+        image_ids=body.image_ids,
     )
     return JobOut(**job.model_dump())
 
@@ -1195,8 +1385,10 @@ async def upload_image(
     services: ServicesDep,
     file: Annotated[UploadFile, File()],
 ) -> ImageOut:
-    """Replace an image with the user's own (e.g. a real platform screenshot)."""
+    """Replace an image with the user's own (e.g. a real platform screenshot). The picture is on show at once; a job
+    (``text_job_id``) then reads it (one vision call) and matches the text around it to what it shows."""
     image = image_or_404(session, image_id)
+    before = snapshot(image)
     project = project_or_404(session, image.project_id)
     persona = persona_or_404(session, project.persona_id)
     data = await file.read(MAX_IMAGE_BYTES + 1)
@@ -1208,16 +1400,18 @@ async def upload_image(
         raise HTTPException(
             422, f"That file is not an image Inferno Ghostwriter can read ({type(exc).__name__}: {str(exc)[:120]})."
         ) from exc
-    return image_out(services.images.save_upload(image_id, png, width, height, persona))
+    return await _follow(services, services.images.save_upload(image_id, png, width, height, persona), before, read_upload=True)
 
 
 @router.post("/images/{image_id}/revert", response_model=ImageOut)
-def revert_image(image_id: int, body: RevertIn, session: SessionDep, services: ServicesDep) -> ImageOut:
-    image_or_404(session, image_id)
+async def revert_image(image_id: int, body: RevertIn, session: SessionDep, services: ServicesDep) -> ImageOut:
+    """Bring back an earlier version of the image; the text follows when that version shows something else."""
+    before = snapshot(image_or_404(session, image_id))
     try:
-        return image_out(services.images.revert(image_id, body.index))
+        restored = services.images.revert(image_id, body.index)
     except IndexError as exc:
         raise HTTPException(404, "No such version.") from exc
+    return await _follow(services, restored, before)
 
 
 # -- export -------------------------------------------------------------------------------
@@ -1235,14 +1429,20 @@ def export_bundle(project_id: int, platform: str, session: SessionDep, services:
     if not project.markdown:
         raise HTTPException(409, "Generate the post before exporting it.")
     persona = session.get(Persona, project.persona_id)
+    images = project_images(session, project_id)
     name, data = build_bundle(
         project,
-        project_images(session, project_id),
+        images,
         services.storage.image_dir(project_id),
         _check_platform(platform),
         author=(persona.display_name or persona.name) if persona else "",
     )
-    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if missing := missing_alt(project, images):
+        # A warning, never a failure: the README says it too, and the export dialog shows it before the download.
+        log.warning("Exporting project %s with %d image(s) without alt text: %s", project_id, len(missing), ", ".join(missing))
+        headers["X-Missing-Alt"] = ",".join(missing)
+    return Response(data, media_type="application/zip", headers=headers)
 
 
 @router.get("/projects/{project_id}/copy/{platform}", response_model=CopyHtmlOut)

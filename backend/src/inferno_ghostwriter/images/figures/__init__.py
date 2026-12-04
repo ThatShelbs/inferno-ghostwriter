@@ -1,10 +1,14 @@
 """A small library of polished, simple figures that Claude-authored SVG places with ``<use href="#fig-...">``.
 
-Styles (bean, line, ghost, dog, robot), the same eleven poses each:
+Styles (bean, line, dog), the same eleven poses each. Characters in post images are people or dogs, never ghosts,
+robots or other creatures:
 
-* ``bean``: flat rounded figures with dot eyes, for editorial scenes and explainers.
+* ``bean``: flat rounded people with dot eyes, for editorial scenes and explainers.
 * ``line``: clean line-art people with expressive faces, for meme re-creations (outfits and hair vary).
-* ``ghost``: the house mascot, a friendly spectral ghost.
+* ``dog``: a friendly four-legged cartoon dog.
+
+Older designs may still reference retired styles (``LEGACY_STYLES``); they are read as the ``bean`` figure in the
+same pose, so an old spec still draws.
 
 A figure id reads ``fig-<style>-<pose>[-<expression>][-<outfit>][-<hair>][-left][-<tag>]``; :func:`figure` builds the
 symbol for one, :func:`defs_for` the ``<defs>`` for a set of ids (what Claude's SVG references), :data:`CATALOG`
@@ -20,7 +24,7 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
-from inferno_ghostwriter.images.figures import bean, dog, ghost, line, robot
+from inferno_ghostwriter.images.figures import bean, dog, line
 from inferno_ghostwriter.images.figures.base import SKIN_TONES, FigureColors, Point, SvgSymbol, fmt
 from inferno_ghostwriter.images.figures.faces import EXPRESSIONS
 from inferno_ghostwriter.images.figures.poses import POSES
@@ -46,17 +50,17 @@ __all__ = [
 ]
 
 STYLES: dict[str, str] = {
-    "bean": "flat rounded figure, round head, two white dot eyes, no outline; body in `shirt`",
+    "bean": "flat rounded person, round head, two white dot eyes, no outline; body in `shirt`",
     "line": "line-art person with an expressive face, ink outlines, flat fills; for memes",
-    "ghost": "the house mascot: a friendly spectral ghost with rosy cheeks, floating over its shadow",
-    "dog": "a friendly upright cartoon dog (fur in `shirt`, floppy ear, snout, wagging tail); the bean's poses",
-    "robot": "a friendly house robot: glossy white shell, dark visor with a glowing cyan face, a glowing chest core",
+    "dog": "a friendly four-legged cartoon dog in natural fur, floppy ear, snout, collar in `shirt`; sits up for poses that need a paw",
 }
+# Retired styles an older design may still name, and the style that now draws them.
+LEGACY_STYLES = {"ghost": "bean", "robot": "bean"}
 OUTFITS = line.OUTFITS
 HAIRS = line.HAIRS
-_VIEW_BOX = {"bean": bean.VIEW_BOX, "line": line.VIEW_BOX, "ghost": ghost.VIEW_BOX, "dog": dog.VIEW_BOX, "robot": robot.VIEW_BOX}
+_VIEW_BOX = {"bean": bean.VIEW_BOX, "line": line.VIEW_BOX, "dog": dog.VIEW_BOX}
 _TAG = re.compile(r"^[a-z0-9]{1,16}$")
-_RESERVED = {"left", "right", *EXPRESSIONS, *OUTFITS, *HAIRS, *STYLES, *POSES}
+_RESERVED = {"left", "right", *EXPRESSIONS, *OUTFITS, *HAIRS, *STYLES, *LEGACY_STYLES, *POSES}
 _ID = re.compile(r"#(fig-[a-z0-9_-]+)")
 
 
@@ -106,11 +110,13 @@ def figure_id(
 
 
 def parse_id(fid: str) -> FigureRef:
-    """Read a figure id; raises ``ValueError`` for anything that is not one."""
+    """Read a figure id; raises ``ValueError`` for anything that is not one. A retired style (``LEGACY_STYLES``)
+    reads as the style that now draws it."""
     tokens = fid.split("-")
-    if len(tokens) < 3 or tokens[0] != "fig" or tokens[1] not in STYLES or tokens[2] not in POSES:
+    style = LEGACY_STYLES.get(tokens[1], tokens[1]) if len(tokens) > 1 else ""
+    if len(tokens) < 3 or tokens[0] != "fig" or style not in STYLES or tokens[2] not in POSES:
         raise ValueError(f"Not a figure id: {fid!r}")
-    style, pose = tokens[1], tokens[2]
+    pose = tokens[2]
     ref: dict[str, str] = {}
     for tok in tokens[3:]:
         if tok == "left" and "facing" not in ref:
@@ -162,18 +168,14 @@ def figure(
         raise ValueError(f"Unknown hair {hair!r}")
     c = colors or FigureColors()
     info = POSES[pose]
-    defaults = {"ghost": ghost.DEFAULTS, "bean": bean.DEFAULTS, "dog": dog.DEFAULTS, "robot": robot.DEFAULTS}.get(style, {})
+    defaults = {"bean": bean.DEFAULTS, "dog": dog.DEFAULTS}.get(style, {})
     expr = expression or defaults.get(pose, info.expression)
     f_head = -1 if info.looks_back else 1
     sid = figure_id(style, pose, expression=expression, outfit=outfit, hair=hair, facing=facing, tag=tag)
     if style == "line":
         body, anchors = line.draw(pose, c, expr, sid, outfit=outfit or "tee", hair=hair or "short", f_head=f_head)
-    elif style == "ghost":
-        body, anchors = ghost.draw(pose, c, expr, sid, f_head=f_head)
     elif style == "dog":
         body, anchors = dog.draw(pose, c, expr, sid, f_head=f_head)
-    elif style == "robot":
-        body, anchors = robot.draw(pose, c, expr, sid, f_head=f_head)
     else:
         body, anchors = bean.draw(pose, c, expr, sid, f_head=f_head)
     vb = _VIEW_BOX[style]

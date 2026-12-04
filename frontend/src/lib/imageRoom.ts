@@ -19,22 +19,36 @@ export const KIND_LABEL: Record<string, string> = {
   icon: 'Icon',
   meme: 'Closing meme',
   screenshot: 'Screenshot mock',
-  hands_on_viz: 'Hands-on data viz',
+  hands_on_viz: 'Real-data chart',
 }
+
+/** Where an image's numbers come from (`ImageOut.data_origin`). */
+export type DataOrigin = 'real' | 'illustrative' | 'post_numbers' | 'sourced' | 'joke'
 
 /**
- * Where a chart's numbers come from, in words the author can act on. Real data is drawn by running code on a real dataset;
- * illustrative data is made up to show the idea. `null` for every other image.
+ * The badge for each origin, the same words on the card, in Versions, in Image studio and in exports. A Real-data chart
+ * is drawn by running the code above it on a real dataset; an Illustrative chart is drawn from made-up values that show
+ * the idea.
  */
-export function dataBadge(image: Pick<ImageOut, 'kind' | 'data_origin'>): { label: string; real: boolean } | null {
-  if (image.kind === 'hands_on_viz' || image.data_origin === 'real') return { label: 'Real data · code', real: true }
-  if (image.kind === 'chart' && image.data_origin === 'illustrative') return { label: 'Illustrative data', real: false }
-  return null
+export const DATA_BADGES: Record<DataOrigin, { label: string; hint: string }> = {
+  real: { label: 'Real data', hint: 'Drawn from real data by the code above it' },
+  illustrative: { label: 'Illustrative', hint: 'Made-up values that show the idea' },
+  post_numbers: { label: 'Post’s numbers', hint: 'Drawn from the numbers the post gives' },
+  sourced: { label: 'Sourced data', hint: 'Researched numbers, checked against their sources' },
+  joke: { label: 'Joke data', hint: 'Made-up numbers for the joke' },
 }
 
-/** A chart the author can switch between real and illustrative data. */
+/** The data badge of an image (or of one of its versions), or `null` when it has no numbers. */
+export function dataBadge(image: { data_origin?: string | null }): { origin: DataOrigin; label: string; hint: string } | null {
+  const origin = image.data_origin as DataOrigin | undefined
+  return origin && origin in DATA_BADGES ? { origin, ...DATA_BADGES[origin] } : null
+}
+
+/** A chart the author can switch between a Real-data chart and an Illustrative chart (a failed first run included). */
 export function isSwitchableChart(image: Pick<ImageOut, 'kind' | 'provider'>): boolean {
-  return (image.kind === 'chart' || image.kind === 'hands_on_viz') && !['upload', 'placeholder', ''].includes(image.provider)
+  if (image.provider === 'upload') return false
+  if (image.kind === 'hands_on_viz') return image.provider !== 'montage'
+  return image.kind === 'chart' && !['placeholder', ''].includes(image.provider)
 }
 
 /** One label everywhere: the server's, else the fallback table. */
@@ -82,6 +96,41 @@ export function toggleSteer(note: string, chip: string): string {
     .filter(Boolean)
   const has = parts.some((p) => p.toLowerCase() === chip.toLowerCase())
   return (has ? parts.filter((p) => p.toLowerCase() !== chip.toLowerCase()) : [...parts, chip]).join('; ')
+}
+
+/** The index of the version on show (Versions marks it; Undo goes back to it): the server marks it, else the newest. */
+export function currentVersion(image: Pick<ImageOut, 'history'>): number {
+  const marked = image.history.find((h) => h.current)
+  return marked ? marked.index : image.history.length - 1
+}
+
+/** The opening image and the closing meme stay where they are; a hands-on chart stays under its code. */
+export function canRemove(image: Pick<ImageOut, 'kind' | 'slot_id'>): boolean {
+  return !['hero', 'meme'].includes(image.kind) && !['hero', 'meme'].includes(image.slot_id)
+}
+
+export function canMove(image: Pick<ImageOut, 'kind' | 'slot_id'>): boolean {
+  return canRemove(image) && image.kind !== 'hands_on_viz'
+}
+
+/** The shapes an in-body image can take, in the author's words. */
+export const ASPECT_LABEL: Record<string, string> = {
+  '16:9': 'Wide 16:9',
+  '3:2': 'Landscape 3:2',
+  '1:1': 'Square 1:1',
+  '4:5': 'Portrait 4:5',
+}
+
+/** What drawing one idea costs, said before the author clicks: it is drawn as it is (a meme is drawn by code). */
+export function pickCost(room: string): string {
+  return room === 'meme' ? 'Drawn by code as written: no model call.' : 'Drawn as written: one design call, no new pitching.'
+}
+
+/** What a new round costs: it pitches, draws the best few candidates and the judge picks one. */
+export function roundCost(room: string): string {
+  return room === 'meme'
+    ? 'Pitches a new round; the best jokes are drawn by code and the judge picks one.'
+    : 'Pitches a new round, draws the best few candidates and the judge picks one.'
 }
 
 /** The steer for "More like this": that idea as the seed of a new round, plus the author's own steer. */

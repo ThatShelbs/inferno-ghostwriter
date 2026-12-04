@@ -14,10 +14,10 @@ from inferno_ghostwriter.images import ImageProviderError
 from inferno_ghostwriter.images.memes import FORMATS, ArtDirection, MemeContext, MemeMaker, get_format, load_state, plan_callbacks
 from inferno_ghostwriter.images.memes.compose import compose, region_svg
 from inferno_ghostwriter.images.memes.formats import FALLBACK, ArtRegion, build_spec, menu
-from inferno_ghostwriter.images.memes.generate import clip_post
 from inferno_ghostwriter.images.memes.specs import MemeBuild, MemeText
 from inferno_ghostwriter.images.memes.stagings import COMICS, STAGINGS
 from inferno_ghostwriter.images.memes.text import STYLES, fit_text
+from inferno_ghostwriter.images.story import clip_post
 
 POST = MemeContext(title="Pie Charts Are Lame", markdown="# Pie Charts Are Lame\n\nUse bars.", voice_profile="", brief="Closing laugh")
 ART = ArtDirection(visual_style="flat vector")
@@ -167,8 +167,9 @@ def test_the_cast_vocabulary_keeps_older_picks_working() -> None:
     from inferno_ghostwriter.images.memes.generate import _kit_menu
     from inferno_ghostwriter.images.memes.stagings import stage_art
 
-    assert KINDS == ("person", "dog", "ghost", "robot")
-    assert kind_of("cat") == "person" and kind_of("dog") == "dog" and kind_of("ghost") == "ghost" and kind_of("alien") == "person"
+    assert KINDS == ("person", "dog")
+    assert kind_of("cat") == "person" and kind_of("dog") == "dog" and kind_of("ghost") == "person" and kind_of("alien") == "person"
+    assert kind_of("robot") == "person"
     text = cast_menu()
     assert all(f"`{k}`" in text for k in (*KINDS, *EXPRESSIONS, *POSES))
     assert text in _kit_menu() and "Backdrops:" in _kit_menu()

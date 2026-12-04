@@ -188,6 +188,37 @@ def backdrop(svg: Svg, pal: ArtPalette, *, cx: float = 0.5, cy: float = 0.5, tin
         svg.add(f'<rect width="{svg.width}" height="{svg.height}" fill="url(#tint)"/>')
 
 
+def focus_x(focus: float, width: int = W, lo: float = 0.15, hi: float = 0.85) -> float:
+    """Where the focal structure sits across the frame for a ``focus`` dial of 0..1 (wide on purpose: an
+    off-centre focus is often the striking choice)."""
+    return width * lerp(lo, hi, clamp(focus))
+
+
+def spotlight(pal: ArtPalette, focus: float, contrast: float, width: int = W, height: int = H) -> str:
+    """An overlay that lights the focus and lets the edges fall into the background, ``contrast`` strong.
+
+    Returned as SVG (its own ``<defs>`` plus two rects) to append over a finished piece; '' when contrast is ~0."""
+    if contrast < 0.03:
+        return ""
+    cx = focus_x(focus, width) / width
+    edge = "#000000" if pal.dark else pal.bg
+    fall = contrast * (0.85 if pal.dark else 0.7)
+    lit = contrast * (0.2 if pal.dark else 0.08)
+    inner = lerp(0.55, 0.2, contrast)
+    glow = pal.glow()
+    return (
+        "<defs>"
+        f'<radialGradient id="spot_fall" cx="{cx:.3f}" cy="0.5" r="0.78">'
+        f'<stop offset="0" stop-color="{edge}" stop-opacity="0"/><stop offset="{inner:.2f}" stop-color="{edge}" stop-opacity="0"/>'
+        f'<stop offset="1" stop-color="{edge}" stop-opacity="{fall:.2f}"/></radialGradient>'
+        f'<radialGradient id="spot_lit" cx="{cx:.3f}" cy="0.5" r="0.32">'
+        f'<stop offset="0" stop-color="{glow}" stop-opacity="{lit:.2f}"/><stop offset="1" stop-color="{glow}" stop-opacity="0"/>'
+        "</radialGradient></defs>"
+        f'<rect width="{width}" height="{height}" fill="url(#spot_fall)"/>'
+        f'<rect width="{width}" height="{height}" fill="url(#spot_lit)"/>'
+    )
+
+
 # -- maths ----------------------------------------------------------------------------------------------------------
 
 

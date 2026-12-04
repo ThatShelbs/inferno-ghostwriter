@@ -29,7 +29,7 @@ def rings(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, hei
     pal = ArtPalette(scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
-    cx = width * lerp(0.35, 0.65, params.focus)
+    cx = width * lerp(0.3, 0.7, params.focus)
     cy = (top + bottom) / 2 - 10
     backdrop(svg, pal, cx=cx / width, cy=cy / height, tint=0.12 if pal.dark else 0.0, tint_t=0.5)
 
@@ -89,6 +89,24 @@ def rings(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, hei
                 )
     svg.group(top_parts)
     svg.group(edge_lines)
+    # the accent: one slice of the wheel lifted out toward the viewer in the hottest colours
+    lifted: list[str] = []
+    if params.accent >= 0.05:
+        span = math.tau * lerp(0.035, 0.12, params.accent)
+        mid_a = math.pi / 2 + rng.uniform(-0.9, 0.9)  # the near side of the tilted wheel
+        lift = thick * lerp(0.9, 2.2, params.accent)
+        steps = max(6, int(slivers * span / math.tau))
+        for i in range(steps):
+            a0 = mid_a - span / 2 + i / steps * span
+            a1 = a0 + span / steps * 1.2
+            for k in range(1, 5):  # its own side, so it reads as a solid slab
+                lifted.append(
+                    f'<path d="{_wedge(cx, cy - lift + thick * k / 5, r_out - 3, r_out, a0, a1, tilt)}" fill="{pal.tone(0.55)}"/>'
+                )
+            tone = clamp(0.82 + 0.18 * i / steps + rng.uniform(-0.04, 0.04))
+            lifted.append(f'<path d="{_wedge(cx, cy - lift, r_hole * 1.1, r_out, a0, a1, tilt)}" fill="{pal.tone(tone)}"/>')
+        shadow = _wedge(cx, cy + 4, r_hole * 1.1, r_out, mid_a - span / 2, mid_a + span / 2, tilt)
+        svg.group([f'<path d="{shadow}" fill="#000000" opacity="0.55"/>'], filter_id=svg.blur(10.0))
     # shading: a radial gradient darkens toward the core, a sheen lights the near rim
     svg.radial(
         "depth", [(0.0, "#000000", 0.7), (0.3, "#000000", 0.25), (0.75, "#000000", 0.0), (1.0, "#000000", 0.12)], cx=0.5, cy=0.5, r=0.5
@@ -99,4 +117,5 @@ def rings(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, hei
     # the hole
     svg.add(f'<ellipse cx="{f(cx)}" cy="{f(cy)}" rx="{f(r_hole)}" ry="{f(r_hole * tilt)}" fill="#000000"/>')
     svg.add(f'<ellipse cx="{f(cx)}" cy="{f(cy + 6)}" rx="{f(r_hole * 0.9)}" ry="{f(r_hole * tilt * 0.7)}" fill="{pal.bg2}" opacity="0.6"/>')
+    svg.group(lifted, filter_id=svg.glow(1.6, strength=0.6) if pal.dark else None)
     return svg.render()

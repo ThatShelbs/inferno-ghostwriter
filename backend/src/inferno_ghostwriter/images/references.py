@@ -7,6 +7,7 @@ everything works without it, just without references for the judge and the compa
 
 from __future__ import annotations
 
+import functools
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -16,7 +17,8 @@ CATEGORIES = {
     "data_art": "Data Art",
     "cartoon": "Cartoon Jokes",
     "diagram": "Others",
-    # The author's Cartoon Character Kit: the house cast and its style (and the painted meme settings, images/memes/settings.py).
+    # The author's Cartoon Character Kit: only its painted meme settings are used (images/memes/settings.py), never its
+    # characters (the cast is our own people and dogs).
     "characters": "Cartoon Character Kit",
 }
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
@@ -76,26 +78,35 @@ class ReferenceLibrary:
     def for_category(self, category: str, limit: int = 2) -> list[Path]:
         return self.images(category)[:limit]
 
-    def cast_sheet(self) -> list[Path]:
-        """One character sheet showing the house cast's style (not the meme sheets, which show real people)."""
-        return [p for p in self.images("characters") if "meme" not in p.name.lower()][:1]
-
 
 def load_png(paths: Iterable[Path], max_side: int = 768) -> list[bytes]:
-    """Read reference images as PNG bytes small enough to send to a model; unreadable files are skipped."""
+    """Read reference images as PNG bytes small enough to send to a model; unreadable files are skipped.
+
+    Memoized per file (path, modified time, size): every judge call of a post shows the same few references."""
+    out: list[bytes] = []
+    for path in paths:
+        try:
+            stamp = path.stat().st_mtime_ns
+        except OSError:
+            continue
+        png = _load_one(str(path), stamp, max_side)
+        if png is not None:
+            out.append(png)
+    return out
+
+
+@functools.lru_cache(maxsize=64)
+def _load_one(path: str, _stamp: int, max_side: int) -> bytes | None:
     from io import BytesIO
 
     from PIL import Image
 
-    out: list[bytes] = []
-    for path in paths:
-        try:
-            with Image.open(path) as source:
-                img = source.convert("RGB")
-            img.thumbnail((max_side, max_side))
-            buf = BytesIO()
-            img.save(buf, format="PNG")
-            out.append(buf.getvalue())
-        except Exception:  # noqa: BLE001 - a bad reference never breaks an image
-            continue
-    return out
+    try:
+        with Image.open(path) as source:
+            img = source.convert("RGB")
+        img.thumbnail((max_side, max_side))
+        buf = BytesIO()
+        img.save(buf, format="PNG")
+        return buf.getvalue()
+    except Exception:  # noqa: BLE001 - a bad reference never breaks an image
+        return None

@@ -17,14 +17,17 @@ from pydantic import BaseModel
 from inferno_ghostwriter.images.diagrams.board import (
     BLACK,
     MARGIN,
+    TAKEAWAY_H,
     WHITE,
     Board,
     Box,
     Colors,
+    credit_line,
     esc,
     frame,
     polar,
     style,
+    takeaway_band,
 )
 from inferno_ghostwriter.images.diagrams.specs import (
     DiagramSpec,
@@ -267,7 +270,8 @@ def pipeline(b: Board, s: Pipeline, top: float) -> None:
     c = b.colors
     n = len(s.steps)
     hi = _pick(s.highlight, n)
-    gap = 54
+    edges = [e.strip() for e in s.edge_labels[: n - 1]]
+    gap = (110 if n <= 4 else 84) if any(edges) else 54
     cw = (b.width - 2 * MARGIN - (n - 1) * gap) / n
     cy0 = top + 36
     ch = b.height - 80 - cy0
@@ -300,6 +304,8 @@ def pipeline(b: Board, s: Pipeline, top: float) -> None:
         if i < n - 1:
             ay = cy0 + ch / 2
             b.arrow(x + cw + 12, ay, x + cw + gap - 10, ay, c.faint, 5)
+            if i < len(edges) and edges[i]:
+                b.text((x + cw + 6, ay - 86, gap - 12, 74), edges[i], style("bold", c.muted, 22, 1.1), valign="bottom", group="edges")
 
 
 def layer_stack(b: Board, s: LayerStack, top: float) -> None:
@@ -391,6 +397,20 @@ def hub_spoke(b: Board, s: HubSpoke, top: float) -> None:
         d = math.hypot(px - cx, py - cy) or 1
         ux, uy = (px - cx) / d, (py - cy) / d
         b.circle(cx + ux * (hub + 34), cy + uy * (hub + 34), 8, col)
+        if i < len(s.edge_labels) and s.edge_labels[i].strip():
+            mid = hub + (d - hub) * 0.52
+            pill(
+                b,
+                cx + ux * mid,
+                cy + uy * mid,
+                s.edge_labels[i],
+                size=20,
+                fill=c.bg,
+                color=c.solid(col),
+                max_w=190,
+                pad=12,
+                shadow="",
+            )
         fill = col if hi == i else c.card
         box = pill(
             b,
@@ -592,6 +612,8 @@ class Template:
     height: int
     model: type[BaseModel]
     draw: Callable[[Board, Any, float], None]
+    looks: str = ""
+    """What the drawing looks like, so Claude can picture the fill before writing it."""
 
     @property
     def width(self) -> int:
@@ -610,6 +632,7 @@ _ALL = [
         1200,
         NestedRings,
         nested_rings,
+        "circles nested on one bottom point, broadest outside; each label sits in its ring's top band, the highlight as a white pill",
     ),
     Template(
         "radial_bars",
@@ -618,6 +641,7 @@ _ALL = [
         860,
         RadialBars,
         radial_bars,
+        "concentric 270-degree arcs on a card, labels and values to the left, the highlight's number huge on the right with its note",
     ),
     Template(
         "winner_card",
@@ -626,12 +650,35 @@ _ALL = [
         788,
         WinnerCard,
         winner_card,
+        "one big raised card with a mini chart and a check badge, small grey losing cards with crosses on both sides",
     ),
-    Template("pipeline", "Pipeline", "a process or workflow of 3-6 ordered steps", 540, Pipeline, pipeline),
     Template(
-        "layer_stack", "Layer stack", "an architecture or platform built in 3-6 layers, top to foundation", 860, LayerStack, layer_stack
+        "pipeline",
+        "Pipeline",
+        "a process or workflow of 3-6 ordered steps",
+        540,
+        Pipeline,
+        pipeline,
+        "numbered cards in one row joined by arrows (with optional words on the arrows); the highlight is a solid colored card",
     ),
-    Template("hub_spoke", "Hub and spoke", "one central thing with 3-8 parts, sources or consumers around it", 900, HubSpoke, hub_spoke),
+    Template(
+        "layer_stack",
+        "Layer stack",
+        "an architecture or platform built in 3-6 layers, top to foundation",
+        860,
+        LayerStack,
+        layer_stack,
+        "isometric slabs stacked on the left, each with a dotted leader to a numbered label and note on the right",
+    ),
+    Template(
+        "hub_spoke",
+        "Hub and spoke",
+        "one central thing with 3-8 parts, sources or consumers around it",
+        900,
+        HubSpoke,
+        hub_spoke,
+        "a glowing round hub in the centre, pill labels on an oval around it on dashed spokes (optional words on each spoke)",
+    ),
     Template(
         "matrix_2x2",
         "2x2 matrix",
@@ -639,18 +686,33 @@ _ALL = [
         1000,
         Matrix2x2,
         matrix_2x2,
+        "four tinted quadrant cards with a label and note each, arrows for both axes, labeled dots placed inside",
     ),
     Template(
-        "timeline", "Timeline", "3-7 events or stages in time order (a history, a roadmap, a project's weeks)", 700, Timeline, timeline
+        "timeline",
+        "Timeline",
+        "3-7 events or stages in time order (a history, a roadmap, a project's weeks)",
+        700,
+        Timeline,
+        timeline,
+        "a ramp-colored line with dots, event cards alternating above and below, each with its date in bold",
     ),
-    Template("venn", "Venn", "2-3 overlapping skills, fields or traits and what sits where they meet", 860, Venn, venn),
+    Template(
+        "venn",
+        "Venn",
+        "2-3 overlapping skills, fields or traits and what sits where they meet",
+        860,
+        Venn,
+        venn,
+        "two or three tinted overlapping circles, each label and note in its own part, the overlap as a dark pill in the middle",
+    ),
 ]
 TEMPLATES: dict[str, Template] = {t.id: t for t in _ALL}
 
 
 def menu() -> str:
     """The templates as a prompt reads them."""
-    return "\n".join(f"- `{t.id}`: {t.name}. Use when {t.use_when}." for t in TEMPLATES.values())
+    return "\n".join(f"- `{t.id}`: {t.name}. Use when {t.use_when}. Looks like: {t.looks}." for t in TEMPLATES.values())
 
 
 def layout_diagram(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: str | None = None) -> Board:
@@ -658,13 +720,18 @@ def layout_diagram(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: str 
     parsed = parse_diagram(spec) if isinstance(spec, dict) else spec
     template = TEMPLATES[parsed.template]
     board = Board(Colors(sch), template.height)
-    top = frame(board, parsed.title, credit)
+    top = frame(board, parsed.title, None)
     template.draw(board, parsed, top)
+    if parsed.takeaway.strip():  # the board grows to carry the point under the drawing
+        board.height = template.height + TAKEAWAY_H
+        takeaway_band(board, parsed.takeaway, template.height - 30)
+    credit_line(board, credit)
     return board
 
 
 def render_diagram(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: str | None = None) -> str:
-    """The diagram as an SVG document (1400 px wide; height per template). Text is pre-fitted in the bundled fonts."""
+    """The diagram as an SVG document (1400 px wide; height per template, plus ``TAKEAWAY_H`` with a takeaway). Text is
+    pre-fitted in the bundled fonts."""
     return layout_diagram(spec, sch, credit).svg()
 
 

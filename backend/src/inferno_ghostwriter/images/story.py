@@ -9,10 +9,19 @@
 
 from __future__ import annotations
 
+import functools
 import random
 import re
 
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE
+from inferno_ghostwriter.llm import SystemBlock
+
+# How much of the post every image room sees, condensed by code (``clip_post``), and how much of its ending word
+# for word (where the closing meme's callbacks pay off).
+POST_LIMIT = 10000
+POST_TAIL = 3000
+# What a prompt says where the post used to be: the post now sits in the cached system prompt (``post_block``).
+IN_SYSTEM = "(The post is in the system prompt, inside <post>.)"
 
 TONES = (
     "deadpan and dry",
@@ -45,6 +54,12 @@ _CODE_BLOCK = re.compile(r"```(\w*)\n(.*?)```", re.DOTALL)
 
 
 def condense(markdown: str, limit: int) -> str:
+    """The whole post shortened to ``limit`` characters (memoized: every room condenses the same post)."""
+    return _condense(markdown, limit)
+
+
+@functools.lru_cache(maxsize=32)
+def _condense(markdown: str, limit: int) -> str:
     """The whole post shortened to ``limit`` characters by code, with no model call.
 
     Headings stay; code blocks and tables become one-line notes; each paragraph keeps its opening sentences,
@@ -71,6 +86,43 @@ def condense(markdown: str, limit: int) -> str:
         if len(out) <= limit:
             return out
     return out[:limit].rsplit(" ", 1)[0] + "\n\n[... more of the post is omitted ...]"
+
+
+def clip_post(markdown: str, limit: int = POST_LIMIT, tail: int = POST_TAIL) -> str:
+    """The post without image placeholders, at most about ``limit`` characters.
+
+    A long post is condensed by code (:func:`condense`: every section, each paragraph's opening sentences) rather
+    than cut, so the whole story arrives in fewer tokens. ``tail`` keeps up to that many characters of the ending
+    word for word, where the callbacks pay off.
+    """
+    text = PLACEHOLDER_RE.sub("", markdown).strip()
+    if len(text) <= limit:
+        return text
+    if tail <= 0:
+        return condense(text, limit)
+    cut = text.find("\n\n", len(text) - tail)
+    head, end = (text[:cut], text[cut:].strip()) if cut > 0 else (text[:-tail], text[-tail:])
+    return f"{condense(head, max(limit - len(end), limit // 2))}\n\n[... the ending, word for word ...]\n\n{end}"
+
+
+def post_block(markdown: str) -> SystemBlock:
+    """The post as one cached system block, the same text in every room and judge call for this post.
+
+    Image prompts used to carry the post (and the static menus) in the user prompt of every call; now each room
+    sends ``[room system + menus (1h), this block (1h)]`` and only per-call text in the prompt, so the 15-25 image
+    calls of a post read the post from the prompt cache instead of paying for it each time."""
+    text = clip_post(markdown)
+    return SystemBlock(
+        "The post these images are for (condensed by code: every section in the author's own words, the ending word "
+        f"for word). Quote anchors from it.\n<post>\n{text or '(not available)'}\n</post>",
+        cache=True,
+        ttl="1h",
+    )
+
+
+def with_post(system: list[SystemBlock], markdown: str) -> list[SystemBlock]:
+    """A room's system prompt followed by the post's cached block (the room's own blocks must be cached for 1h)."""
+    return [*system, post_block(markdown)]
 
 
 def moments(markdown: str, count: int, rng: random.Random, *, max_chars: int = 320) -> list[str]:

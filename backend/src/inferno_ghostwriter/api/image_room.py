@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import re
 from typing import Any
 
 from inferno_ghostwriter.api.schemas import (
@@ -18,6 +20,7 @@ from inferno_ghostwriter.api.schemas import (
     WordSlotOut,
 )
 from inferno_ghostwriter.db import ProjectImage
+from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import handson, kinds
 from inferno_ghostwriter.images.body import KIND_OPTIONS
 from inferno_ghostwriter.images.memes import FAMILIES, FORMATS, get_format, load_state
@@ -28,7 +31,7 @@ from inferno_ghostwriter.images.opening.room import sources_of
 from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import STYLES, get_style
 from inferno_ghostwriter.images.opening.templates import get_template, slot_texts
-from inferno_ghostwriter.images.service import is_meme, meme_spec, remix_dimensions
+from inferno_ghostwriter.images.service import has_svg, is_meme, meme_spec, remix_dimensions
 
 # Views of the kind table (``images/kinds.py``) for in-body images.
 _LISTED = (*kinds.BODY_KINDS, "hands_on_viz")
@@ -53,12 +56,27 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
             provider=str(entry.get("provider", "")),
             caption=str(entry.get("caption", "")),
             created_at=str(entry.get("created_at", "")),
+            data_origin=str(entry.get("data_origin", "")) if entry.get("provider") != "upload" else "",
+            current=bool(image.file_name) and entry.get("file_name") == image.file_name,
         )
         for i, entry in enumerate(image.history)
     ]
     return ImageOut(
         **image.model_dump(
-            exclude={"history", "spec", "file_name", "project_id", "anchor", "remix", "ideas", "finalists", "rating", "reference"}
+            exclude={
+                "history",
+                "spec",
+                "file_name",
+                "project_id",
+                "anchor",
+                "remix",
+                "ideas",
+                "finalists",
+                "rating",
+                "reference",
+                "description",
+                "data_origin",
+            }
         ),
         url=image_url(image),
         history=history,
@@ -68,19 +86,56 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
         remix=remix_info(image),
         remix_dimensions=list(remix_dimensions(image)),
         hands_on=hands_on_info(image, markdown),
-        data_origin=data_origin(image),
+        data_origin=data_origin(image, markdown),
         # Only the last slot is the closing meme; a meme in the middle of the post (made in Image studio) is just a meme.
-        kind_label="Meme" if image.kind == "meme" and image.slot_id != "meme" else kinds.label(image.kind),
+        kind_label=kind_label(image),
+        has_svg=has_svg(image),
+        aspects=list(shapes.ASPECTS) if shapes.accepts(image.kind) and image.provider != "upload" else [],
     )
 
 
-def data_origin(image: ProjectImage) -> str:
-    """Where a chart's numbers come from: ``real`` (its code ran on a real dataset), ``illustrative`` or ``from_post``."""
-    if image.kind == "hands_on_viz" and image.provider == handson.PROVIDER:
-        return "real"
-    if image.kind == "chart" and image.provider not in ("upload", "placeholder", ""):
-        return "illustrative" if "illustrative" in (image.caption or "").lower() else "from_post"
+def kind_label(image: ProjectImage) -> str:
+    """One name per kind everywhere; a chart is a Real-data chart or an Illustrative chart when it is one of those."""
+    if image.kind == "meme" and image.slot_id != "meme":
+        return "Meme"  # only the last slot is the closing meme; one in the middle (made in Image studio) is just a meme
+    if image.kind == "chart" and data_origin(image) == "illustrative":
+        return "Illustrative chart"
+    return kinds.label(image.kind)
+
+
+def data_origin(image: ProjectImage, markdown: str | None = None) -> str:
+    """Where an image's numbers come from, for its badge: ``real`` (its code ran on a real dataset), ``illustrative``
+    (made-up values that show the idea), ``post_numbers`` (the numbers the post gives), ``sourced`` (an opening image's
+    researched, checked numbers) or ``joke`` (a meme's chart); empty for images with no numbers."""
+    if image.provider in ("upload", "placeholder", "") or image.status == "error":
+        return ""
+    if image.kind == "hands_on_viz":
+        return "real" if image.provider == handson.PROVIDER else ""
+    if image.kind == "chart":
+        return image.data_origin or ("illustrative" if "illustrative" in (image.caption or "").lower() else "post_numbers")
+    if is_meme(image):
+        fmt = get_format(str((load_state(meme_spec(image)) or {}).get("format", "")))
+        return "joke" if fmt is not None and fmt.family == "chart" else ""
+    if image.kind == "hero":
+        style = get_style(str((load_opening_state(image.spec) or {}).get("style", "")))
+        return "sourced" if style is not None and style.needs_data else ""
+    if image.provider == "claude-diagram":
+        return _diagram_origin(image.spec, markdown)
     return ""
+
+
+def _diagram_origin(spec: str, markdown: str | None) -> str:
+    """A radial-bars diagram prints values: they are the post's when every one of them appears in its text."""
+    try:
+        diagram = json.loads(spec or "{}")
+    except ValueError:
+        return ""
+    if markdown is None or not isinstance(diagram, dict) or diagram.get("template") != "radial_bars":
+        return ""
+    values = [item.get("value") for item in diagram.get("items") or [] if isinstance(item, dict)]
+    numbers = set(re.findall(r"\d+(?:\.\d+)?", (markdown or "").replace(",", "")))
+    shown = {f"{float(v):g}" for v in values if isinstance(v, (int, float))}
+    return "post_numbers" if shown and shown <= numbers else "illustrative"
 
 
 def hands_on_info(image: ProjectImage, markdown: str | None) -> HandsOnOut | None:
