@@ -591,6 +591,7 @@ class MemeMaker:
             pngs=[thumbnail_png(c.built[1]) for c in drawn],
             references=refs,
             reference_note=ref_note,
+            kinds=["meme"] * len(drawn),
             usage=usage,
             post=shared,
         )

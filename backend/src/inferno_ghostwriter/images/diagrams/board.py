@@ -366,11 +366,31 @@ def restyle(s: Style, **changes: object) -> Style:
     return replace(s, **changes)  # type: ignore[arg-type]
 
 
+TAKEAWAY_H = 104
+"""Extra height a diagram grows by to carry its one-line takeaway under the drawing."""
+
+
+def credit_line(board: Board, credit: str | None) -> None:
+    """The author's credit handle, bottom-right."""
+    if credit and credit.strip():
+        c = board.colors
+        board.text((board.width - MARGIN - 420, board.height - 48, 420, 30), credit.strip(), style("regular", c.muted, 22), align="right")
+
+
+def takeaway_band(board: Board, text: str, top: float) -> None:
+    """The diagram's point in one line: a pale card with a ramp-coloured bar, text fitted in bold, starting at ``top``."""
+    c = board.colors
+    box = (MARGIN, top, board.width - 2 * MARGIN, TAKEAWAY_H - 22)
+    board.rect(box, c.tint(c.at(0.5), 0.86 if not c.dark else 0.78), rx=18)
+    board.rect((MARGIN, top, 10, box[3]), c.solid(c.at(0.55)), rx=5)
+    ink = c.ink if not c.dark else c.on(c.tint(c.at(0.5), 0.78))
+    board.text((MARGIN + 40, top + 10, box[2] - 72, box[3] - 20), text, style("bold", ink, 32, 1.15), align="left")
+
+
 def frame(board: Board, title: str, credit: str | None) -> float:
     """The shared frame: an optional title top-left and the credit bottom-right. Returns the y where the body starts."""
     c = board.colors
-    if credit and credit.strip():
-        board.text((board.width - MARGIN - 420, board.height - 48, 420, 30), credit.strip(), style("regular", c.muted, 22), align="right")
+    credit_line(board, credit)
     if title.strip():
         board.rect((MARGIN, 52, 64, 7), c.solid(c.at(0.55)), rx=3.5)
         board.text((MARGIN, 70, board.width - 2 * MARGIN, 58), title, style("heavy", c.ink, 44), align="left")

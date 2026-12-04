@@ -41,6 +41,33 @@ log = logging.getLogger(__name__)
 
 MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
 
+# What a strong picture of each kind does, beyond the general bar; ``judge_sheet`` adds the lines for the kinds it is
+# shown (opening style ids and in-body kinds share this table).
+KIND_CRITERIA: dict[str, str] = {
+    "diagram": (
+        "Diagrams: a clear hierarchy (one highlighted item the eye finds first, then the rest), the takeaway visible on the "
+        "picture itself, and the right density: 4-6 parts each with a specific note teaches; three bare boxes or a wall of "
+        "tiny text does not. Parallel labels; arrows and links that say what moves."
+    ),
+    "data_art": (
+        "Data art: striking at thumbnail size (judge it as a 300 px feed image), one focal structure or accent that pulls "
+        "the eye, and the post's subject felt in the structure and rhythm without any literal object. A pretty texture "
+        "with no focus scores low; so does clip-art."
+    ),
+    "chart": "Charts: one message readable in three seconds, the key series or bar emphasized, honest axes, no chartjunk.",
+    "editorial": "Visual metaphors: one physical scene that acts out the post's mechanism, one focal point, no headline text.",
+    "illustration": "Illustrations: one clear subject that adds to the paragraph, not decoration; no clutter around it.",
+    "meme": "Memes: reads instantly as its format, the punchline legible at a glance, about this post, actually funny.",
+}
+
+
+def criteria_for(kinds: Sequence[str]) -> str:
+    """The kind-specific criteria for the kinds on the sheet ('' when none has any)."""
+    lines = list(dict.fromkeys(KIND_CRITERIA[k] for k in kinds if k in KIND_CRITERIA))
+    if not lines:
+        return ""
+    return "Judge each candidate by its kind too:\n" + "\n".join(f"- {line}" for line in lines) + "\n"
+
 
 class SlotWords(BaseModel):
     slot: str
@@ -242,13 +269,16 @@ async def judge_sheet(
     pngs: Sequence[bytes],
     references: Sequence[bytes] = (),
     reference_note: str = "",
+    kinds: Sequence[str] = (),
     usage: UsageSink | None = None,
     post: SystemBlock | None = None,
     feed: bool = False,
     task: str = "image sheet judge",
 ) -> Sheet | None:
     """Look at every drawn candidate at once (one is judged too); None when pictures cannot be sent or the judge did
-    not answer. ``feed`` adds one strip of every candidate at feed size, so a picture that only reads large loses."""
+    not answer. ``feed`` adds one strip of every candidate at feed size, so a picture that only reads large loses.
+
+    ``kinds`` (an opening style id or in-body kind per candidate) adds what a strong picture of each kind does."""
     if not pngs or len(pngs) != len(candidates):
         return None
     refs = list(references)
@@ -286,6 +316,7 @@ async def judge_sheet(
                 else "Leave `fidelity` at 0 unless a reference is the original format.\n"
             ),
             count=len(pngs),
+            criteria=criteria_for(kinds),
         ),
         schema=SheetVerdict,
         usage=usage,

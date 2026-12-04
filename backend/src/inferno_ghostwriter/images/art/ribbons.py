@@ -34,7 +34,7 @@ def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
 
     # vortices: one strong one near the focus, a few others around it, alternating spin
     n_vort = params.inputs or rng.randint(3, 5)
-    fx = width * lerp(0.25, 0.75, params.focus)
+    fx = width * lerp(0.15, 0.85, params.focus)
     vortices = [(fx + rng.uniform(-80, 80), (top + bottom) / 2 + rng.uniform(-60, 60), 1.0, rng.choice((-1, 1)))]
     for k in range(n_vort - 1):
         vortices.append(
@@ -98,6 +98,15 @@ def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
         u = clamp(0.5 + 0.35 * hue_field(sx, sy) + rng.uniform(-0.45, 0.45))
         ribbons.append((line, rng.uniform(60, 170) * lerp(0.8, 1.15, params.density), u))
 
+    # the accent: the ribbon passing closest to the main vortex goes on top, in the hottest colour and a little wider
+    hot = -1
+    if params.accent >= 0.05 and ribbons:
+        vx, vy = vortices[0][0], vortices[0][1]
+        hot_i = min(range(len(ribbons)), key=lambda i: min(math.hypot(x - vx, y - vy) for x, y in ribbons[i][0]))
+        line, w, _ = ribbons.pop(hot_i)
+        ribbons.append((line, w * lerp(1.0, 1.3, params.accent), 1.0))
+        hot = len(ribbons) - 1
+
     shadow = "#000000"
     for idx, (line, w, u) in enumerate(ribbons):
         d = path_d(line)
@@ -134,7 +143,10 @@ def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
             f'stroke-width="{f(w * 0.08)}" stroke-opacity="0.55" stroke-linecap="round"/>'
         )
         blur = 0.0 if depth > 0.35 else lerp(3.5, 0.8, depth / 0.35)
-        svg.group(parts, filter_id=svg.blur(blur) if blur > 0.5 else None)
+        if idx == hot:
+            svg.group(parts, filter_id=svg.glow(2.0, strength=lerp(0.4, 0.9, params.accent)) if pal.dark else None)
+        else:
+            svg.group(parts, filter_id=svg.blur(blur) if blur > 0.5 else None)
 
     specks = []
     for _ in range(int(lerp(60, 180, params.density))):

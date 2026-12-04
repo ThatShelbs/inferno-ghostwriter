@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Svg, backdrop, band, clamp, f, lerp, path_d
+from inferno_ghostwriter.images.art.canvas import ArtPalette, Svg, backdrop, band, clamp, f, focus_x, lerp, path_d
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
@@ -15,7 +15,7 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
     pal = ArtPalette(scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
-    backdrop(svg, pal, cx=lerp(0.3, 0.7, params.focus), cy=0.5, tint=0.25 if pal.dark else 0.06, tint_t=0.35)
+    backdrop(svg, pal, cx=focus_x(params.focus, width) / width, cy=0.5, tint=0.25 if pal.dark else 0.06, tint_t=0.35)
 
     mid = (top + bottom) / 2
     n_lines = int(lerp(36, 70, params.density))
@@ -32,7 +32,7 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
             }
         )
     amp = lerp(0.6, 1.6, params.energy)
-    focus_x = width * lerp(0.3, 0.7, params.focus)
+    fx = focus_x(params.focus, width)
     layers: dict[int, list[str]] = {0: [], 1: [], 2: [], 3: []}
     lines: list[str] = []
     for fam in families:
@@ -61,7 +61,7 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
             for px, py in pts:
                 if rng.random() > lerp(0.35, 0.8, params.density):
                     continue
-                near = 1 - min(1.0, abs(px - focus_x) / width * 1.6)
+                near = 1 - min(1.0, abs(px - fx) / width * 1.6)
                 r = lerp(0.6, 2.6, near) * rng.uniform(0.6, 1.4) * (1.6 if k == 3 else 1.0)
                 op = clamp(lerp(0.3, 1.0, near) * rng.uniform(0.5, 1.0))
                 dots.append(f'<circle cx="{f(px)}" cy="{f(py)}" r="{f(r)}" opacity="{op:.1f}"/>')
@@ -72,6 +72,33 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
     svg.group(layers[2], filter_id=svg.blur(2.0))
     svg.group(layers[1], filter_id=svg.glow(1.4, strength=0.8))
     svg.group(layers[0], filter_id=svg.glow(2.2, strength=1.2))
+
+    # the accent: one strand of the first family breaks its trend at the focus (a spike, then back), in the glow colour
+    if params.accent >= 0.05:
+        fam = families[0]
+        lift = (bottom - top) * lerp(0.12, 0.38, params.accent) * rng.choice((-1, 1))
+        width_k = width * lerp(0.05, 0.1, rng.random())
+        pts = []
+        x = -20.0
+        while x < width + 20:
+            y = mid + float(fam["offset"])  # type: ignore[arg-type]
+            for kx, p, a in fam["waves"]:  # type: ignore[attr-defined]
+                y += a * amp * math.sin(kx * x + p)
+            y += lift * math.exp(-(((x - fx) / width_k) ** 2))
+            pts.append((x, y))
+            x += 6
+        near_pts = [(px, py) for px, py in pts if abs(px - fx) < width * 0.3]
+        dots = [
+            f'<circle cx="{f(px)}" cy="{f(py)}" r="{f(lerp(2.2, 4.2, 1 - abs(px - fx) / (width * 0.3)))}"/>' for px, py in near_pts[::2]
+        ]
+        svg.group(
+            [
+                f'<path d="{path_d(pts[::2])}" fill="none" stroke="{pal.glow()}" stroke-width="{f(lerp(1.6, 3.2, params.accent))}" '
+                f'stroke-opacity="0.9"/>',
+                f'<g fill="{pal.glow()}">' + "".join(dots) + "</g>",
+            ],
+            filter_id=svg.glow(2.4, strength=lerp(1.0, 1.8, params.accent)),
+        )
 
     # a handful of bright sparks riding the core
     sparks = []

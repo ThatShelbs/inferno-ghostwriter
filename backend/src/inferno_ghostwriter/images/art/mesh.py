@@ -23,7 +23,7 @@ def network_mesh(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
     horizon = top + (bottom - top) * rng.uniform(0.08, 0.3)
     cam_h = rng.uniform(2.2, 3.4)
     fov = width * 0.62
-    cx = width * lerp(0.3, 0.7, params.focus)
+    cx = width * lerp(0.12, 0.88, params.focus)
     z_near, z_far = 1.3, 16.0
     amp = lerp(0.9, 2.0, params.energy) * rng.uniform(0.8, 1.2)
     focal_z = lerp(z_near, z_far, rng.uniform(0.18, 0.3))
@@ -83,6 +83,34 @@ def network_mesh(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
     lines, nodes = layers[0]
     svg.group(lines, filter_id=svg.glow(2.0, strength=0.8))
     svg.group(nodes, filter_id=svg.glow(4.0, strength=1.6))
+
+    # the focal row: the one nearest the focal distance, where hubs and the accent path live
+    jf = min(range(rows), key=lambda j: abs(math.log(grid[j][cols // 2][2] / focal_z)))
+    on_screen = [i for i in range(cols) if 0 < grid[jf][i][0] < width]
+    accent: list[str] = []
+    if params.accent >= 0.05 and len(on_screen) > 3:
+        # a lit path: a walk across the mesh near the focal distance, the route that matters
+        start = rng.choice(on_screen[: max(1, len(on_screen) // 3)])
+        length = max(3, int(len(on_screen) * lerp(0.25, 0.8, params.accent)))
+        j, path = jf, []
+        for i in range(start, min(cols, start + length)):
+            path.append(grid[j][i][:2])
+            j = max(1, min(rows - 2, j + rng.choice((-1, 0, 0, 1))))
+        d = "M" + " L".join(f"{f(x)},{f(y)}" for x, y in path)
+        accent.append(
+            f'<path d="{d}" fill="none" stroke="{pal.glow()}" stroke-width="{f(lerp(2.5, 5.0, params.accent))}" stroke-linejoin="round"/>'
+        )
+        accent += [f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(lerp(4, 8, params.accent))}" fill="{pal.glow()}"/>' for x, y in path]
+    hubs: list[str] = []
+    for k in range(min(params.inputs or 0, len(on_screen))):
+        i = on_screen[int((k + 0.5) / (params.inputs or 1) * len(on_screen))]
+        hx, hy, _ = grid[jf][i]
+        for nx, ny, _ in (grid[jf][max(0, i - 1)], grid[jf][min(cols - 1, i + 1)], grid[min(rows - 1, jf + 1)][i], grid[jf - 1][i]):
+            hubs.append(f'<line x1="{f(hx)}" y1="{f(hy)}" x2="{f(nx)}" y2="{f(ny)}" stroke="{pal.tone(0.95)}" stroke-width="2.6"/>')
+        hubs.append(f'<circle cx="{f(hx)}" cy="{f(hy)}" r="34" fill="none" stroke="{pal.tone(0.85)}" stroke-width="2" opacity="0.6"/>')
+        hubs.append(f'<circle cx="{f(hx)}" cy="{f(hy)}" r="15" fill="{pal.glow()}"/>')
+    svg.group(hubs, filter_id=svg.glow(3.0, strength=1.2))
+    svg.group(accent, filter_id=svg.glow(3.0, strength=1.4))
     # dust drifting in the air above the mesh
     dust = [
         f'<circle cx="{f(rng.uniform(0, width))}" cy="{f(rng.uniform(0, horizon + 80))}" r="{f(rng.uniform(0.6, 2.0))}" '

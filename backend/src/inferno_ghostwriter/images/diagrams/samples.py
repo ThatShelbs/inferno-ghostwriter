@@ -30,6 +30,7 @@ SAMPLES: dict[str, dict[str, Any]] = {
         "unit": "%",
         "center": "Recall",
         "highlight": 0,
+        "takeaway": "Gradient boosting wins recall by five points over the forest.",
         "alt": "Radial bars comparing the recall of five churn models; gradient boosting leads at 91%.",
     },
     "winner_card": {
@@ -54,6 +55,8 @@ SAMPLES: dict[str, dict[str, Any]] = {
             {"label": "Ship & monitor", "note": "Alert on drift before the dashboard goes stale."},
         ],
         "highlight": 3,
+        "edge_labels": ["scoped brief", "raw tables", "feature set", "approved model"],
+        "takeaway": "Validation is where forecasts are won or lost: give it the most time.",
         "alt": "Five steps of a forecasting project, from framing the question to monitoring drift.",
     },
     "layer_stack": {
@@ -66,6 +69,7 @@ SAMPLES: dict[str, dict[str, Any]] = {
             {"label": "Ingestion", "note": "Events, CRM and finance feeds land here"},
         ],
         "highlight": 1,
+        "takeaway": "The semantic layer is the one that stops two dashboards disagreeing.",
         "alt": "A modern data stack in five layers, from ingestion up to dashboards, with the semantic layer highlighted.",
     },
     "hub_spoke": {
@@ -80,6 +84,8 @@ SAMPLES: dict[str, dict[str, Any]] = {
             {"label": "Surveys", "note": "NPS and free-text answers"},
         ],
         "highlight": 1,
+        "edge_labels": ["nightly", "streaming", "hourly", "nightly", "weekly", "monthly"],
+        "takeaway": "Product events are the only source that arrives fast enough to act on.",
         "alt": "Six data sources feeding a central Customer 360 view.",
     },
     "matrix_2x2": {
@@ -99,6 +105,7 @@ SAMPLES: dict[str, dict[str, Any]] = {
             {"label": "Custom data lake", "x": 0.84, "y": 0.18},
         ],
         "highlight": 0,
+        "takeaway": "Start top-left: two quick wins pay for the first big bet.",
         "alt": "An effort versus impact matrix placing four analytics projects in quick wins, big bets, fill-ins and money pits.",
     },
     "timeline": {
@@ -112,6 +119,7 @@ SAMPLES: dict[str, dict[str, Any]] = {
             {"when": "2022", "label": "Chat interfaces", "note": "Everyone's parents try AI."},
         ],
         "highlight": 2,
+        "takeaway": "Transformers in 2017 made everything after it possible.",
         "alt": "A timeline of deep learning milestones from 2012 to 2022, with transformers highlighted.",
     },
     "venn": {

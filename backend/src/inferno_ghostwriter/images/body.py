@@ -273,6 +273,7 @@ class BodyRoom:
             pngs=[thumbnail_png(d.png) for _, d in options],
             references=[*(load_png(refs, 512) if refs else []), *([ctx.reference] if ctx.reference else [])],
             reference_note="the author's own diagrams: the quality and style to aim for",
+            kinds=[str(concepts[i].get("kind") or ctx.kind) for i, _ in options],
             usage=usage,
             post=post,
         )
@@ -451,7 +452,7 @@ class BodyRoom:
             purpose=ctx.purpose,
             idea=idea,
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
-            template_line=f"`{t.id}`: {t.name}. Use when {t.use_when}. Set `diagram.template` to `{t.id}`.",
+            template_line=f"`{t.id}`: {t.name}. Use when {t.use_when}. Looks like: {t.looks}. Set `diagram.template` to `{t.id}`.",
             context=ctx.context,
         )
         if ctx.reference is not None:

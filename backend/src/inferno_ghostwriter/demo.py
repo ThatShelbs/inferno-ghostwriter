@@ -574,7 +574,17 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         match = re.search(r"Format `([a-z0-9_]+)`", prompt)
         return meme_build_payload(match.group(1) if match else "classic_caption")
     if name == "DataArtSpec":
-        return {"engine": "fan_streams", "seed": 7, "density": 0.6, "focus": 0.5, "energy": 0.4, "inputs": 3, "outputs": 4}
+        return {
+            "engine": "fan_streams",
+            "seed": 7,
+            "density": 0.6,
+            "focus": 0.5,
+            "energy": 0.4,
+            "inputs": 3,
+            "outputs": 4,
+            "accent": 0.6,
+            "contrast": 0.6,
+        }
     if name == "PitchRanking":
         return pitch_ranking_payload(prompt)
     if name == "SheetVerdict":
@@ -591,6 +601,8 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
                     {"label": "Rollback", "note": "One click back"},
                 ],
                 "highlight": 2,
+                "edge_labels": ["scores", "safe outputs", "alerts"],
+                "takeaway": "Monitoring is the step that catches what evals missed.",
             },
             "caption": "The pre-launch loop",
         }

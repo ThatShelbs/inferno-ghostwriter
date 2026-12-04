@@ -1,4 +1,4 @@
-Fill the `$template` diagram for this spot of the post. Code draws it in the author's clean style (rounded cards, soft shadows, one color ramp); you supply only the words, numbers and emphasis.
+Fill the `$template` diagram for this spot of the post. Code draws it in the author's clean style (rounded cards, soft shadows, one color ramp, every word fitted to its box); you supply only the words, numbers and emphasis. A diagram earns its place when a skimmer who reads nothing else still leaves with the point.
 
 Post title: $title
 What this image is for: $purpose
@@ -11,7 +11,24 @@ $variation
 The template:
 $template_line
 
-Rules: labels are 1-4 words taken from the post, notes are one short line or empty, numbers only when the post gives them, and `highlight` the one item the reader should notice. Leave `title` empty (the caption carries it). Write `alt` (what it shows) and a short `caption` in the author's style.
+## How to fill it
+
+- **Items**: 4-6 is the sweet spot (3 looks thin, 7+ turns to wallpaper). Use the template's limits, but aim there.
+- **Labels**: 1-4 words, taken from the post, and parallel: every label the same kind of phrase (all verbs, "Pull the data", "Build features"; or all nouns, "Warehouse", "Semantic layer"). Never mix "Ingestion" with "We clean it".
+- **Notes**: give every item a note: one specific line (about 40-70 characters) with a detail from the post, a number, a tool, a consequence. A note that repeats its label ("Training: we train the model") is worse than none.
+- **Highlight**: always set `highlight` to the one item the post is really about (the bottleneck, the winner, the step people skip). Code draws it in solid color; without it every item shouts equally.
+- **Takeaway**: write `takeaway`, the one-line point a skimmer should leave with, drawn in a band under the diagram. A full claim of up to about 90 characters ("Most of the time goes into validation, not training"), never a label or a title ("The pipeline").
+- **Edge labels** (pipeline arrows, hub spokes): when what moves between parts matters, add 1-3 words per link ("raw tables", "nightly", "approved model"), in order; skip them when the links say nothing.
+- **Numbers**: only when the post gives them. Leave `title` empty (the caption carries it).
+
+## A good fill and a weak one
+
+Good (a pipeline for a post about forecasting):
+{"template": "pipeline", "steps": [{"label": "Frame the question", "note": "Write the decision the forecast will change."}, {"label": "Pull the data", "note": "Three years of daily sales, holidays flagged."}, {"label": "Build features", "note": "Lags, rolling means and one honest holdout."}, {"label": "Validate", "note": "Time-split folds; random folds leaked the future."}, {"label": "Ship & monitor", "note": "Alert on drift before the dashboard goes stale."}], "highlight": 3, "edge_labels": ["scoped brief", "raw tables", "feature set", "approved model"], "takeaway": "Validation is where forecasts are won or lost: it gets the most time."}
+
+Weak (the same idea): three steps, labels that are not parallel ("Data", "We build the features", "Model"), no notes, no highlight, no takeaway. It is correct and nobody remembers it.
+
+Write `alt` (what the diagram shows, in one sentence) and a short `caption` in the author's style.
 
 Text around where the image appears:
 <context>

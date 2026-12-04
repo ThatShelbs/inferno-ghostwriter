@@ -41,10 +41,11 @@ def _main_checkout() -> Path:
         return BACKEND.parent
 
 
-def _tile(job: tuple[str, int, str, float]) -> bytes:
-    engine, seed, scheme_id, density = job
+def _tile(job: tuple[str, int, str, float, float, float]) -> bytes:
+    engine, seed, scheme_id, density, accent, contrast = job
     scheme = palettes.from_id(scheme_id) or palettes.scheme()
-    svg = render_art(DataArtSpec(engine=engine, seed=seed, density=density), scheme)  # type: ignore[arg-type]
+    spec = DataArtSpec(engine=engine, seed=seed, density=density, accent=accent, contrast=contrast)  # type: ignore[arg-type]
+    svg = render_art(spec, scheme)
     png, _, _ = svg_to_png(svg, width=TILE_W)
     return png
 
@@ -79,12 +80,14 @@ def main() -> None:
     parser.add_argument("--seeds", nargs="*", type=int, default=[1, 2])
     parser.add_argument("--schemes", nargs="*", default=list(SCHEMES[:2]), help="ramp:surface ids")
     parser.add_argument("--density", type=float, default=0.6)
+    parser.add_argument("--accent", type=float, default=DataArtSpec.model_fields["accent"].default, help="0 = no accent")
+    parser.add_argument("--contrast", type=float, default=DataArtSpec.model_fields["contrast"].default, help="0 = no spotlight")
     parser.add_argument("--compare", action="store_true", help="add the reference images as the first row")
     parser.add_argument("--refs", type=Path, default=None, help="reference folder (default: examples/Data Art in the main checkout)")
     parser.add_argument("--out", type=Path, default=BACKEND / "data" / "art_gallery.png")
     args = parser.parse_args()
 
-    jobs = [(e, s, sc, args.density) for e in args.engine for sc in args.schemes for s in args.seeds]
+    jobs = [(e, s, sc, args.density, args.accent, args.contrast) for e in args.engine for sc in args.schemes for s in args.seeds]
     with ProcessPoolExecutor() as pool:
         tiles = list(pool.map(_tile, jobs))
 
@@ -106,7 +109,7 @@ def main() -> None:
 
     band_top = (TILE_H - TILE_W * 2 / 5) / 2
     for i, png in enumerate(tiles):
-        engine, seed, scheme_id, _ = jobs[i]
+        engine, seed, scheme_id, *_ = jobs[i]
         r, c = divmod(i, per_row)
         x, y = c * TILE_W, (row + r) * (TILE_H + LABEL_H)
         draw.text((x + 8, y + 5), f"{engine}  seed {seed}  {scheme_id}", fill="#eeeeee", font=font)
