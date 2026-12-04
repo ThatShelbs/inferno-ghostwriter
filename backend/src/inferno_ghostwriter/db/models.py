@@ -49,6 +49,8 @@ class Persona(SQLModel, table=True):
     default_image_priorities: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
     # Interview the author (3-5 questions for the brief) before writing each new post; off = write straight away.
     default_interview: bool = False
+    # How much the image rooms draw for this persona's posts ("lean" | "max"); "" = the app setting (Settings -> Images).
+    image_quality: str = ""
     # Voice profile version used for new posts; None = always the latest.
     pinned_voice_profile_version: int | None = None
     # One line that keeps a post's generated images looking like a set.
@@ -379,6 +381,8 @@ class ProjectImage(SQLModel, table=True):
     # Where a chart's numbers come from: real (its code ran on a real dataset), illustrative (made-up values that show
     # the idea) or post_numbers (the numbers the post states). "" for every other image.
     data_origin: str = ""
+    # The shape the author chose for an in-body image ("16:9", "3:2", "1:1", "4:5"); "" = the kind's own shape.
+    aspect: str = ""
 
 
 class ProjectReference(SQLModel, table=True):

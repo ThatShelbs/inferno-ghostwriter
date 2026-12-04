@@ -24,17 +24,19 @@ from uuid import uuid4
 from sqlalchemy import Engine
 from sqlmodel import Session, col, select
 
-from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.config import Settings, fanout, image_quality
 from inferno_ghostwriter.db import Persona, Project, ProjectImage
 from inferno_ghostwriter.experiments.models import MONTAGE_SLOT, Scenario
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
+from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import board, handson, kinds, raster, signals
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom
 from inferno_ghostwriter.images.codeblocks import code_before, replace_code
+from inferno_ghostwriter.images.diagrams import render_diagram
 from inferno_ghostwriter.images.handson import HandsOn
 from inferno_ghostwriter.images.memes import (
     ArtDirection,
@@ -50,7 +52,7 @@ from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom,
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.styles import BY_ID as OPENING_STYLES
 from inferno_ghostwriter.images.palettes import Scheme, brand_scheme, favored_ramp, from_id, house_ramp, scheme
-from inferno_ghostwriter.images.render import add_meme_text, svg_to_png
+from inferno_ghostwriter.images.render import add_meme_text, sanitize_svg, svg_to_png
 from inferno_ghostwriter.images.signals import ProgressSink, opening_note
 from inferno_ghostwriter.images.specs import ImageDescription, SvgMemeSpec
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
@@ -216,6 +218,24 @@ def remix_dimensions(image: ProjectImage) -> tuple[str, ...]:
     return remixing.dimensions_for(image.kind, style)
 
 
+def stored_svg(image: ProjectImage) -> str | None:
+    """The SVG Claude drew for the picture on show (an in-body SVG or an SVG opening image), else None."""
+    if image.provider != "claude-svg" or not image.spec:
+        return None
+    if image.spec.lstrip().startswith("<"):
+        return image.spec if image.kind not in ("hero", "meme") else None
+    if image.kind == "hero" and (state := load_opening_state(image.spec)) is not None:
+        svg = state.get("svg")
+        return svg if isinstance(svg, str) and svg.strip() else None
+    return None
+
+
+def has_svg(image: ProjectImage) -> bool:
+    """Whether the picture on show can be downloaded as SVG (``ImageService.svg_source``): Claude's own SVG, or a
+    code-drawn diagram. Paintings, charts, memes (their words are set by code on the picture), art and uploads cannot."""
+    return image.status == "ready" and (stored_svg(image) is not None or (image.provider == "claude-diagram" and bool(image.spec)))
+
+
 # Kinds GPT may recreate from an upload, and the size it paints (None = the upload's own shape).
 ADOPT_PAINT: dict[str, tuple[int, int] | None] = {"illustration": (1600, 900), "icon": (768, 768), "hero": (1600, 900), "meme": None}
 
@@ -305,60 +325,62 @@ class ImageService:
             makers[provider] = MODEL_IDS.get(lead, self.settings.model)  # type: ignore[call-overload]
         _makers.set(makers)
         reporting = signals.report_to(progress)
-        try:
-            if image.kind == "hands_on_viz":
-                # No pitches or judging: the picture is whatever the code above it draws.
-                updates = await self._hands_on(image, persona=persona, markdown=markdown, instruction=instruction, usage=usage)
-                if instruction.strip():
+        # A persona may have its own image quality (lean or max): it sets how much this image's room draws.
+        with image_quality(getattr(persona, "image_quality", "") or None):
+            try:
+                if image.kind == "hands_on_viz":
+                    # No pitches or judging: the picture is whatever the code above it draws.
+                    updates = await self._hands_on(image, persona=persona, markdown=markdown, instruction=instruction, usage=usage)
+                    if instruction.strip():
+                        updates["edits"] = [*(image.edits or []), instruction.strip()][-MAX_EDIT_NOTES:]
+                elif instruction.strip():
+                    updates = await self._edit(
+                        image, persona=persona, title=title, markdown=markdown, instruction=instruction, brand_kit=brand_kit, usage=usage
+                    )
                     updates["edits"] = [*(image.edits or []), instruction.strip()][-MAX_EDIT_NOTES:]
-            elif instruction.strip():
-                updates = await self._edit(
-                    image, persona=persona, title=title, markdown=markdown, instruction=instruction, brand_kit=brand_kit, usage=usage
-                )
-                updates["edits"] = [*(image.edits or []), instruction.strip()][-MAX_EDIT_NOTES:]
-            elif self._adoptable(image) and not (rethink or pitch or concept is not None or format is not None):
-                # Redraw of the author's own picture: draw it again in the post's style, from the picture itself.
-                updates = await self._adopt(
-                    image, persona=persona, title=title, markdown=markdown, instruction=note.strip(), brand_kit=brand_kit, usage=usage
-                )
-            else:
-                if concept is not None and concept_edit:
-                    image = self._with_edited_pitch(image, concept, concept_edit)
-                updates = await self._produce(
-                    image,
-                    persona=persona,
-                    title=title,
-                    markdown=markdown,
-                    voice_profile=voice_profile,
-                    redraw=redraw,
-                    rethink=rethink,
-                    brand_kit=brand_kit,
-                    concept=concept,
-                    format=format,
-                    note=note.strip(),
-                    tweaks=tweaks,
-                    improve=improve,
-                    remix=remix,
-                    pitch=pitch,
-                    usage=usage,
-                )
-                if concept is not None and concept_edit and image.kind not in ("hero", "meme") and "ideas" not in updates:
-                    # The changed idea is saved with the picture (a body image keeps its ideas apart from its spec).
-                    updates["ideas"] = image.ideas
-            if updates.get("file_name") and "finalists" not in updates and image.finalists:
-                updates["finalists"] = self._refreshed_finalists(image, updates)
-            updates["status"] = "ready"
-            updates["error"] = None
-        except (ImageProviderError, LLMError) as exc:
-            updates = {"status": "error", "error": str(exc)}
-        except Exception as exc:
-            # One broken image must never take down the post (or leave a spinner running forever).
-            log.exception("Image %s failed", image_id)
-            tb = traceback.extract_tb(exc.__traceback__)
-            where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
-            updates = {"status": "error", "error": f"Could not create this image ({exc!r}{where}). Click Redraw to try again."}
-        finally:
-            signals.stop_reporting(reporting)
+                elif self._adoptable(image) and not (rethink or pitch or concept is not None or format is not None):
+                    # Redraw of the author's own picture: draw it again in the post's style, from the picture itself.
+                    updates = await self._adopt(
+                        image, persona=persona, title=title, markdown=markdown, instruction=note.strip(), brand_kit=brand_kit, usage=usage
+                    )
+                else:
+                    if concept is not None and concept_edit:
+                        image = self._with_edited_pitch(image, concept, concept_edit)
+                    updates = await self._produce(
+                        image,
+                        persona=persona,
+                        title=title,
+                        markdown=markdown,
+                        voice_profile=voice_profile,
+                        redraw=redraw,
+                        rethink=rethink,
+                        brand_kit=brand_kit,
+                        concept=concept,
+                        format=format,
+                        note=note.strip(),
+                        tweaks=tweaks,
+                        improve=improve,
+                        remix=remix,
+                        pitch=pitch,
+                        usage=usage,
+                    )
+                    if concept is not None and concept_edit and image.kind not in ("hero", "meme") and "ideas" not in updates:
+                        # The changed idea is saved with the picture (a body image keeps its ideas apart from its spec).
+                        updates["ideas"] = image.ideas
+                if updates.get("file_name") and "finalists" not in updates and image.finalists:
+                    updates["finalists"] = self._refreshed_finalists(image, updates)
+                updates["status"] = "ready"
+                updates["error"] = None
+            except (ImageProviderError, LLMError) as exc:
+                updates = {"status": "error", "error": str(exc)}
+            except Exception as exc:
+                # One broken image must never take down the post (or leave a spinner running forever).
+                log.exception("Image %s failed", image_id)
+                tb = traceback.extract_tb(exc.__traceback__)
+                where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
+                updates = {"status": "error", "error": f"Could not create this image ({exc!r}{where}). Click Redraw to try again."}
+            finally:
+                signals.stop_reporting(reporting)
         saved = self._save(image_id, updates)
         if (
             saved.kind == "hands_on_viz"
@@ -895,12 +917,12 @@ class ImageService:
             drawn = await self.body.draw({**base, "kind": format}, ctx, variation, usage)
             # No stored idea is on show any more (the board stops marking the old one).
             return drawn, ({"ideas": {**ideas, "chosen": None}} if ideas else {})
-        fresh_room = self.settings.image_body_candidates > 1 and not image.builds_on
+        fresh_room = fanout(self.settings).body_candidates > 1 and not image.builds_on
         if redraw and not rethink and image.provider == raster.PROVIDER:
             # A painting is painted again from its prompt, with the redraw's critique and twist; Claude draws it
             # instead only when painting is unavailable.
             try:
-                return await self.body.repaint(image.spec, variation, None, usage), {}
+                return await self.body.repaint(image.spec, variation, None, usage, aspect=ctx.aspect), {}
             except ImageProviderError:
                 pass
         if redraw and not rethink and stored and isinstance(stored.get("chosen"), int):
@@ -1029,6 +1051,7 @@ class ImageService:
             seed=seed,
             # The author's style reference; else, for an image that builds on an upload, that picture.
             reference=art.reference if art.reference is not None else self._upload_base(image),
+            aspect=image.aspect if shapes.accepts(image.kind) else "",
         )
 
     def _upload_base(self, image: ProjectImage) -> bytes | None:
@@ -1054,6 +1077,19 @@ class ImageService:
             ).first()
         found = from_id(str((load_opening_state(hero.spec) or {}).get("scheme") or "")) if hero else None
         return scheme(favored_ramp(found.ramp_id if found is not None else None, project_id), "white")
+
+    def svg_source(self, image: ProjectImage, brand_kit: dict[str, Any] | None = None) -> str | None:
+        """The picture on show as a sanitized SVG document, or None when it was not drawn from SVG (see ``has_svg``).
+        A code-drawn diagram is laid out again from its filled template in the post's colors (no model call)."""
+        if not has_svg(image):
+            return None
+        svg = stored_svg(image)
+        if svg is None:
+            try:
+                svg = render_diagram(json.loads(image.spec), self._post_scheme(image.project_id, brand_palette(brand_kit)))
+            except (ValueError, KeyError, TypeError):
+                return None
+        return sanitize_svg(svg)
 
     async def _edit(
         self,

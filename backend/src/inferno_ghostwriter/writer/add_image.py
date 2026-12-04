@@ -17,6 +17,7 @@ from sqlmodel import Session, col, select
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.db import Persona, Project, ProjectImage, Sample
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageService
+from inferno_ghostwriter.images.codeblocks import Block
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLM
 from inferno_ghostwriter.prompts import render
@@ -81,6 +82,49 @@ def _keep_before_meme(markdown: str, tag: str) -> str:
 
 def _tidy(markdown: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", markdown).strip() + "\n"
+
+
+def remove_placeholder(markdown: str, tag: str) -> str:
+    """The post without ``tag`` (an image placeholder on its own line); the paragraphs around it close up."""
+    lines = [line for line in markdown.split("\n") if line.strip() != tag]
+    return _tidy("\n".join(lines))
+
+
+def _safe_gap(blocks: list[Block], index: int) -> bool:
+    """Whether an image may follow this block: after prose (not a lead-in), code, a list, a table or a quote, and
+    never between code and the picture it draws (a hands-on chart sits right under its code)."""
+    block = blocks[index]
+    if block.kind in _SKIP or block.kind == "html":
+        return False
+    if block.kind == "code" and index + 1 < len(blocks) and blocks[index + 1].kind == "image":
+        return False
+    return not (block.kind == "prose" and _is_leadin(block.text))
+
+
+def move_placeholder(markdown: str, tag: str, direction: str) -> str | None:
+    """Move ``tag`` to the previous (``up``) or next (``down``) safe break: after a whole block, never right after a
+    heading, another image or a lead-in, never before the opening image or after the closing meme. None when the image
+    cannot go further that way (or is not in the post)."""
+    lines = markdown.split("\n")
+    at = next((i for i, line in enumerate(lines) if line.strip() == tag), None)
+    if at is None:
+        return None
+    rest = lines[:at] + lines[at + 1 :]
+    blocks = _blocks(rest)
+    # The block the image sits after (-1: none before it).
+    current = max((i for i, b in enumerate(blocks) if b.end < at), default=-1)
+    hero = max((i for i, b in enumerate(blocks) if b.text.strip() == "{{image:hero}}"), default=-1)
+    meme = next((i for i, b in enumerate(blocks) if b.text.strip() == "{{image:meme}}"), len(blocks))
+    gaps = [i for i in range(len(blocks)) if hero < i < meme and _safe_gap(blocks, i)]
+    if direction == "up":
+        target = max((i for i in gaps if i < current), default=None)
+    else:
+        target = min((i for i in gaps if i > current), default=None)
+    if target is None:
+        return None
+    end = blocks[target].end
+    rest[end + 1 : end + 1] = ["", tag, ""]
+    return _tidy("\n".join(rest))
 
 
 def next_slot_id(taken: set[str]) -> str:

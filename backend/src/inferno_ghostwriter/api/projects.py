@@ -32,6 +32,7 @@ from inferno_ghostwriter.api.schemas import (
     InterviewIn,
     JobOut,
     LinkedInPostOut,
+    MoveImageIn,
     OpeningCatalogOut,
     OpeningStyleOut,
     PickIn,
@@ -61,7 +62,8 @@ from inferno_ghostwriter.evolution import change_stage, edit_rate, start_analysi
 from inferno_ghostwriter.experiments.models import Experiment, Scenario, default_scenarios
 from inferno_ghostwriter.experiments.service import rerun as rerun_experiment
 from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post, missing_alt
-from inferno_ghostwriter.images import ImageProviderError, priorities, raster
+from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, kinds, priorities, raster
+from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
 from inferno_ghostwriter.images.render import upload_to_png
@@ -90,7 +92,7 @@ from inferno_ghostwriter.writer import (
     tweak_post,
     word_count,
 )
-from inferno_ghostwriter.writer.add_image import add_image_at
+from inferno_ghostwriter.writer.add_image import add_image_at, move_placeholder, remove_placeholder
 from inferno_ghostwriter.writer.chart_data import NEEDS_CODE_SETTING, switch_charts, undo_switch
 from inferno_ghostwriter.writer.image_text import (
     ImageSnapshot,
@@ -496,6 +498,33 @@ def _drop_added_image(session: Session, services: Services, project: Project, sl
     project.plan = plan
 
 
+def _bring_back_image(session: Session, project: Project, removed: dict[str, Any]) -> None:
+    """Put back an image the author removed (its row as it was and its plan slot). The caller commits."""
+    row, slot = dict(removed.get("row") or {}), removed.get("slot")
+    slot_id = str(row.get("slot_id") or "")
+    if not slot_id:
+        return
+    taken = session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id, ProjectImage.slot_id == slot_id)).first()
+    if taken is None:
+        row.pop("id", None)
+        session.add(ProjectImage.model_validate({**row, "project_id": project.id}))
+    plan = dict(project.plan or {})
+    slots = list(plan.get("image_slots") or [])
+    if isinstance(slot, dict) and not any(s.get("slot_id") == slot_id for s in slots):
+        plan["image_slots"] = [*slots, slot]
+        project.plan = plan
+
+
+def _reorder_images(session: Session, project: Project) -> None:
+    """Number the post's images in the order their placeholders appear in the text. The caller commits."""
+    order = {slot: i for i, slot in enumerate(PLACEHOLDER_RE.findall(project.markdown or ""))}
+    for row in session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id)):
+        position = order.get(row.slot_id, len(order) + row.position)
+        if row.position != position:
+            row.position = position
+            session.add(row)
+
+
 @router.post("/projects/{project_id}/revisions/{index}/restore", response_model=ProjectOut)
 def restore_revision(project_id: int, index: int, session: SessionDep, services: ServicesDep) -> ProjectOut:
     """Bring back an earlier text version; the current text becomes a version too, so this can be undone."""
@@ -513,8 +542,12 @@ def restore_revision(project_id: int, index: int, session: SessionDep, services:
     for added in [entry["added_slot"]] if entry.get("added_slot") else entry.get("added_slots") or []:
         # The text from before an image was added: the image goes too, or its placeholder would come straight back.
         _drop_added_image(session, services, project, str(added))
+    if isinstance(entry.get("removed_image"), dict):
+        # The text from before an image was removed: the image comes back with it (its files were kept).
+        _bring_back_image(session, project, entry["removed_image"])
     push_revision(project, f"Before restoring: {entry.get('label', '')}", "restore")
     project.markdown = finish_text(str(entry.get("markdown", "")), project.plan)
+    _reorder_images(session, project)
     title, subtitle = split_title(project.markdown)
     project.title = title or str(entry.get("title", "")) or project.title
     project.subtitle = subtitle or str(entry.get("subtitle", "")) or project.subtitle
@@ -731,6 +764,13 @@ async def redraw_image(image_id: int, body: RedrawIn, session: SessionDep, servi
     ``note`` steers the redraw in the author's words."""
     image = image_or_404(session, image_id)
     _check_slot_inputs(image, tweaks=body.tweaks, format=body.format, concept=body.concept, pitch_hook=body.pitch_hook)
+    if body.aspect is not None and body.aspect != image.aspect:
+        if body.aspect and (not shapes.accepts(image.kind) or image.provider == "upload"):
+            raise HTTPException(422, "This image keeps its own shape.")
+        await _require_model(services, body.model)
+        image.aspect = body.aspect
+        session.add(image)
+        session.commit()
     return await _image_job(
         services,
         session,
@@ -838,6 +878,84 @@ def finalist_file(image_id: int, index: int, session: SessionDep, services: Serv
     if not 0 <= index < len(finalists):
         raise HTTPException(404, "No such finalist.")
     return _image_file(services, image, finalists[index].get("file_name"))
+
+
+@router.get("/images/{image_id}/svg")
+def image_svg(image_id: int, session: SessionDep, services: ServicesDep) -> Response:
+    """The picture on show as SVG (Claude's own SVG, or a code-drawn diagram laid out again); 404 when it has none."""
+    image = image_or_404(session, image_id)
+    project = project_or_404(session, image.project_id)
+    svg = services.images.svg_source(image, project.brand_kit)
+    if svg is None:
+        raise HTTPException(404, "This picture has no SVG source: download the PNG instead.")
+    name = f"{image.slot_id or 'image'}.svg"
+    return Response(svg, media_type="image/svg+xml", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _image_text_change(session: Session, services: Services, image: ProjectImage) -> Project:
+    """The post an image's placement is about to change in, once nothing else is changing it (409 otherwise)."""
+    project = project_or_404(session, image.project_id)
+    if not project.markdown:
+        raise HTTPException(409, "Generate the post first.")
+    _check_no_open_test(session, image.project_id)
+    if services.jobs.active_for(project_id=image.project_id):
+        raise HTTPException(409, "Images or text of this post are still being worked on. Wait for that to finish.")
+    if image.kind in ("hero", "meme") or image.slot_id in ("hero", "meme"):
+        raise HTTPException(422, "The opening image and the closing meme stay where they are.")
+    return project
+
+
+def _store_text(session: Session, project: Project, markdown: str) -> None:
+    """Save the post's new text (the caller pushed the undo point) with fresh measures and image order. Commits."""
+    project.markdown = markdown
+    voice_profile = current_voice_profile(session, project.persona_id)
+    if voice_profile is not None:
+        project.fidelity = measure(project.markdown, voice_profile.baseline_stylometrics)
+    _reorder_images(session, project)
+    project.updated_at = utcnow()
+    session.add(project)
+    session.commit()
+    session.refresh(project)
+
+
+@router.delete("/images/{image_id}", response_model=ProjectOut)
+def remove_image(image_id: int, session: SessionDep, services: ServicesDep) -> ProjectOut:
+    """Take an in-body image out of the post: its placeholder, plan slot and row. One undo point in the text history:
+    restoring it brings the image back as it was (its files are kept)."""
+    image = image_or_404(session, image_id)
+    project = _image_text_change(session, services, image)
+    slot_id = image.slot_id
+    plan = dict(project.plan or {})
+    slots = list(plan.get("image_slots") or [])
+    slot = next((s for s in slots if s.get("slot_id") == slot_id), None)
+    push_revision(project, f"Before removing an image ({kinds.label(image.kind)})", "image")
+    if project.revisions:
+        removed = {"row": image.model_dump(exclude={"project_id"}), "slot": slot}
+        project.revisions = [{**project.revisions[0], "removed_image": removed}, *project.revisions[1:]]
+    plan["image_slots"] = [s for s in slots if s.get("slot_id") != slot_id]
+    project.plan = plan
+    for other in session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id, ProjectImage.builds_on == slot_id)):
+        other.builds_on = ""  # it keeps its picture and stands alone
+        session.add(other)
+    session.delete(image)
+    session.flush()
+    _store_text(session, project, finish_text(remove_placeholder(project.markdown, f"{{{{image:{slot_id}}}}}"), plan))
+    return project_out(session, project, services)
+
+
+@router.post("/images/{image_id}/move", response_model=ProjectOut)
+def move_image(image_id: int, body: MoveImageIn, session: SessionDep, services: ServicesDep) -> ProjectOut:
+    """Move an in-body image up or down the post to the next safe paragraph break (one undo point in the text history)."""
+    image = image_or_404(session, image_id)
+    project = _image_text_change(session, services, image)
+    if image.kind == "hands_on_viz":
+        raise HTTPException(422, "A hands-on chart stays under the code that draws it. Move the code instead.")
+    moved = move_placeholder(project.markdown, f"{{{{image:{image.slot_id}}}}}", body.direction)
+    if moved is None:
+        raise HTTPException(409, f"This image cannot move further {body.direction}.")
+    push_revision(project, f"Before moving an image {body.direction} ({kinds.label(image.kind)})", "image")
+    _store_text(session, project, finish_text(moved, project.plan))
+    return project_out(session, project, services)
 
 
 @router.get("/image-formats", response_model=list[ImageFormatOut])

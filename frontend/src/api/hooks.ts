@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { EMPTY_CATALOG } from '../lib/formula'
 import type { ReferenceKind } from '../lib/references'
@@ -671,6 +671,19 @@ export const useImageFormats = (room: string, kind: string, enabled = true) =>
     enabled,
   })
 
+/** Each image's concept menu at once (the same cached queries `useImageFormats` makes), keyed by image id. */
+export function useSlotFormats(slots: { id: number; room: string; kind: string }[], enabled = true): Map<number, ImageFormatOut[] | undefined> {
+  const results = useQueries({
+    queries: slots.map(({ room, kind }) => ({
+      queryKey: keys.imageFormats(room, kind),
+      queryFn: () => api.get<ImageFormatOut[]>(`/api/image-formats?room=${encodeURIComponent(room)}&kind=${encodeURIComponent(kind)}`),
+      staleTime: Infinity,
+      enabled,
+    })),
+  })
+  return new Map(slots.map((slot, i) => [slot.id, Array.isArray(results[i]?.data) ? results[i].data : undefined]))
+}
+
 /** What a redraw can change (colors, cast, staging, medium); it never changes while the app runs. */
 export const useRemixOptions = (enabled = true) =>
   useQuery({ queryKey: keys.remixOptions, queryFn: () => api.get<RemixDimensionOut[]>('/api/remix-options'), staleTime: Infinity, enabled })
@@ -746,6 +759,8 @@ export interface RedrawPicks {
   pitchHook?: string
   /** The author's changes to the idea before it is drawn ("Adjust" on the board). */
   conceptEdit?: { hook?: string; concept?: string; words?: string[] }
+  /** The shape of an in-body image ('' = its kind's own); left out, it keeps the shape it has. */
+  aspect?: NonNullable<RedrawIn['aspect']>
 }
 
 /**
@@ -790,7 +805,18 @@ export function useImageMutations(projectId: number) {
           pitch: picks.pitch ?? false,
           pitch_hook: picks.pitchHook ?? null,
           concept_edit: picks.conceptEdit ?? null,
+          aspect: picks.aspect ?? null,
         }),
+    }),
+    /** Take an in-body image out of the post (one undo point in the text history; restoring it brings the image back). */
+    remove: useMutation({
+      mutationFn: (id: number) => api.del<ProjectOut>(`/api/images/${id}`),
+      onSuccess: (project: ProjectOut) => qc.setQueryData(keys.project(projectId), project),
+    }),
+    /** Move an in-body image to the previous or next safe paragraph break (one undo point in the text history). */
+    move: useMutation({
+      mutationFn: ({ id, direction }: { id: number; direction: 'up' | 'down' }) => api.post<ProjectOut>(`/api/images/${id}/move`, { direction }),
+      onSuccess: (project: ProjectOut) => qc.setQueryData(keys.project(projectId), project),
     }),
     /**
      * Switch charts between real data (example code run on a real dataset) and illustrative data (made-up values).

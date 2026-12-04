@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images.base import feed_strip, thumbnail_png
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, T, UsageSink
@@ -195,7 +195,8 @@ async def _review(
 def to_refine(scores: Sequence[float], ranked: Sequence[int], settings: Settings) -> list[int]:
     """The judge's best candidates worth another build with its fix: the top ``image_refine``, and only those
     scoring below ``image_refine_below`` (a picture that already works is shown as built)."""
-    return [k for k in ranked[: max(0, settings.image_refine)] if scores[k] < settings.image_refine_below]
+    fan = fanout(settings)
+    return [k for k in ranked[: max(0, fan.refine)] if scores[k] < fan.refine_below]
 
 
 def _blend(primary: float | None, guests: list[float], default: float) -> float:

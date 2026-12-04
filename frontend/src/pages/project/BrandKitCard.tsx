@@ -9,6 +9,7 @@ import { useJob } from '../../api/useJob'
 import { textSyncNote, type TextSyncNote } from '../../lib/textSync'
 import { BrandKitFields } from '../../components/BrandKitFields'
 import { brandKitOf, isEmptyBrandKit } from '../../lib/brandKit'
+import { drawable } from '../../lib/studio'
 import { Button, Card, Dialog, Notice, ProgressBar } from '../../components/ui'
 import { ImageStudio } from './ImageStudio'
 
@@ -21,6 +22,9 @@ export function BrandKitCard({ project, disabled }: { project: ProjectOut; disab
   const persona = personas.find((p) => p.id === project.persona_id)
   const [open, setOpen] = useState(false)
   const [studio, setStudio] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  // The images a plain redraw-all touches (uploads and hands-on charts are left alone).
+  const drawn = drawable(project.images ?? []).length
   const [kit, setKit] = useState(() => brandKitOf(project.brand_kit))
   const [jobId, setJobId] = useState<string | null>(null)
   const [textNote, setTextNote] = useState<TextSyncNote | null>(null)
@@ -106,7 +110,14 @@ export function BrandKitCard({ project, disabled }: { project: ProjectOut; disab
           <Button size="sm" variant="secondary" icon={<Wand2 className="size-4" />} disabled={disabled} onClick={() => setStudio(true)}>
             Image studio
           </Button>
-          <Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} disabled={disabled} loading={redrawAll.isPending} onClick={redraw}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<RefreshCw className="size-4" />}
+            disabled={disabled || drawn === 0}
+            loading={redrawAll.isPending}
+            onClick={() => setConfirm(true)}
+          >
             Redraw all images
           </Button>
         </div>
@@ -135,7 +146,31 @@ export function BrandKitCard({ project, disabled }: { project: ProjectOut; disab
       {restoreRevision.error && <Notice tone="error">{errorText(restoreRevision.error)}</Notice>}
       {redrawAll.error && <Notice tone="error">{errorText(redrawAll.error)}</Notice>}
 
-      <ImageStudio open={studio} onClose={() => setStudio(false)} project={project} onStarted={start} />
+      <ImageStudio open={studio} onClose={() => setStudio(false)} project={project} onStarted={start} running={!!jobId} />
+
+      <Dialog open={confirm} onClose={() => setConfirm(false)} title={`Redraw all ${drawn} ${drawn === 1 ? 'image' : 'images'}?`}>
+        <div className="space-y-4">
+          <p className="text-sm">
+            Every image Claude drew is drawn again, keeping its idea and taking the current look. Uploads and hands-on charts stay as they are. Earlier versions
+            stay under Versions on each image.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="flame"
+              icon={<RefreshCw className="size-4" />}
+              onClick={() => {
+                setConfirm(false)
+                redraw()
+              }}
+            >
+              Redraw {drawn} {drawn === 1 ? 'image' : 'images'}
+            </Button>
+            <Button variant="secondary" onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+          </div>
+        </div>
+      </Dialog>
 
       <Dialog open={open} onClose={() => setOpen(false)} title="Image brand kit">
         <div className="space-y-5">

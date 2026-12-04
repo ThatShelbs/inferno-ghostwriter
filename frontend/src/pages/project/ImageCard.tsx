@@ -1,20 +1,51 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Database, Dices, FlaskConical, History, ImagePlus, Layers, Lightbulb, PencilLine, SkipForward, Type, Undo2, Wand2 } from 'lucide-react'
-import { useRef, useState } from 'react'
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  Code2,
+  Database,
+  Dices,
+  Download,
+  FlaskConical,
+  History,
+  ImagePlus,
+  Layers,
+  Lightbulb,
+  Maximize2,
+  MoreHorizontal,
+  PencilLine,
+  SkipForward,
+  Trash2,
+  Type,
+  Undo2,
+  Wand2,
+} from 'lucide-react'
+import { useId, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 
 import { errorText } from '../../api/client'
-import { keys, useImageFormats, useImageJobs, useImageModels, useImageMutations, useProjectMutations, useRemixOptions, useSettings, type RedrawPicks } from '../../api/hooks'
+import {
+  keys,
+  useImageFormats,
+  useImageJobs,
+  useImageModels,
+  useImageMutations,
+  useProjectMutations,
+  useRemixOptions,
+  useSettings,
+  type RedrawPicks,
+} from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import { useJob } from '../../api/useJob'
-import { Badge, Button, Notice, Spinner } from '../../components/ui'
+import { Badge, Button, Dialog, Menu, Notice, Spinner, type MenuItem } from '../../components/ui'
 import { fullCaption } from '../../lib/article'
 import { cx } from '../../lib/cx'
-import { dataBadge, isSwitchableChart, kindLabel } from '../../lib/imageRoom'
+import { canMove, canRemove, currentVersion, dataBadge, isSwitchableChart, kindLabel } from '../../lib/imageRoom'
 import { buildOnChoices, dependentsOf, remixTwists } from '../../lib/remix'
 import { skippedNote, textSyncNote, type TextSyncNote } from '../../lib/textSync'
 import { FinalistStrip } from './FinalistStrip'
-import { BuildOnDialog, CaptionDialog, EditDialog, VersionsDialog } from './ImageDialogs'
+import { BuildOnDialog, CaptionDialog, EditDialog, RemoveDialog, VersionsDialog } from './ImageDialogs'
 import { ImageRoomDialog, type PitchEdit } from './ImageRoomDialog'
 import { RedrawDialog } from './RedrawDialog'
 import { WordsDialog } from './WordsDialog'
@@ -30,12 +61,13 @@ const HANDS_ON_LIBRARY: Record<string, string> = {
   pandas: 'pandas',
 }
 
-type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'build' | null
+type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'build' | 'full' | 'remove' | null
 
 /**
- * One image in the post. Every image, whatever its kind, has the same tools: Ideas (its room), Redraw (one click, or
- * with options), Edit, Words (when it has text), Replace, Versions, Builds on (in-body images) and Caption, plus the
- * finalist strip. An upload has them too: it is recreated from its picture when it is edited or redrawn.
+ * One image in the post. Every image, whatever its kind, has the same tools. The row under it keeps the three
+ * everyday ones (Ideas, Redraw with its options, Edit); the rest sit in More: Words (when it has text), Replace,
+ * Versions, Builds on (in-body images), Caption, the chart-data switch, Download, View full size, Move and Remove.
+ * An upload has them too: it is recreated from its picture when it is edited or redrawn.
  */
 export function ImageCard({ projectId, image, images = [] }: { projectId: number; image: ImageOut; images?: ImageOut[] }) {
   const qc = useQueryClient()
@@ -47,27 +79,30 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   const models = useImageModels()
   const [jobId, setJobId] = useState<string | null>(null)
   const [open, setOpen] = useState<Open>(null)
-  const fileInput = useRef<HTMLInputElement>(null)
+  // The hidden file input behind Replace (found by id: the menu item is built during render, where refs are off limits).
+  const fileId = useId()
+  const pickFile = () => (document.getElementById(fileId) as HTMLInputElement | null)?.click()
   const [textNote, setTextNote] = useState<TextSyncNote | null>(null)
   // Set when a redraw of this image leaves the images that build on it drawn from its old version.
   const [unmatched, setUnmatched] = useState(false)
   // What the running job is doing, in the author's words ("Drawing that idea…").
   const [action, setAction] = useState('')
-  // A new version was just made: one click brings the previous one back (no model call).
-  const [undoable, setUndoable] = useState(false)
+  // A new version was just put on show: one click brings back the one before it (no model call). Every way of
+  // changing the picture (a redraw, a restore from Versions or the ideas board, a finalist, an upload) offers it.
+  const [undoTo, setUndoTo] = useState<number | null>(null)
+  // The version on show when the running job started (its Undo goes back to it).
+  const [before, setBefore] = useState(-1)
   // Why the last job failed (kept after it ends, e.g. the server restarted mid-job and the job was lost).
   const [jobError, setJobError] = useState<string | null>(null)
   // A chart switch is undone through the post's text versions (text, picture and the slot's kind together): which one.
   const [undoRevision, setUndoRevision] = useState<number | null>(null)
-  // Whether the job being followed made a new version (a text-only job after a restore does not).
-  const undoAfterJob = useRef(true)
   const job = useJob(jobId, (state) => {
     setJobId(null)
     setJobError(state.status === 'failed' ? state.error || 'Something went wrong. Try again.' : null)
     const switched = state.result?.undo === 'revision'
     setTextNote(textSyncNote(state, switched ? 'Use Undo below.' : undefined))
     setUnmatched(((state.result?.dependents as string[] | undefined) ?? []).length > 0)
-    setUndoable(state.status === 'succeeded' && undoAfterJob.current)
+    setUndoTo(state.status === 'succeeded' && before >= 0 ? before : null)
     setUndoRevision(switched && state.status === 'succeeded' ? Math.max(0, Number(state.result?.undo_revisions ?? 1) - 1) : null)
     void qc.invalidateQueries({ queryKey: keys.project(projectId) })
   })
@@ -85,6 +120,8 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     mutations.update,
     mutations.chartData,
     restoreRevision,
+    mutations.move,
+    mutations.remove,
   ]
   // A job started elsewhere that is drawing this image: Image studio, Redraw all, or this card before a reload.
   const elsewhere = useImageJobs(projectId).data?.find((j) => j.id !== jobId && j.image_ids.includes(image.id))
@@ -111,29 +148,31 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     const other = images.find((i) => i.slot_id === slotId)
     return other ? `${kindLabel(other)} "${other.caption || other.purpose}"` : slotId
   }
+  const shown = currentVersion(image)
   const started = (label: string) => (j: { id: string }) => {
     setAction(label)
-    setUndoable(false)
-    setJobError(null)
+    setUndoTo(null)
     setUndoRevision(null)
+    setJobError(null)
     setTextNote(null)
-    undoAfterJob.current = true
+    setBefore(shown)
     setJobId(j.id)
   }
-  // A change made with no job (Replace, a finalist, a restored version, Words) answers with the image; when what it shows
-  // changed, the text around it is matched in a job the card follows like a redraw.
-  const followed = (label: string, undo: boolean) => (out: ImageOut) => {
-    setUndoable(undo)
+  // A change that is saved at once (no job): its Undo goes back to the version on show before it. When what the
+  // picture shows changed, the server matches the text around it in a job the card follows like a redraw.
+  const followed = (label: string, from: number) => (out: ImageOut) => {
+    setUndoTo(from >= 0 ? from : null)
     setUndoRevision(null)
     setTextNote(skippedNote(out.text_skipped ?? ''))
     if (out.text_job_id) {
-      undoAfterJob.current = undo
+      setBefore(from)
       setAction(label)
       setJobId(out.text_job_id)
     }
   }
-  const redraw = (rethink: boolean, picks: RedrawPicks = {}, label = upload ? 'Recreating your picture…' : 'Redrawing…') => {
-    setOpen(null)
+  /** Start a redraw. `keepOpen` leaves the ideas board open, so the author watches the new round land on it. */
+  const redraw = (rethink: boolean, picks: RedrawPicks = {}, label = upload ? 'Recreating your picture…' : 'Redrawing…', keepOpen = false) => {
+    if (!keepOpen) setOpen(null)
     clearErrors()
     mutations.redraw.mutate({ id: image.id, rethink, ...picks }, { onSuccess: started(label) })
   }
@@ -152,24 +191,213 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     setOpen(null)
     clearErrors()
     setAction('Bringing that version back…')
-    mutations.revert.mutate({ id: image.id, index }, { onSuccess: followed('Matching the text to that version…', index !== image.history.length - 2) })
+    mutations.revert.mutate({ id: image.id, index }, { onSuccess: followed('Matching the text to that version…', shown) })
+  }
+  const pickFinalist = (index: number) => {
+    clearErrors()
+    setAction('Showing that finalist…')
+    mutations.pick.mutate({ id: image.id, index }, { onSuccess: followed('Matching the text to that finalist…', shown) })
   }
   const undo = () => {
-    if (undoRevision === null) return restore(image.history.length - 2)
+    if (undoRevision === null) return undoTo !== null && restore(undoTo)
     clearErrors()
     setAction('Undoing the switch…')
     restoreRevision.mutate(undoRevision, {
       onSuccess: () => {
-        setUndoable(false)
+        setUndoTo(null)
         setUndoRevision(null)
         setTextNote(null)
         void qc.invalidateQueries({ queryKey: keys.project(projectId) })
       },
     })
   }
+  const move = (direction: 'up' | 'down') => {
+    clearErrors()
+    setAction(direction === 'up' ? 'Moving it up…' : 'Moving it down…')
+    mutations.move.mutate({ id: image.id, direction })
+  }
   const slots = room?.slots ?? []
   const origin = dataBadge(image)
   const label = image.kind === 'hero' && room?.format_label ? `Opening image · ${room.format_label}` : kindLabel(image)
+  const undoable = undoTo !== null && !busy && undoTo < image.history.length && undoTo !== shown
+
+  // Everything that is not an everyday action. Each item says what it does in words (no hover tooltips on touch screens).
+  const more: MenuItem[] = []
+  if (handsOn) {
+    more.push({
+      label: 'Rerun code',
+      icon: <Dices className="size-4" />,
+      hint: 'Run the code above again and keep the chart it draws',
+      onSelect: () => redraw(false, {}, 'Running the code…'),
+    })
+  }
+  if (!handsOn && room && (room.ideas_left ?? 0) > 0) {
+    more.push({
+      label: 'Next idea',
+      icon: <SkipForward className="size-4" />,
+      hint: 'Draw the next idea pitched for it (no new pitching)',
+      onSelect: () => redraw(true, {}, 'Drawing the next idea…'),
+    })
+  }
+  if (!handsOn && slots.length > 0) {
+    more.push({
+      label: 'Words',
+      icon: <Type className="size-4" />,
+      hint: 'Retype the text; the picture stays and Claude is not asked',
+      onSelect: () => {
+        mutations.words.reset()
+        setOpen('words')
+      },
+    })
+  }
+  if (isSwitchableChart(image)) {
+    more.push({
+      label: handsOn ? 'Use illustrative data' : 'Use real data',
+      icon: handsOn ? <FlaskConical className="size-4" /> : <Database className="size-4" />,
+      hint: handsOn
+        ? 'Make it an Illustrative chart from made-up values; the code above it and its lead-in leave the post'
+        : codeOff
+          ? 'Needs “Run example code” in Settings: a Real-data chart is drawn by running code'
+          : 'Make it a Real-data chart: a short example on a real dataset is added above it and run',
+      disabled: !handsOn && codeOff,
+      onSelect: switchData,
+    })
+  }
+  more.push({
+    label: 'Replace',
+    icon: <ImagePlus className="size-4" />,
+    hint: 'Use your own picture; you can still edit it, redraw it and build on it',
+    onSelect: pickFile,
+  })
+  if (image.history.length > 1) {
+    more.push({
+      label: `Versions (${image.history.length})`,
+      icon: <History className="size-4" />,
+      hint: 'Bring back any earlier version, free',
+      onSelect: () => setOpen('versions'),
+    })
+  }
+  if (bases.length > 0 || base) {
+    more.push({
+      label: 'Builds on',
+      icon: <Layers className="size-4" />,
+      hint: 'Draw it from an earlier image: same data, colors and shapes',
+      onSelect: () => {
+        mutations.buildOn.reset()
+        setOpen('build')
+      },
+    })
+  }
+  more.push({ label: 'Caption & alt text', icon: <PencilLine className="size-4" />, hint: 'Caption, credit and alt text', onSelect: () => setOpen('caption') })
+  if (image.url) {
+    more.push(
+      { label: 'View full size', icon: <Maximize2 className="size-4" />, onSelect: () => setOpen('full') },
+      { label: 'Download PNG', icon: <Download className="size-4" />, href: image.url, download: `${image.slot_id}.png` },
+    )
+  }
+  if (image.has_svg) {
+    more.push({
+      label: 'Download SVG',
+      icon: <Code2 className="size-4" />,
+      hint: 'The drawing as editable vector source',
+      href: `/api/images/${image.id}/svg`,
+      download: `${image.slot_id}.svg`,
+    })
+  }
+  if (canMove(image)) {
+    more.push(
+      { label: 'Move up', icon: <ArrowUp className="size-4" />, hint: 'To the previous paragraph break', onSelect: () => move('up') },
+      { label: 'Move down', icon: <ArrowDown className="size-4" />, hint: 'To the next paragraph break', onSelect: () => move('down') },
+    )
+  }
+  if (canRemove(image)) {
+    more.push({
+      label: 'Remove image',
+      icon: <Trash2 className="size-4" />,
+      hint: 'Take it out of the post (undo from the text history)',
+      danger: true,
+      onSelect: () => {
+        mutations.remove.reset()
+        setOpen('remove')
+      },
+    })
+  }
+
+  // The quieter notes about the picture, folded under "About this image" so the card stays calm.
+  const about: { key: string; node: ReactNode }[] = []
+  if (room?.why) {
+    about.push({
+      key: 'why',
+      node: <p aria-label="Why the judge picked this one">Why this one: {/[.!?]$/.test(room.why) ? room.why : `${room.why}.`}</p>,
+    })
+  }
+  if (image.kind === 'chart' && image.data_origin === 'illustrative') {
+    about.push({
+      key: 'origin',
+      node: (
+        <p aria-label="Where this chart's numbers come from">
+          Illustrative chart: made-up values that show the idea. Use real data (under More) to draw it by running code on a real dataset.
+        </p>
+      ),
+    })
+  }
+  if (handsOn && image.hands_on) {
+    about.push({
+      key: 'code',
+      node: (
+        <p aria-label="The code behind this picture">
+          Real-data chart: drawn by running the code above ({image.hands_on.lines} lines
+          {image.hands_on.library ? ` of ${HANDS_ON_LIBRARY[image.hands_on.library] ?? image.hands_on.library}` : ''},{' '}
+          {image.hands_on.chars.toLocaleString('en-US')} characters)
+        </p>
+      ),
+    })
+  }
+  if (image.remix && (image.remix.brainstormed || image.remix.tweaks.length > 0)) {
+    about.push({
+      key: 'remix',
+      node: (
+        <p aria-label="What the last redraw tried">
+          {image.remix.brainstormed && image.remix.improvements[0] ? `Last redraw set out to: ${image.remix.improvements[0].replace(/\.$/, '')}. ` : ''}
+          {remixTwists(image.remix) ? `Tried ${remixTwists(image.remix)}.` : ''}
+        </p>
+      ),
+    })
+  }
+  if (image.reference_url) about.push({ key: 'reference', node: <p>Style reference on: every draw aims for its look.</p> })
+  if (image.aspect) about.push({ key: 'aspect', node: <p>Shape: {image.aspect}, as you chose it in Redraw options.</p> })
+  if (base) about.push({ key: 'base', node: <p>Builds on the {nameOf(base.slot_id)}: same data and look, taken further.</p> })
+  if (room?.fallback_from) {
+    about.push({
+      key: 'fallback',
+      node: <p>The first pick ({room.fallback_from}) could not be drawn, so this is the next best idea. Open Ideas to see them all.</p>,
+    })
+  }
+  if (room && (room.sources ?? []).length > 0) {
+    about.push({
+      key: 'sources',
+      node: (
+        <p>
+          Sources:{' '}
+          {(room.sources ?? []).map((source, i) => (
+            <span key={source.title}>
+              {i > 0 && '; '}
+              {source.url ? (
+                <a href={source.url} target="_blank" rel="noreferrer" className="underline">
+                  {source.title}
+                </a>
+              ) : (
+                source.title
+              )}
+            </span>
+          ))}
+        </p>
+      ),
+    })
+  }
+  if (image.kind === 'screenshot' && image.provider === 'claude-svg') {
+    about.push({ key: 'mock', node: <p>Claude drew this mock screen. Use Replace (under More) if you have the real screenshot.</p> })
+  }
 
   return (
     <figure className="group my-8 font-sans not-italic">
@@ -223,20 +451,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       </div>
 
       {fullCaption(image) && <figcaption className="mt-2 text-center text-sm text-muted">{fullCaption(image)}</figcaption>}
-      <FinalistStrip
-        finalists={image.finalists ?? []}
-        disabled={busy}
-        onPick={(index) => {
-          clearErrors()
-          setAction('Showing that finalist…')
-          mutations.pick.mutate({ id: image.id, index }, { onSuccess: followed('Matching the text to that finalist…', false) })
-        }}
-      />
-      {room?.why && !busy && (
-        <p className="mt-1 text-center text-xs text-muted" aria-label="Why the judge picked this one">
-          Why this one: {/[.!?]$/.test(room.why) ? room.why : `${room.why}.`}
-        </p>
-      )}
+      <FinalistStrip finalists={image.finalists ?? []} disabled={busy} onPick={pickFinalist} />
       {image.status === 'error' && (
         <Notice tone="error">
           {image.error}
@@ -250,18 +465,6 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           )}
         </Notice>
       )}
-      {image.kind === 'chart' && image.data_origin === 'illustrative' && !busy && (
-        <p className="mt-1 text-center text-xs text-muted" aria-label="Where this chart's numbers come from">
-          Illustrative chart: made-up values that show the idea. Use real data to draw it by running code on a real dataset.
-        </p>
-      )}
-      {handsOn && image.hands_on && !busy && (
-        <p className="mt-1 text-center text-xs text-muted" aria-label="The code behind this picture">
-          Real-data chart: drawn by running the code above ({image.hands_on.lines} lines
-          {image.hands_on.library ? ` of ${HANDS_ON_LIBRARY[image.hands_on.library] ?? image.hands_on.library}` : ''},{' '}
-          {image.hands_on.chars.toLocaleString('en-US')} characters)
-        </p>
-      )}
       {handsOn && image.hands_on?.stale && !busy && (
         <div className="mt-2">
           <Notice tone="warn" title="The code above changed since this picture was made">
@@ -273,14 +476,16 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       )}
       {jobError && !busy && <Notice tone="error">{jobError}</Notice>}
       {failed?.error && <Notice tone="error">{errorText(failed.error)}</Notice>}
-      {undoable && !busy && (undoRevision !== null || image.history.length > 1) && (
+      {(undoable || (undoRevision !== null && !busy)) && (
         <p className="mt-1 text-center text-xs text-muted" aria-label="Undo">
           {undoRevision !== null ? 'Chart switched.' : 'New version on show.'}{' '}
           <button
             type="button"
             className="inline-flex items-center gap-0.5 font-semibold underline"
             onClick={undo}
-            title={undoRevision !== null ? 'Bring back the chart, its code and the text as they were before the switch' : 'Bring back the previous version'}
+            title={
+              undoRevision !== null ? 'Bring back the chart, its code and the text as they were before the switch' : 'Bring back the version on show before'
+            }
           >
             <Undo2 className="size-3" aria-hidden />
             Undo
@@ -294,14 +499,6 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           </Notice>
         </div>
       )}
-      {image.remix && !busy && (image.remix.brainstormed || image.remix.tweaks.length > 0) && (
-        <p className="mt-1 text-center text-xs text-muted" aria-label="What the last redraw tried">
-          {image.remix.brainstormed && image.remix.improvements[0] ? `Last redraw set out to: ${image.remix.improvements[0].replace(/\.$/, '')}. ` : ''}
-          {remixTwists(image.remix) ? `Tried ${remixTwists(image.remix)}.` : ''}
-        </p>
-      )}
-      {image.reference_url && !busy && <p className="mt-1 text-center text-xs text-muted">Style reference on: every draw aims for its look.</p>}
-      {base && <p className="mt-1 text-center text-xs text-muted">Builds on the {nameOf(base.slot_id)}: same data and look, taken further.</p>}
       {unmatched && dependents.length > 0 && !busy && (
         <div className="mt-2">
           <Notice tone="warn" title="Other images build on this one">
@@ -328,33 +525,21 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           </Notice>
         </div>
       )}
-      {room?.fallback_from && (
-        <p className="mt-1 text-center text-xs text-muted">
-          The first pick ({room.fallback_from}) could not be drawn, so this is the next best idea. Open Ideas to see them all.
-        </p>
-      )}
-      {room && (room.sources ?? []).length > 0 && (
-        <p className="mt-1 text-center text-xs text-muted">
-          Sources:{' '}
-          {(room.sources ?? []).map((source, i) => (
-            <span key={source.title}>
-              {i > 0 && '; '}
-              {source.url ? (
-                <a href={source.url} target="_blank" rel="noreferrer" className="underline">
-                  {source.title}
-                </a>
-              ) : (
-                source.title
-              )}
-            </span>
-          ))}
-        </p>
-      )}
-      {image.kind === 'screenshot' && image.provider === 'claude-svg' && (
-        <p className="mt-2 text-center text-xs text-muted">Claude drew this mock screen. Use Replace if you have the real screenshot.</p>
+      {about.length > 0 && !busy && (
+        <details className="mx-auto mt-1 max-w-prose text-center text-xs text-muted">
+          <summary className="inline-flex cursor-pointer items-center gap-1 font-semibold hover:text-fg">
+            <ChevronDown className="size-3.5" aria-hidden />
+            About this image
+          </summary>
+          <div className="mt-1 space-y-1">
+            {about.map(({ key, node }) => (
+              <div key={key}>{node}</div>
+            ))}
+          </div>
+        </details>
       )}
 
-      <div className="mt-3 flex flex-wrap justify-center gap-2" aria-label={`Actions for ${kindLabel(image)}`}>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-2" aria-label={`Actions for ${kindLabel(image)}`}>
         {!handsOn && (
           <Button
             size="sm"
@@ -367,37 +552,23 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
             Ideas
           </Button>
         )}
-        {!handsOn && room && (room.ideas_left ?? 0) > 0 && (
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<SkipForward className="size-4" />}
-            onClick={() => redraw(true, {}, 'Drawing the next idea…')}
-            disabled={busy}
-            title="Replace this image with the next idea pitched for it (no new pitching)"
-          >
-            Next idea
-          </Button>
-        )}
-        <span className="inline-flex">
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Dices className="size-4" />}
-            className={handsOn ? undefined : 'rounded-r-none'}
-            onClick={() => redraw(false, {}, handsOn ? 'Running the code…' : undefined)}
-            disabled={busy}
-            title={
-              handsOn
-                ? 'Run the code above again and keep the chart it draws'
-                : upload
+        {!handsOn && (
+          <span className="inline-flex">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Dices className="size-4" />}
+              className="rounded-r-none"
+              onClick={() => redraw(false)}
+              disabled={busy}
+              title={
+                upload
                   ? 'Draw your picture again in this post’s style (then you can edit it and build on it)'
                   : 'Redraw the same idea, better: Claude critiques it first and fixes its weakest point'
-            }
-          >
-            {handsOn ? 'Rerun code' : 'Redraw'}
-          </Button>
-          {!handsOn && (
+              }
+            >
+              Redraw
+            </Button>
             <Button
               size="sm"
               variant="secondary"
@@ -406,33 +577,8 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
               onClick={() => setOpen('redraw')}
               disabled={busy}
               aria-label="Redraw options"
-              title="Steer the redraw, pin what it experiments with, or add a style reference"
+              title="Keep the idea, steer the redraw: a note, pins, the shape or a style reference"
             />
-          )}
-        </span>
-        {isSwitchableChart(image) && (
-          <span className="inline-flex items-center gap-1.5">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={handsOn ? <FlaskConical className="size-4" /> : <Database className="size-4" />}
-              onClick={switchData}
-              disabled={busy || (!handsOn && codeOff)}
-              title={
-                handsOn
-                  ? 'Make it an Illustrative chart: drawn from made-up values that show the idea. The code above it and its lead-in leave the post.'
-                  : codeOff
-                    ? 'A Real-data chart is drawn by running code: turn on “Run example code” in Settings first.'
-                    : 'Make it a Real-data chart: a short example on a real dataset is added right above it, and running it draws the chart.'
-              }
-            >
-              {handsOn ? 'Use illustrative data' : 'Use real data'}
-            </Button>
-            {!handsOn && codeOff && (
-              <Link to="/settings" className="text-xs text-muted underline">
-                Needs “Run example code”
-              </Link>
-            )}
           </span>
         )}
         {(editable || handsOn) && (
@@ -446,63 +592,18 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
               handsOn
                 ? 'Tell Claude what to change in the code; it updates the post and runs it again'
                 : upload
-                  ? 'Say what to change in your picture; it is recreated with the change'
-                  : 'Tell Claude what to change; the rest stays'
+                  ? 'Change only this: say what to change in your picture; it is recreated with the change'
+                  : 'Change only this: tell Claude what to change; the rest stays'
             }
           >
             {handsOn ? 'Edit code' : 'Edit'}
           </Button>
         )}
-        {!handsOn && slots.length > 0 && (
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Type className="size-4" />}
-            onClick={() => {
-              mutations.words.reset()
-              setOpen('words')
-            }}
-            disabled={busy}
-            title="Retype the text; the picture stays and Claude is not asked"
-          >
-            Words
-          </Button>
-        )}
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={<ImagePlus className="size-4" />}
-          onClick={() => fileInput.current?.click()}
-          disabled={busy}
-          title="Use your own picture; you can still edit it, redraw it and build on it"
-        >
-          Replace
-        </Button>
-        {image.history.length > 1 && (
-          <Button size="sm" variant="ghost" icon={<History className="size-4" />} onClick={() => setOpen('versions')} disabled={busy}>
-            Versions ({image.history.length})
-          </Button>
-        )}
-        {(bases.length > 0 || base) && (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Layers className="size-4" />}
-            onClick={() => {
-              mutations.buildOn.reset()
-              setOpen('build')
-            }}
-            disabled={busy}
-            title="Draw this image from an earlier one, so both share the same data, colors and shapes"
-          >
-            Builds on
-          </Button>
-        )}
-        <Button size="sm" variant="ghost" icon={<PencilLine className="size-4" />} onClick={() => setOpen('caption')} disabled={busy}>
-          Caption &amp; alt text
-        </Button>
+        <Menu label={`More actions for ${kindLabel(image)}`} icon={<MoreHorizontal className="size-4" />} items={more} disabled={busy}>
+          More
+        </Menu>
         <input
-          ref={fileInput}
+          id={fileId}
           type="file"
           accept="image/*"
           className="hidden"
@@ -512,7 +613,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
             if (file) {
               clearErrors()
               setAction('Uploading your picture…')
-              mutations.upload.mutate({ id: image.id, file }, { onSuccess: followed('Reading your picture…', true) })
+              mutations.upload.mutate({ id: image.id, file }, { onSuccess: followed('Reading your picture…', shown) })
             }
             e.target.value = ''
           }}
@@ -525,12 +626,14 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           room={room}
           formats={formats.data ?? []}
+          busy={busy}
+          busyLabel={(jobId && job.message) || action}
           onPick={(pitch, model, edit?: PitchEdit) =>
             redraw(false, { concept: pitch.index, pitchHook: pitch.hook, conceptEdit: edit, model }, `Drawing: ${(edit?.hook || pitch.hook).slice(0, 60)}…`)
           }
           onNext={(model) => redraw(true, { model }, 'Drawing the next idea…')}
-          onPitch={(note, model) => redraw(true, { pitch: true, note, model }, 'Pitching new ideas…')}
-          onFormat={(id, note, model) => redraw(false, { format: id, note, model }, 'Drawing it in that format…')}
+          onPitch={(note, model) => redraw(true, { pitch: true, note, model }, 'Pitching new ideas…', true)}
+          onFormat={(id, note, model) => redraw(false, { format: id, note, model }, 'Drawing it in that format…', true)}
           onRestore={restore}
           models={models}
         />
@@ -548,7 +651,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
               {
                 onSuccess: (out) => {
                   setOpen(null)
-                  followed('Matching the text to the new words…', true)(out)
+                  followed('Matching the text to the new words…', shown)(out)
                 },
               },
             )
@@ -561,7 +664,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           image={image}
           dimensions={remixOptions.data ?? []}
-          onRedraw={(tweaks, improve, note, model) => redraw(false, { tweaks, improve, note, model })}
+          onRedraw={(tweaks, improve, note, model, aspect) => redraw(false, { tweaks, improve, note, model, aspect })}
           models={models}
           referenceUrl={image.reference_url}
           onReference={(file) => mutations.setReference.mutate({ id: image.id, file })}
@@ -578,9 +681,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onJob={(id) => started('Building on it…')({ id })}
         />
       )}
-      {open === 'versions' && (
-        <VersionsDialog image={image} mutations={mutations} onClose={() => setOpen(null)} onRestored={followed('Matching the text to that version…', false)} />
-      )}
+      {open === 'versions' && <VersionsDialog image={image} pending={mutations.revert.isPending} onRestore={restore} onClose={() => setOpen(null)} />}
       {open === 'edit' && (
         <EditDialog
           image={image}
@@ -591,6 +692,16 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
         />
       )}
       {open === 'caption' && <CaptionDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
+      {open === 'remove' && <RemoveDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
+      {open === 'full' && image.url && (
+        <Dialog open onClose={() => setOpen(null)} title={fullCaption(image) || kindLabel(image)} huge>
+          <img src={image.url} alt={image.alt} className="mx-auto h-auto max-h-[80vh] w-full object-contain" />
+          <p className="mt-2 text-center text-xs text-muted">
+            {image.width && image.height ? `${image.width} × ${image.height} px` : ''}
+            {image.credit ? ` · ${image.credit}` : ''}
+          </p>
+        </Dialog>
+      )}
     </figure>
   )
 }

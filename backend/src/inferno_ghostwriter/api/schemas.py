@@ -149,6 +149,8 @@ class PersonaUpdate(PersonaDefaults):
     voice_influence_weight: int | None = Field(None, ge=0, le=10)
     # Which voice profile version new posts use; null = always the latest.
     pinned_voice_profile_version: int | None = None
+    # How much the image rooms draw for this persona's posts; "" = the app setting (Settings -> Images).
+    image_quality: Literal["", "lean", "max"] | None = None
 
 
 class VoiceProfileVersion(BaseModel):
@@ -269,6 +271,8 @@ class PersonaOut(BaseModel):
     default_formula: FormulaParts
     default_opening_style: str
     default_interview: bool
+    # "lean" | "max" for this persona's images, "" = the app setting.
+    image_quality: str = ""
     visual_style: str
     credit_template: str
     voice_profile_words: int
@@ -676,6 +680,8 @@ class ImageHistoryOut(BaseModel):
     created_at: str
     # Where that version's numbers came from (see ImageOut.data_origin), so Versions can say "Real data" or "Illustrative".
     data_origin: str = ""
+    # The version on show now.
+    current: bool = False
 
 
 class RemixTweakOut(BaseModel):
@@ -824,6 +830,12 @@ class ImageOut(BaseModel):
     # that reads the picture and matches the text around it, or why the text was not checked (a text job is running).
     text_job_id: str | None = None
     text_skipped: str = ""
+    # The shape the author chose for this image ("16:9", "3:2", "1:1", "4:5"); "" = its kind's own shape.
+    aspect: str = ""
+    # The shapes the author may choose for it (Redraw options); empty = its shape is fixed (opening image, meme, code charts).
+    aspects: list[str] = []
+    # Whether GET /api/images/{id}/svg has the picture as SVG (Claude's SVG or a code-drawn diagram).
+    has_svg: bool = False
 
 
 class ImageFormatOut(BaseModel):
@@ -897,6 +909,13 @@ class RedrawIn(BaseModel):
     # Who does this job's image work: "auto" follows Settings -> Image work; "claude", "codex" (ChatGPT) or "gemini"
     # sends the pitches and designs to that model (an optional model only while it is signed in). The judge is unchanged.
     model: ImageRoute = "auto"
+    # The shape of an in-body image ("" = its kind's own; see ``ImageOut.aspects``); None keeps the shape it has.
+    aspect: Literal["", "16:9", "3:2", "1:1", "4:5"] | None = None
+
+
+class MoveImageIn(BaseModel):
+    # Move the image's placeholder to the previous or next safe spot in the post (one paragraph break at a time).
+    direction: Literal["up", "down"]
 
 
 class SlotPlanIn(BaseModel):

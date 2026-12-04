@@ -57,6 +57,7 @@ const CHART = {
 
 function setup() {
   const onStarted = vi.fn()
+  const onClose = vi.fn()
   const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
     const path = String(url)
     if (init?.method === 'POST' && path.endsWith('/images/redraw')) return new Response(JSON.stringify({ id: 'job-1', status: 'running' }), { status: 202 })
@@ -68,14 +69,14 @@ function setup() {
   })
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ImageStudio open onClose={() => {}} project={PROJECT} onStarted={onStarted} />
+      <ImageStudio open onClose={onClose} project={PROJECT} onStarted={onStarted} />
     </QueryClientProvider>,
   )
   const sent = (suffix: string, method = 'POST') => {
     const call = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith(suffix) && init?.method === method)
     return call?.[1]?.body ? JSON.parse(String(call[1].body)) : undefined
   }
-  return { sent, onStarted }
+  return { sent, onStarted, onClose }
 }
 
 afterEach(() => vi.restoreAllMocks())
@@ -83,7 +84,7 @@ afterEach(() => vi.restoreAllMocks())
 describe('ImageStudio', () => {
   it('starts every image over with a written note', async () => {
     const { sent, onStarted } = setup()
-    await userEvent.type(screen.getByLabelText(/Feedback for every slot/), 'more like a subway map')
+    await userEvent.type(screen.getByLabelText(/Feedback for every image/), 'more like a subway map')
     await userEvent.click(screen.getByRole('button', { name: 'Start over: 3 images' }))
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith('job-1'))
     expect(sent('/images/redraw')).toMatchObject({ fresh: true, note: 'more like a subway map', slots: [], image_ids: [1, 2, 3] })
@@ -111,15 +112,31 @@ describe('ImageStudio', () => {
   })
 
   it('draws one slot alone and leaves out an unchecked slot', async () => {
-    const { sent } = setup()
+    const { sent, onStarted, onClose } = setup()
     const slot = within(await screen.findByRole('listitem', { name: 'Diagram' }))
-    await userEvent.click(slot.getByRole('button', { name: 'Draw this slot' }))
+    await userEvent.click(slot.getByRole('button', { name: 'Draw this image' }))
     await waitFor(() => expect(sent('/images/redraw')).toMatchObject({ image_ids: [2], slots: [] }))
+    // The studio stays open: only that image is drawn, and the author goes on steering the rest.
+    await waitFor(() => expect(onStarted).toHaveBeenCalledWith('job-1'))
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('keeps unsaved priorities across tabs and resets to the persona defaults', async () => {
+    const { sent } = setup()
+    await userEvent.click(screen.getByRole('tab', { name: 'Priorities' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'Visual metaphor: neutral' }))
+    await userEvent.click(screen.getByRole('tab', { name: /Images/ }))
+    await userEvent.click(screen.getByRole('tab', { name: 'Priorities' }))
+    expect(await screen.findByRole('button', { name: 'Visual metaphor: prefer' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Reset to persona defaults' }))
+    expect(screen.getByRole('button', { name: 'Visual metaphor: neutral' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Save priorities' }))
+    await waitFor(() => expect(sent('/image-priorities', 'PUT')).toEqual({ post: { 'kind:chart': 'avoid' }, save_as_default: false }))
   })
 
   it('sets a palette on every slot at once', async () => {
     const { sent } = setup()
-    const all = within(await screen.findByRole('region', { name: 'All slots' }))
+    const all = within(await screen.findByRole('region', { name: 'All images' }))
     await waitFor(() => expect(within(all.getByLabelText('Colors')).getByRole('option', { name: 'Sepia' })).toBeInTheDocument())
     await userEvent.selectOptions(all.getByLabelText('Colors'), 'sepia')
     await userEvent.click(screen.getByRole('button', { name: 'Start over: 3 images' }))
