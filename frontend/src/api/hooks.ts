@@ -783,6 +783,8 @@ export function useImageJobs(projectId: number) {
       return jobs
     },
     refetchInterval: (query) => (query.state.data?.length ? 1500 : false),
+    // It polls while jobs run, so a failed look is simply tried on the next one (a retry would hold up every refresh).
+    retry: false,
   })
 }
 

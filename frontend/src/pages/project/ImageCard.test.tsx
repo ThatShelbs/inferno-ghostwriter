@@ -361,13 +361,15 @@ describe('hands-on data viz card', () => {
     expect(screen.getByText('Post’s numbers')).toBeInTheDocument()
   })
 
-  it('disables real data with a Settings link while running code is off', async () => {
+  it('disables real data, pointing to Settings, while running code is off', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
       String(url) === '/api/settings' ? new Response(JSON.stringify({ allow_code_execution: false })) : new Response('{}'),
     )
     renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Illustrative chart' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Use real data' })).toBeDisabled())
-    expect(screen.getByRole('link', { name: 'Needs “Run example code”' })).toHaveAttribute('href', '/settings')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'More' })).toBeEnabled())
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: /Use real data/ })).toHaveAttribute('aria-disabled', 'true'))
+    expect(screen.getByText(/Needs “Run example code” in Settings/)).toBeInTheDocument()
   })
 
   it('follows the text job after Replace and says when the text was updated', async () => {

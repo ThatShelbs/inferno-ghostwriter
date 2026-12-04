@@ -135,6 +135,9 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await words.getByRole('textbox').first().fill('Stop slicing your data')
   await words.getByRole('button', { name: 'Save words' }).click()
   await expect(words).toHaveCount(0, { timeout: 30_000 })
+  // New words change what the picture says, so the text around it is matched in a job; wait for it before editing more text
+  await expect(opening.getByRole('status')).toHaveCount(0, { timeout: 30_000 })
+  await expect(opening.getByRole('button', { name: 'Redraw', exact: true })).toBeEnabled()
 
   // References: five sources, quotes and resources worked into the post, each one redrawable
   await expect(page.getByRole('heading', { name: 'References' })).toBeVisible()
@@ -198,6 +201,9 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
 
   // Remaking the closing meme in another format fixes the text that described the old one; undo puts it back
   const closing = page.locator('figure').filter({ hasText: 'Closing meme' })
+  // Earlier changes (the opening image's new words) may already have matched a line of text
+  const synced = page.getByText(/The picture changed, so this line did too\./)
+  const syncedBefore = await synced.count()
   await closing.getByRole('button', { name: 'Ideas' }).click()
   const memeIdeas = page.getByRole('dialog', { name: 'Meme ideas' })
   await expect(memeIdeas.getByRole('list', { name: 'Pitched ideas' }).getByRole('listitem')).toHaveCount(6)
@@ -209,9 +215,9 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(memeIdeas).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(memeIdeas).toHaveCount(0)
-  await expect(page.getByText(/The picture changed, so this line did too\./)).toBeVisible()
+  await expect(synced).toHaveCount(syncedBefore + 1)
   await page.getByRole('button', { name: 'Undo last change' }).click()
-  await expect(page.getByText(/The picture changed, so this line did too\./)).toHaveCount(0)
+  await expect(synced).toHaveCount(syncedBefore)
 
   // Brief & settings: the original brief, the planned outline, every dial
   await page.getByRole('button', { name: 'Edit brief & settings' }).click()
