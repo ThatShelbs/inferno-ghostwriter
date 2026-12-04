@@ -457,6 +457,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         initial={String((project.resolved_dials as Record<string, unknown>)?.platform ?? 'medium')}
+        missingAlt={project.images.filter((i) => i.url && !i.alt.trim()).map((i) => i.kind_label || i.slot_id)}
       />
     </div>
   )

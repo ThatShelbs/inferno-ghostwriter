@@ -94,7 +94,20 @@ function LinkedInPost({ projectId }: { projectId: number }) {
   )
 }
 
-export function ExportDialog({ projectId, open, onClose, initial = 'medium' }: { projectId: number; open: boolean; onClose: () => void; initial?: string }) {
+export function ExportDialog({
+  projectId,
+  open,
+  onClose,
+  initial = 'medium',
+  missingAlt = [],
+}: {
+  projectId: number
+  open: boolean
+  onClose: () => void
+  initial?: string
+  /** Images in the post with no alt text (exports never fail on it; the author is warned). */
+  missingAlt?: string[]
+}) {
   const [platform, setPlatform] = useState<string>(initial)
   const [copied, flash] = useCopied()
   const [error, setError] = useState<string | null>(null)
@@ -158,6 +171,11 @@ export function ExportDialog({ projectId, open, onClose, initial = 'medium' }: {
               </a>
             </div>
             {error && <Notice tone="error">Could not copy: {error}. Download the bundle instead.</Notice>}
+            {missingAlt.length > 0 && (
+              <Notice tone="warn" title="Some images have no alt text">
+                {missingAlt.join(', ')}: add it with Caption &amp; alt text on each image. Until then the export uses the image’s purpose.
+              </Notice>
+            )}
           </>
         )}
         {platform === 'linkedin' && open && <LinkedInPost projectId={projectId} />}

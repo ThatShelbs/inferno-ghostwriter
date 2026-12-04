@@ -849,8 +849,10 @@ class ImageService:
             except ImageProviderError:
                 pass
         if redraw and not rethink and stored and isinstance(stored.get("chosen"), int):
-            # Redraw the idea on show (with the redraw's critique and twist).
-            return await self.body.draw(concepts[stored["chosen"]], ctx, variation, usage), {}
+            # Redraw the idea on show (with the redraw's critique and twist). An image that builds on another has no
+            # room to judge it, so the judge looks at it alone (score, fix, alt text).
+            drawn = await self.body.draw(concepts[stored["chosen"]], ctx, variation, usage)
+            return (await self.body.score(drawn, ctx, usage) if image.builds_on else drawn), {}
         if rethink and stored and not pitch:
             untried = [i for i in range(len(concepts)) if i not in set(stored.get("tried", []))]
             if untried:
@@ -858,8 +860,8 @@ class ImageService:
                 stored["chosen"], stored["tried"] = i, sorted({*stored.get("tried", []), i})
                 return await self.body.draw(concepts[i], ctx, variation, usage), {"ideas": stored}
         if not fresh_room:
-            # An image that builds on another (or a one-candidate setting) is drawn straight from its brief.
-            return await self.body.draw(None, ctx, variation, usage), {}
+            # An image that builds on another (or a one-candidate setting) is drawn straight from its brief, then judged.
+            return await self.body.score(await self.body.draw(None, ctx, variation, usage), ctx, usage), {}
         exclude = [str(c.get("concept", "")) for c in concepts] if rethink or pitch else []
         pitched = await self.body.pitch(ctx, exclude, usage)
         # The new round joins the board (earlier ideas keep their place); only its ideas compete.

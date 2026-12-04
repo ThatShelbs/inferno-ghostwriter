@@ -15,13 +15,14 @@ from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import DRAFT, FakeLLM
 from inferno_ghostwriter.images import ImageProviderError, raster
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom
-from inferno_ghostwriter.images.judge import SheetVerdict, judge_sheet, rank_pitches
+from inferno_ghostwriter.images.judge import SheetScore, SheetVerdict, alt_from, judge_sheet, rank_pitches, rejudge
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, load_state
 from inferno_ghostwriter.images.memes.formats import CAST, menu
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.styles import STYLES
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
+from inferno_ghostwriter.images.specs import SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, moments
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError
@@ -71,9 +72,56 @@ async def test_the_pitch_judge_ranks_with_vetoes_and_never_fails_an_image() -> N
 
     assert await rank_pitches(Down(), Settings(), context="c", candidates=["a"]) is None
     assert await judge_sheet(NoEyesLLM(), Settings(), context="c", candidates=["a", "b"], pngs=[b"x", b"y"]) is None
-    # One picture is not a choice: no call.
+    # One picture is judged too: nothing ships unscored.
     llm = FakeLLM()
-    assert await judge_sheet(llm, Settings(), context="c", candidates=["a"], pngs=[b"x"]) is None and llm.calls == []
+    single = await judge_sheet(llm, Settings(), context="c", candidates=["a"], pngs=[b"x"])
+    assert single is not None and len(single.scores) == 1 and single.reads_as[0] and llm.tasks() == ["image sheet judge"]
+    assert await judge_sheet(llm, Settings(), context="c", candidates=[], pngs=[]) is None
+
+
+def _png(color: str, size: tuple[int, int] = (160, 90)) -> bytes:
+    import io
+
+    out = io.BytesIO()
+    Image.new("RGB", size, color).save(out, format="PNG")
+    return out.getvalue()
+
+
+async def test_a_refined_picture_is_judged_against_the_one_before_its_fix() -> None:
+    class Worse(FakeLLM):
+        async def structured(self, *, task: str, schema: type[BaseModel], **kwargs: Any) -> Any:
+            if schema is SheetVerdict:
+                self.calls.append({"task": task, "prompt": kwargs["prompt"], "images": len(kwargs.get("images") or [])})
+                return SheetVerdict(
+                    scores=[
+                        SheetScore(candidate=0, reads_as="a clean loop", score=7, fix=""),
+                        SheetScore(candidate=1, reads_as="a cluttered loop", score=4, fix="Fewer labels"),
+                    ],
+                    why="The first is cleaner.",
+                )
+            return await super().structured(task=task, schema=schema, **kwargs)
+
+    llm = Worse()
+    verdict = await rejudge(llm, Settings(), context="c", candidate="A loop", fix="More labels", before=_png("red"), after=_png("blue"))
+    assert verdict is not None and not verdict.keep_after and verdict.score == 7 and verdict.reads_as == "a clean loop"
+    assert llm.calls[-1]["task"] == "image refine judge" and llm.calls[-1]["images"] == 2
+    assert "More labels" in llm.calls[-1]["prompt"]
+    # A tie keeps the refined picture: the judge asked for that change.
+    tie = await rejudge(FixingLLM(), Settings(), context="c", candidate="A loop", fix="x", before=_png("red"), after=_png("blue"))
+    assert tie is not None and tie.keep_after
+
+
+async def test_the_opening_sheet_adds_a_feed_size_strip() -> None:
+    llm = FixingLLM()
+    await judge_sheet(llm, Settings(), context="c", candidates=["a", "b"], pngs=[_png("red"), _png("blue")], feed=True)
+    assert llm.calls[-1]["images"] == 3 and "feed size (300px" in llm.calls[-1]["prompt"]
+
+
+def test_alt_text_comes_from_what_the_judge_saw() -> None:
+    assert alt_from("A loop of four steps.", "Designer alt") == "A loop of four steps."
+    assert alt_from("", "Designer alt") == "Designer alt"
+    meme_alt = "Drake meme. Text: pie / bars."
+    assert alt_from("A man waves off pie charts.", meme_alt, words=True) == "A man waves off pie charts. Text: pie / bars."
 
 
 async def test_the_sheet_judge_sees_references_first_and_blends_fidelity() -> None:
@@ -226,6 +274,65 @@ async def test_an_in_body_image_gets_ideas_candidates_and_finalists() -> None:
     # The first idea fills a code diagram template; the second is drawn freehand.
     assert llm.tasks().count("diagram image design") == 1 and llm.tasks().count("diagram design") == 1
     assert drawn.provider == "claude-diagram" and "image sheet judge" in llm.tasks()
+    # Every room ranks its pitches, and the shipped alt text is what the judge saw in the picture.
+    assert llm.tasks()[:2] == ["diagram image ideas", "image pitch judge"]
+    assert drawn.alt == drawn.reads_as == "A clear, friendly picture of the post's point."
+
+
+async def test_every_room_reads_the_post_and_menus_from_the_cached_system_prompt() -> None:
+    from inferno_ghostwriter.images.figures import catalog_text
+    from inferno_ghostwriter.images.story import post_block
+
+    llm = FakeLLM()
+    memes = MemeMaker(llm, Settings())
+    await OpeningRoom(llm, Settings(), memes).make("", opening_context(), ART)
+    await memes.make("", MemeContext(**{**POST.__dict__, "markdown": DRAFT}), ART)
+    room = BodyRoom(llm, Settings())
+    await room.run(await room.pitch(body_context(), [], None), body_context(), None)
+    block = post_block(DRAFT)
+    sentence = "A friendly roast of everyone's favorite circle."  # never dealt as an angle card
+    assert sentence in block.text
+    for call in llm.calls:
+        system = call["system"]
+        # A 1h block never follows a 5m one, and the post is the last cached block, not in the prompt.
+        ttls = [b.ttl for b in system if b.cache]
+        assert ttls == sorted(ttls, key=lambda t: t != "1h"), call["task"]
+        if call["task"] in ("opening ideas", "meme ideas", "diagram image ideas", "image pitch judge", "image sheet judge"):
+            assert system[-1] == block, call["task"]
+        if call["task"] in ("opening ideas", "meme ideas"):  # in-body prompts keep only the text around their slot
+            assert sentence not in call["prompt"], call["task"]
+    designs = [c for c in llm.calls if c["task"] == "diagram image design"]
+    assert designs and catalog_text() in designs[0]["system"][0].text and catalog_text() not in designs[0]["prompt"]
+
+
+async def test_an_svg_that_fails_its_lint_gets_a_targeted_repair() -> None:
+    class Sloppy(FakeLLM):
+        async def structured(self, *, task: str, schema: type[BaseModel], **kwargs: Any) -> Any:
+            if schema is SvgSpec:
+                self.calls.append({"task": task, "prompt": kwargs["prompt"], "max_tokens": kwargs.get("max_tokens")})
+                svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900">'
+                svg += '<rect x="0" y="0" width="1600" height="900" fill="#ffffff"/>'
+                if "Repair this design" not in kwargs["prompt"]:
+                    svg += "".join(f'<rect x="{i}" y="{i}" width="4" height="4" fill="#000004"/>' for i in range(900))
+                return SvgSpec(svg=svg + "</svg>", alt="A loop", caption="Steps")
+            return await super().structured(task=task, schema=schema, **kwargs)
+
+    llm = Sloppy()
+    drawn = await BodyRoom(llm, Settings()).draw({"kind": "screenshot", "concept": "x"}, body_context(kind="screenshot"), "", None)
+    first, second = llm.calls
+    assert drawn.provider == "claude-svg" and "Repair this design" in second["prompt"] and "<current>" in second["prompt"]
+    assert second["max_tokens"] < first["max_tokens"] and "Pie Charts" not in second["prompt"]
+
+
+def test_the_condensed_post_and_reference_pictures_are_memoized(tmp_path: Path) -> None:
+    from inferno_ghostwriter.images.story import _condense, condense
+
+    _condense.cache_clear()
+    post = "## A\n\n" + "One sentence. " * 2000
+    assert condense(post, 1000) == condense(post, 1000) and _condense.cache_info().hits == 1
+    path = tmp_path / "ref.png"
+    path.write_bytes(_png("red", (64, 64)))
+    assert load_png([path], 32) == load_png([path], 32)
 
 
 def with_share(share: float, *, meme: float | None = None, art: float | None = None) -> Settings:

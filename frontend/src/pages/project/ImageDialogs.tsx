@@ -98,7 +98,7 @@ export function CaptionDialog({ image, mutations, onClose }: { image: ImageOut; 
   const [alt, setAlt] = useState(image.alt)
   const [credit, setCredit] = useState(image.credit)
   return (
-    <Dialog open onClose={onClose} title="Caption and credit">
+    <Dialog open onClose={onClose} title="Caption & alt text">
       <form
         className="space-y-4"
         onSubmit={(e) => {
@@ -112,9 +112,12 @@ export function CaptionDialog({ image, mutations, onClose }: { image: ImageOut; 
         <Field label="Credit" hint="Who made it and with what model or tool." htmlFor={`credit-${image.id}`}>
           <Input id={`credit-${image.id}`} value={credit} onChange={(e) => setCredit(e.target.value)} />
         </Field>
-        <Field label="Alt text" hint="Describes the image for screen readers." htmlFor={`alt-${image.id}`}>
+        <Field label="Alt text" hint="Describes the image for screen readers. The judge writes it from what the picture shows." htmlFor={`alt-${image.id}`}>
           <Input id={`alt-${image.id}`} value={alt} onChange={(e) => setAlt(e.target.value)} />
         </Field>
+        {!alt.trim() && (
+          <Notice tone="warn">No alt text: readers using a screen reader will not know what this picture shows, and exports use its purpose instead.</Notice>
+        )}
         <Button type="submit" loading={mutations.update.isPending}>
           Save
         </Button>
