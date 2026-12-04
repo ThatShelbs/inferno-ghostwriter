@@ -51,6 +51,7 @@ from inferno_ghostwriter.images.palettes import Scheme, from_id
 from inferno_ghostwriter.images.palettes import pick as pick_colors
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.remix import ImprovementPlan, Tweak, variation_for
+from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
 from inferno_ghostwriter.images.story import anchored, condense, deal
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import UsageSink
@@ -567,6 +568,7 @@ class MemeMaker:
         if among:
             order = [i for i in order if i in set(among)] or order
         fits = [i for i in order if (f := get_format(concepts[i].format)) is not None and paintable(f, concepts[i])]
+        await drawing(min(len(order), max(1, self.settings.image_candidates)) or 1)
         if fits and await raster.use_native(self.llm, self.settings, self._paint_seed(post), "meme"):
             # GPT paints the best paintable pitches whole instead of code drawing them: every candidate is painted.
             chosen = fits[: max(1, min(self.settings.image_candidates, MAX_PAINTED))]
@@ -596,6 +598,7 @@ class MemeMaker:
         refs, ref_note = self._meme_references([c.fmt.id for c in drawn])
         if art.reference is not None:
             refs, ref_note = [*refs, art.reference], (ref_note + "; " if ref_note else "") + "the last one is the author's style reference"
+        await stage(*JUDGING)
         sheet = await judge_sheet(
             self.llm,
             self.settings,
@@ -628,7 +631,10 @@ class MemeMaker:
                         cand.extra["refined"] = cand.fix
 
             order = sheet.order()[:keep]
-            await asyncio.gather(*(refine(drawn[k]) for k in to_refine(sheet.scores, order, self.settings)))
+            refining = to_refine(sheet.scores, order, self.settings)
+            if any(drawn[k].fix for k in refining):
+                await stage(*REFINING)
+            await asyncio.gather(*(refine(drawn[k]) for k in refining))
         else:
             best = drawn[:keep]
             state["review"] = {"skipped": True, "note": "Ranked from the pitches (this connection cannot show Claude pictures)."}
@@ -767,6 +773,7 @@ class MemeMaker:
         return Drawn(png, width, height, provider, json.dumps(state), build.alt, caption)
 
     async def _ideate(self, post: MemeContext, only: str | None, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
+        await stage(*PITCHING)
         avoid = "\n".join(f"- {p}" for p in exclude)
         recent = ", ".join(post.recent_formats)
         opening = post.position == "opening"

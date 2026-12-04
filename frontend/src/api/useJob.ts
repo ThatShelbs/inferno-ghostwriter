@@ -30,6 +30,8 @@ export interface JobState {
   plan: Record<string, unknown> | null
   critique: Critique | null
   imagesReady: number[]
+  /** What each image being drawn is doing right now ("Judging"), by image id; dropped once it is ready. */
+  imageStages: Record<number, string>
   /** How many references the references pass placed, once it has run. */
   references: { ready: number; total: number } | null
   /** The post's sources and how reading them is going, once the job has started on them (null = the post has none). */
@@ -64,6 +66,7 @@ export const initialJobState: JobState = {
   plan: null,
   critique: null,
   imagesReady: [],
+  imageStages: {},
   references: null,
   sources: null,
   result: null,
@@ -95,8 +98,13 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
       return { ...state, references: { ready: Number(data.ready ?? 0), total: Number(data.total ?? 0) } }
     case 'sources':
       return { ...state, sources: Array.isArray(data.sources) ? (data.sources as SourceProgress[]) : state.sources }
-    case 'image_ready':
-      return { ...state, imagesReady: [...state.imagesReady, Number(data.image_id)] }
+    case 'image_ready': {
+      const id = Number(data.image_id)
+      const { [id]: _done, ...stages } = state.imageStages
+      return { ...state, imagesReady: [...state.imagesReady, id], imageStages: stages }
+    }
+    case 'image_progress':
+      return { ...state, imageStages: { ...state.imageStages, [Number(data.image_id)]: String(data.message ?? '') } }
     case 'lane': {
       const lane = data.lane as Lane
       if (lane !== 'left' && lane !== 'right') return state
@@ -121,11 +129,66 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
   }
 }
 
-const EVENT_TYPES = ['progress', 'draft_delta', 'draft_reset', 'voice_delta', 'plan', 'critique', 'references', 'sources', 'image_ready', 'lane', 'status']
+const EVENT_TYPES = [
+  'progress',
+  'draft_delta',
+  'draft_reset',
+  'voice_delta',
+  'plan',
+  'critique',
+  'references',
+  'sources',
+  'image_ready',
+  'image_progress',
+  'lane',
+  'status',
+]
+
+export const LOST_JOB = 'Lost track of this job. The server may have restarted.'
+
+/** How long to wait before each status check after the event stream drops (then give up). */
+export const RETRY_DELAYS = [1000, 2000, 4000, 8000]
+
+interface JobSnapshot {
+  status: string
+  error: string | null
+  result: Record<string, unknown> | null
+  progress: number
+}
+
+/**
+ * After the event stream drops, ask the server what became of the job, a few times with backoff:
+ * `resume` (still running: listen again), `status` (it ended: here is how) or `lost` (gone, or the server never answered).
+ */
+export async function checkJob(
+  jobId: string,
+  fetchJob: (id: string) => Promise<Response> = (id) => fetch(`/api/jobs/${id}`),
+  delays: number[] = RETRY_DELAYS,
+  wait: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<{ kind: 'resume' } | { kind: 'status'; data: JobSnapshot } | { kind: 'lost' }> {
+  for (const delay of delays) {
+    await wait(delay)
+    let response: Response
+    try {
+      response = await fetchJob(jobId)
+    } catch {
+      continue // the server is not answering yet (restarting?): try again
+    }
+    if (response.status === 404) return { kind: 'lost' }
+    if (!response.ok) continue
+    const job = (await response.json()) as JobSnapshot
+    if (job.status === 'succeeded' || job.status === 'failed') return { kind: 'status', data: job }
+    return { kind: 'resume' }
+  }
+  return { kind: 'lost' }
+}
 
 /**
  * Follow a background job over Server-Sent Events. Events carry a sequence id, so a
  * reconnect that replays history is de-duplicated instead of doubling the draft text.
+ *
+ * If the stream drops, the job's status is checked a few times with backoff: a running job is followed again, an
+ * ended one finishes, and one the server no longer knows (it restarted) fails with `LOST_JOB`, so nothing spins forever.
  */
 export function useJob(jobId: string | null | undefined, onFinish?: (state: JobState) => void): JobState {
   // State is keyed by job id, so switching jobs starts from a clean "queued" state without a reset effect.
@@ -139,21 +202,47 @@ export function useJob(jobId: string | null | undefined, onFinish?: (state: JobS
     if (!jobId) return
     let lastSeq = -1
     let current: JobState = { ...initialJobState, status: 'queued' }
-    const source = new EventSource(`/api/jobs/${jobId}/events`)
+    let source: EventSource | null = null
+    let stopped = false
+
+    const apply = (type: string, data: Record<string, unknown>) => {
+      current = reduceJob(current, { type, data })
+      setEntry({ id: jobId, state: current })
+      if (type === 'status' && (current.status === 'succeeded' || current.status === 'failed')) {
+        stopped = true
+        source?.close()
+        finishRef.current?.(current)
+      }
+    }
 
     const handle = (type: string) => (event: MessageEvent<string>) => {
       const seq = Number(event.lastEventId)
       if (!Number.isNaN(seq) && seq <= lastSeq) return
       lastSeq = Number.isNaN(seq) ? lastSeq : seq
-      current = reduceJob(current, { type, data: JSON.parse(event.data) })
-      setEntry({ id: jobId, state: current })
-      if (type === 'status' && (current.status === 'succeeded' || current.status === 'failed')) {
-        source.close()
-        finishRef.current?.(current)
+      apply(type, JSON.parse(event.data))
+    }
+
+    const listen = () => {
+      // `after` skips the events already seen (the server replays the rest).
+      source = new EventSource(lastSeq >= 0 ? `/api/jobs/${jobId}/events?after=${lastSeq}` : `/api/jobs/${jobId}/events`)
+      EVENT_TYPES.forEach((type) => source?.addEventListener(type, handle(type) as EventListener))
+      source.onerror = () => {
+        // The browser would retry on its own forever; check the job instead.
+        source?.close()
+        if (stopped) return
+        void checkJob(jobId).then((outcome) => {
+          if (stopped) return
+          if (outcome.kind === 'resume') listen()
+          else if (outcome.kind === 'status') apply('status', outcome.data as unknown as Record<string, unknown>)
+          else apply('status', { status: 'failed', error: LOST_JOB })
+        })
       }
     }
-    EVENT_TYPES.forEach((type) => source.addEventListener(type, handle(type) as EventListener))
-    return () => source.close()
+    listen()
+    return () => {
+      stopped = true
+      source?.close()
+    }
   }, [jobId])
 
   if (!jobId) return initialJobState

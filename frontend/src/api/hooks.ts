@@ -36,6 +36,7 @@ import type {
   IdeaSourcesOut,
   IdeaUpdate,
   IdeaWriteIn,
+  ImageJobOut,
   ImageOut,
   ImagePrioritiesIn,
   ImagePrioritiesOut,
@@ -96,6 +97,7 @@ export const keys = {
   sampleWriting: ['sample-writing'] as const,
   projects: ['projects'] as const,
   project: (id: number) => ['projects', id] as const,
+  imageJobs: (projectId: number) => ['projects', projectId, 'image-jobs'] as const,
   imageFormats: (room: string, kind: string) => ['image-formats', room, kind] as const,
   remixOptions: ['remix-options'] as const,
   imagePriorities: (projectId: number) => ['image-priorities', projectId] as const,
@@ -393,9 +395,10 @@ export function useSaveVoiceProfile(personaId: number) {
 
 export const useProjects = () => useQuery({ queryKey: keys.projects, queryFn: () => api.get<ProjectSummary[]>('/api/projects') })
 
-export const useProject = (id: number) =>
+export const useProject = (id: number, enabled = true) =>
   useQuery({
     queryKey: keys.project(id),
+    enabled,
     queryFn: () => api.get<ProjectOut>(`/api/projects/${id}`),
     // Publishing or rating a post starts an analysis in the background; poll until it is ready to review.
     refetchInterval: (query) => (query.state.data?.evolutions?.some((e) => e.state === 'analyzing') ? 2000 : false),
@@ -745,9 +748,34 @@ export interface RedrawPicks {
   conceptEdit?: { hook?: string; concept?: string; words?: string[] }
 }
 
+/**
+ * The jobs drawing this post's images right now, with the images each has still to finish. Image cards use it to show
+ * themselves busy after a reload and while Image studio or Redraw all runs; it polls while any job runs and refreshes
+ * the post whenever an image is finished.
+ */
+export function useImageJobs(projectId: number) {
+  const qc = useQueryClient()
+  return useQuery({
+    queryKey: keys.imageJobs(projectId),
+    queryFn: async () => {
+      const before = qc.getQueryData<ImageJobOut[]>(keys.imageJobs(projectId)) ?? []
+      const jobs = await api.get<ImageJobOut[]>(`/api/projects/${projectId}/image-jobs`)
+      const busy = new Set(jobs.flatMap((j) => j.image_ids))
+      if (before.some((j) => j.image_ids.some((id) => !busy.has(id)))) {
+        // An image was finished since the last look: show it (exact, so this list is not refetched again).
+        void qc.invalidateQueries({ queryKey: keys.project(projectId), exact: true })
+      }
+      return jobs
+    },
+    refetchInterval: (query) => (query.state.data?.length ? 1500 : false),
+  })
+}
+
 export function useImageMutations(projectId: number) {
   const qc = useQueryClient()
   const refresh = () => qc.invalidateQueries({ queryKey: keys.project(projectId) })
+  // A job that draws several images: every card it touches shows busy at once.
+  const watchJobs = () => qc.invalidateQueries({ queryKey: keys.imageJobs(projectId) })
   return {
     redraw: useMutation({
       mutationFn: ({ id, rethink, ...picks }: { id: number; rethink: boolean } & RedrawPicks) =>
@@ -770,6 +798,7 @@ export function useImageMutations(projectId: number) {
      */
     chartData: useMutation({
       mutationFn: (body: ChartDataIn) => api.post<JobOut>(`/api/projects/${projectId}/chart-data`, body),
+      onSuccess: watchJobs,
     }),
     /** Make an image extend an earlier one; it is drawn again from that image's data and look. */
     buildOn: useMutation({
@@ -778,7 +807,7 @@ export function useImageMutations(projectId: number) {
     /** Make an image stand on its own again; its picture stays. */
     clearBuildOn: useMutation({ mutationFn: (id: number) => api.del<ImageOut>(`/api/images/${id}/build-on`), onSuccess: refresh }),
     /** Redraw the images that build on this one so they match it again. */
-    matchDependents: useMutation({ mutationFn: (id: number) => api.post<JobOut>(`/api/images/${id}/redraw-dependents`) }),
+    matchDependents: useMutation({ mutationFn: (id: number) => api.post<JobOut>(`/api/images/${id}/redraw-dependents`), onSuccess: watchJobs }),
     /** Retype an image's words (a meme or a code-drawn opening image); it is drawn again at once, without asking Claude. */
     words: useMutation({
       mutationFn: ({ id, words }: { id: number; words: Record<string, string> }) => api.put<ImageOut>(`/api/images/${id}/words`, { words }),
@@ -793,7 +822,10 @@ export function useImageMutations(projectId: number) {
      * Redraw the post's images. With no plan: every image Claude drew, as it is (e.g. after changing the brand kit).
      * With a plan (Image studio): start over, steer with a note, and give each slot its own idea, look and model.
      */
-    redrawAll: useMutation({ mutationFn: (plan?: RedrawAllIn) => api.post<JobOut>(`/api/projects/${projectId}/images/redraw`, plan) }),
+    redrawAll: useMutation({
+      mutationFn: (plan?: RedrawAllIn) => api.post<JobOut>(`/api/projects/${projectId}/images/redraw`, plan),
+      onSuccess: watchJobs,
+    }),
     /** Change an image as described ("make the arrows orange"), keeping the rest of it. */
     edit: useMutation({
       mutationFn: ({ id, instruction, model }: { id: number; instruction: string; model?: ImageRoute }) =>

@@ -54,6 +54,7 @@ from inferno_ghostwriter.images.palettes import pick as pick_colors
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.remix import dimensions_for, edit_note, variation_for
 from inferno_ghostwriter.images.render import svg_to_png
+from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, announce_opening, drawing, stage
 from inferno_ghostwriter.images.specs import SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
@@ -371,6 +372,7 @@ class OpeningRoom:
             order = [i for i in order if i in new] or order
         if index is not None:
             order = [index, *(i for i in order if i != index)]
+        self._announce(state, order, index, meme_format)
         tried = set(state.get("tried", []))
         state.pop("fallback_from", None)
         previous_scheme = str(state.get("scheme") or "")
@@ -433,6 +435,19 @@ class OpeningRoom:
         result.finalists = finalists
         return result
 
+    @staticmethod
+    def _announce(state: dict[str, Any], order: list[int], index: int | None, meme_format: str | None) -> None:
+        """Tell a waiting closing meme, right after ranking, whether this opener will be a meme (``images/signals.py``).
+
+        The first concept that is not ruled out is the one built first (``pick_builds``); if it later cannot be built
+        the opener falls back to another concept and the closer may have been told about a meme that never came."""
+        entries = state.get("concepts") or []
+        top = index if index is not None else next((i for i in order if not ruled_out(entries[i])), order[0] if order else None)
+        entry = entries[top] if top is not None and 0 <= top < len(entries) else {}
+        meme = meme_format is not None or entry.get("style") == "meme"
+        premise = " ".join(str(entry.get(k) or "").strip() for k in ("concept", "hook")).strip()
+        announce_opening(meme=meme, format=meme_format or str(entry.get("meme_format") or ""), premise=premise if meme else "")
+
     async def _build_and_choose(
         self,
         state: dict[str, Any],
@@ -460,6 +475,7 @@ class OpeningRoom:
             ):
                 paint_styles.add(style_id)
         paintable = [i for i in order if concepts[i].style in paint_styles and not ruled_out(state["concepts"][i])]
+        await drawing(len(picks))
         if paintable:
             chosen = [paintable[k % len(paintable)] for k in range(len(picks))]
             made = await asyncio.gather(*(self._paint(concepts[i], ctx, art, sch, usage=usage) for i in chosen))
@@ -481,6 +497,7 @@ class OpeningRoom:
         refs, note = self._references([concepts[o[0]].style for o in options], [o[2] for o in options])
         if art.reference is not None:
             refs, note = [*refs, art.reference], (note + "; " if note else "") + "the last one is the author's style reference"
+        await stage(*JUDGING)
         sheet = await judge_sheet(
             self.llm,
             self.settings,
@@ -531,7 +548,10 @@ class OpeningRoom:
                     options[k][1] = again
                     refined.add(k)
 
-            await asyncio.gather(*(refine(k) for k in to_refine(sheet.scores, ranked, self.settings)))
+            refining = to_refine(sheet.scores, ranked, self.settings)
+            if any(sheet.fixes[k] for k in refining):
+                await stage(*REFINING)
+            await asyncio.gather(*(refine(k) for k in refining))
         else:
             ranked = list(range(min(keep, len(options))))
             review = {"skipped": True, "note": "Ranked from the pitches (this connection cannot show Claude pictures)."}
@@ -699,6 +719,7 @@ class OpeningRoom:
         return allowed or [FALLBACK]
 
     async def _pitch(self, ctx: OpeningContext, only: str | None, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
+        await stage(*PITCHING)
         styles = self._styles_for(ctx, only)
         fixed = len(styles) == 1
         count = FIXED_COUNT if fixed else AUTO_COUNT

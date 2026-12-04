@@ -620,7 +620,7 @@ export function ProjectPage() {
         </div>
       )}
       {generating ? (
-        <GenerationView job={job} />
+        <GenerationView job={job} projectId={id} />
       ) : abWriting ? (
         <ABGenerationView job={job} />
       ) : abDeciding && !project.markdown ? (

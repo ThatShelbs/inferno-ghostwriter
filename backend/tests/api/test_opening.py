@@ -89,8 +89,10 @@ def test_a_meme_sandwich(client: TestClient, sample_docx: bytes, fake_llm: FakeL
     hero = image(client, project, "hero")
     assert hero["room"]["format"] == "meme" and hero["room"]["slots"] and hero["provider"] == "claude-meme"
     ideas = [c for c in fake_llm.calls if c["task"] == "meme ideas"]
-    # The opener is pitched first; the closer is told about it, so the two memes differ and can bookend.
-    assert "Pitch the opening meme" in ideas[0]["prompt"] and "meme sandwich" in ideas[1]["prompt"]
+    # The closer is told about the opener as soon as the opening room picks its meme (it need not wait for the drawing),
+    # so the two memes differ and can bookend.
+    assert any("Pitch the opening meme" in c["prompt"] for c in ideas)
+    assert any("meme sandwich" in c["prompt"] for c in ideas)
 
     url = f"/api/images/{hero['id']}"
     slot = hero["room"]["slots"][0]["name"]

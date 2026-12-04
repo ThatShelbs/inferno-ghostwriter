@@ -100,7 +100,7 @@ Opening charts are drawn by code too (not Vega-Lite), so scales, labels and colo
 
 ### Meme sandwich
 
-Choosing **Opening meme** (or Auto picking one) opens the post with a meme as well as closing with one. The opening meme is pitched as an opener (`MemeContext.position="opening"`): it sets up the tension, works for someone who has not read the post, and saves the payoff. The closing meme waits for it and is told about it, so it uses a different format family, never repeats the joke, and ideally pays it off as a bookend (`ImageService.opening_may_be_meme` lets both run at once when the opening cannot be a meme). Memes are rarely 16:9, so an opening meme's thumbnail is padded instead of cropped (`thumbnail_fit: contain`).
+Choosing **Opening meme** (or Auto picking one) opens the post with a meme as well as closing with one. The opening meme is pitched as an opener (`MemeContext.position="opening"`): it sets up the tension, works for someone who has not read the post, and saves the payoff. The closing meme is told about it, so it uses a different format family, never repeats the joke, and ideally pays it off as a bookend. It does not wait for the finished opener: the opening room announces right after ranking its pitches whether its top pitch is a meme, and with what premise (`images/signals.py`, `OpeningDecision`), and the closer starts from there while the opener is still drawn, judged and refined. When the opening cannot be a meme (`ImageService.opening_may_be_meme`) the closer does not wait at all. The decision is always released when the opener ends (failure, upload, edit), and then the closer reads the saved opening image as before. If the opener's meme cannot be built and it falls back to another concept, the closer may still bookend a meme that never came; that rare mismatch is accepted for the time it saves. Memes are rarely 16:9, so an opening meme's thumbnail is padded instead of cropped (`thumbnail_fit: contain`).
 
 ## In-body images
 
@@ -266,9 +266,17 @@ One failed image never fails the post: it shows its error and a **Redraw** butto
 Two images that tell one story (a single fitted line, then the same points split into groups for Simpson's paradox) must look like the same data taken further.
 
 - The planner sets `builds_on` on an image slot to the id of the earlier image it extends (`ImageSlot.builds_on`); `normalize_slots` keeps only links to an earlier image still in the post.
-- The later image waits for the earlier one, then is designed with that image's source in the prompt (`ImageService._builds_on`): a chart copies the base chart's data rows, scales, colours and size; other kinds reuse the palette, shapes, labels and layout.
+- The later image waits for the earlier one (in a new post and in *Redraw all* alike: both use the one scheduler in `images/schedule.py`), then is designed with that image's source in the prompt (`ImageService._builds_on`): a chart copies the base chart's data rows, scales, colours and size; other kinds reuse the palette, shapes, labels and layout.
 - **Builds on** on the card links or unlinks an image (`POST`/`DELETE /api/images/{id}/build-on`). Redrawing the earlier image offers **Redraw them to match** (`POST /api/images/{id}/redraw-dependents`).
 - The opening image and the closing meme stand on their own. An upload can be a base: the later image is shown the picture (`ImageService._upload_base`). Building on is drawn with no random twist (it would fight "same colours as the base").
+
+## Drawing several images at once
+
+Writing a post and *Redraw all* (Image studio, a brand-kit change) share one scheduler, `images/schedule.draw_images`: three images at a time, plus the closing meme, which never queues for a slot (it is mostly drawn by code, and should be under way while the opener is judged). The closing meme waits only for the opener's decision (see *Meme sandwich*), and an image that builds on another waits for that one's new picture when both are in the run (a cycle is never waited on).
+
+**Progress as it happens.** Every room reports its stages ("Pitching ideas", "Drawing 3 candidates", "Judging", "Refining the winner") through `ImageService.create(progress=)`; the rooms call `signals.stage`, which reaches the caller's sink through a ContextVar, so no room signature changed. A single-image job turns them into its progress bar and message (the card's busy pill shows both); a post or *Redraw all* streams them as `image_progress` events (`{image_id, message, progress}`), and `image_ready` when each image is done. The generation view shows each image as soon as it is ready, and what the others are doing.
+
+**Cards never spin forever.** `GET /api/projects/{id}/image-jobs` lists the jobs drawing the post's images (`JobManager.start(image_ids=)`) with the images each has still to finish and their latest stage, so every card shows busy, with its progress, after a reload and while Image studio or *Redraw all* runs. If a job's event stream drops, `useJob` checks `GET /api/jobs/{id}` a few times with backoff: a running job is followed again from the last event, an ended one finishes, and a job the server no longer knows (it restarted) fails with "Lost track of this job", which frees the card.
 
 ## Text that follows the image
 

@@ -36,6 +36,7 @@ from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.render import svg_to_png, vega_to_png
+from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
 from inferno_ghostwriter.images.specs import ChartSpec, SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
@@ -136,6 +137,7 @@ class BodyRoom:
     # -- pitching -------------------------------------------------------------------------
 
     async def pitch(self, ctx: BodyContext, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
+        await stage(*PITCHING)
         kinds = KIND_OPTIONS.get(ctx.kind, (ctx.kind,))
         seed = ctx.seed if ctx.seed is not None else random.randrange(1 << 30)
         prompt = render(
@@ -215,6 +217,7 @@ class BodyRoom:
         pool = among if among else list(range(len(concepts)))
         picks = [i for i in pool if i not in set(ideas.get("tried", []))][:count] or pool[:1] or [0]
         options: list[tuple[int, Drawn]] = []
+        await drawing(len(picks))
         if ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, f"body:{ctx.title}:{ctx.slot_id}"):
             # GPT generates this slot instead of Claude drawing it: the same number of candidates, all native.
             ideas_ok = [i for i in picks if concepts[i].get("kind", ctx.kind) == ctx.kind] or picks[:1]
@@ -227,6 +230,7 @@ class BodyRoom:
             raise ImageProviderError("None of the ideas for this image could be drawn. Click Redraw to try again.")
         keep = max(1, self.settings.image_finalists)
         refs = self.references.for_category("diagram", 2) if ctx.kind != "screenshot" else []
+        await stage(*JUDGING)
         sheet = await judge_sheet(
             self.llm,
             self.settings,
@@ -245,6 +249,7 @@ class BodyRoom:
             for best_k in to_refine(sheet.scores, order, self.settings):
                 if not sheet.fixes[best_k]:
                     continue
+                await stage(*REFINING)
                 i, current = options[best_k]
                 if current.provider == raster.PROVIDER:
                     try:

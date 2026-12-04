@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -23,6 +22,7 @@ from inferno_ghostwriter.api.schemas import (
     GenerateIn,
     ImageEditIn,
     ImageFormatOut,
+    ImageJobOut,
     ImageOut,
     ImagePrioritiesIn,
     ImagePrioritiesOut,
@@ -64,6 +64,7 @@ from inferno_ghostwriter.images import ImageProviderError, priorities, raster
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
 from inferno_ghostwriter.images.render import upload_to_png
+from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.router import image_model
@@ -682,6 +683,8 @@ async def _image_job(
                 pitch=pitch,
                 concept_edit=concept_edit,
                 usage=ctx.add_usage,
+                # Each room stage ("Judging") moves the card's bar between the first step and the text check.
+                progress=lambda message, fraction: ctx.progress(0.1 + 0.7 * fraction, message),
             )
         if result.status == "error":
             raise ImageProviderError(result.error or "Image generation failed.")
@@ -704,7 +707,7 @@ async def _image_job(
             **synced,
         }
 
-    job = await services.jobs.start("edit_image" if instruction else "redraw_image", run, project_id=project.id)
+    job = await services.jobs.start("edit_image" if instruction else "redraw_image", run, project_id=project.id, image_ids=[image_id])
     return JobOut(**job.model_dump())
 
 
@@ -872,7 +875,7 @@ async def redraw_dependents(image_id: int, session: SessionDep, services: Servic
         changes = [(before[i][0], before[i][1], describe_image(img)) for i, img in redrawn.items() if i in before]
         return {"image_ids": ids, **await _sync_text(services, image.project_id, changes, ctx)}
 
-    job = await services.jobs.start("redraw_images", run, project_id=image.project_id)
+    job = await services.jobs.start("redraw_images", run, project_id=image.project_id, image_ids=ids)
     return JobOut(**job.model_dump())
 
 
@@ -949,6 +952,18 @@ def opening_styles() -> OpeningCatalogOut:
     )
 
 
+@router.get("/projects/{project_id}/image-jobs", response_model=list[ImageJobOut])
+def image_jobs(project_id: int, session: SessionDep, services: ServicesDep) -> list[ImageJobOut]:
+    """The jobs drawing this post's images right now, with the images each has still to finish.
+
+    Image cards use it to show themselves busy after a reload and while Image studio or *Redraw all* runs."""
+    project_or_404(session, project_id)
+    return [
+        ImageJobOut(id=job.id, kind=job.kind, status=job.status, progress=job.progress, message=job.message, image_ids=ids, stages=stages)
+        for job, ids, stages in services.jobs.images_in_progress(project_id)
+    ]
+
+
 @router.post("/projects/{project_id}/images/redraw", response_model=JobOut, status_code=202)
 async def redraw_all_images(project_id: int, session: SessionDep, services: ServicesDep, body: RedrawAllIn | None = None) -> JobOut:
     """Redraw the post's images. With no body: every image Claude drew, plainly (e.g. after changing the brand kit).
@@ -982,19 +997,17 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
         await _require_model(services, slot.model)
         _check_slot_inputs(rows[slot.image_id], tweaks=slot.tweaks, format=slot.format, concept=slot.concept, pitch_hook=slot.pitch_hook)
 
+    jobs = [ImageJob(i.id, i.kind, i.slot_id, i.builds_on) for i in targets if i.id is not None]
+    may_be_meme = any(kind == "hero" for _, kind in drawn) and services.images.opening_may_be_meme(project_id, persona)
+
     async def run(ctx):  # type: ignore[no-untyped-def]
         done = 0
-        semaphore = asyncio.Semaphore(3)
         redrawn: dict[int, ProjectImage] = {}
-        # The closing meme waits for the opening image, so a meme sandwich's closer knows the new opener.
-        opened = asyncio.Event()
-        if not any(kind == "hero" for _, kind in drawn) or not services.images.opening_may_be_meme(project_id, persona):
-            opened.set()
 
-        async def one(image_id: int, kind: str) -> None:
-            nonlocal done
-            if kind == "meme":
-                await opened.wait()
+        # The shared scheduler (``images/schedule.py``): three at a time, the closing meme after the opener's decision,
+        # and an image that builds on another after that one's new picture.
+        async def one(job: ImageJob) -> None:
+            image_id = job.image_id
             slot = own.get(image_id)
             # A slot's own choice wins over the run's: a stored idea or format is drawn as it is, "next" takes the next
             # idea, and otherwise the run either pitches all-new ideas (start over) or redraws the idea on show.
@@ -1006,43 +1019,42 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
             note = (slot.note if slot is not None and slot.note is not None else plan.note).strip()
             tweaks = slot.tweaks if slot is not None else None
             model = slot.model if slot is not None and slot.model is not None else plan.model
-            try:
-                async with semaphore:
-                    with image_model(model):
-                        redrawn[image_id] = await services.images.create(
-                            image_id,
-                            persona=persona,
-                            title=title,
-                            markdown=markdown,
-                            voice_profile=voice,
-                            redraw=True,
-                            rethink=rethink,
-                            pitch=pitch,
-                            concept=slot.concept if slot is not None else None,
-                            format=slot.format if slot is not None else None,
-                            note=note,
-                            tweaks=tweaks,
-                            improve=plan.improve,
-                            remix=bool(tweaks) or (plan.improve and not plan.fresh and not picked and not rethink),
-                            brand_kit=brand_kit,
-                            usage=ctx.add_usage,
-                        )
-            finally:
-                if kind == "hero":
-                    opened.set()
+            with image_model(model):
+                redrawn[image_id] = await services.images.create(
+                    image_id,
+                    persona=persona,
+                    title=title,
+                    markdown=markdown,
+                    voice_profile=voice,
+                    redraw=True,
+                    rethink=rethink,
+                    pitch=pitch,
+                    concept=slot.concept if slot is not None else None,
+                    format=slot.format if slot is not None else None,
+                    note=note,
+                    tweaks=tweaks,
+                    improve=plan.improve,
+                    remix=bool(tweaks) or (plan.improve and not plan.fresh and not picked and not rethink),
+                    brand_kit=brand_kit,
+                    usage=ctx.add_usage,
+                    progress=stage_events(ctx, image_id),
+                )
+
+        async def ready(job: ImageJob) -> None:
+            nonlocal done
             done += 1
-            await ctx.emit("image_ready", {"image_id": image_id})
+            await ctx.emit("image_ready", {"image_id": job.image_id})
             await ctx.progress(done / len(image_ids), f"Redrew {done} of {len(image_ids)} images")
 
         await ctx.progress(0.05, f"Redrawing {len(image_ids)} images")
-        await asyncio.gather(*(one(i, kind) for i, kind in drawn))
+        await draw_images(jobs, one, opener_may_be_meme=may_be_meme, on_ready=ready)
         failed = [img for img in redrawn.values() if img.status == "error"]
         if failed and len(failed) == len(redrawn):
             raise ImageProviderError(failed[0].error or "Image generation failed.")
         changes = [(before[i][0], before[i][1], describe_image(img)) for i, img in redrawn.items() if i in before]
         return {"image_ids": image_ids, **await _sync_text(services, project_id, changes, ctx)}
 
-    job = await services.jobs.start("redraw_images", run, project_id=project_id)
+    job = await services.jobs.start("redraw_images", run, project_id=project_id, image_ids=image_ids)
     return JobOut(**job.model_dump())
 
 
@@ -1102,6 +1114,7 @@ async def switch_chart_data_route(project_id: int, body: ChartDataIn, session: S
             ctx=ctx,
         ),
         project_id=project_id,
+        image_ids=body.image_ids,
     )
     return JobOut(**job.model_dump())
 

@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { errorText } from '../../api/client'
-import { keys, useImageFormats, useImageModels, useImageMutations, useRemixOptions, type RedrawPicks } from '../../api/hooks'
+import { keys, useImageFormats, useImageJobs, useImageModels, useImageMutations, useRemixOptions, type RedrawPicks } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import { useJob } from '../../api/useJob'
 import { Badge, Button, Notice, Spinner } from '../../components/ui'
@@ -51,8 +51,11 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   const [action, setAction] = useState('')
   // A new version was just made: one click brings the previous one back (no model call).
   const [undoable, setUndoable] = useState(false)
+  // Why the last job failed (kept after it ends, e.g. the server restarted mid-job and the job was lost).
+  const [jobError, setJobError] = useState<string | null>(null)
   const job = useJob(jobId, (state) => {
     setJobId(null)
+    setJobError(state.status === 'failed' ? state.error || 'Something went wrong. Try again.' : null)
     setTextNote(textSyncNote(state))
     setUnmatched(((state.result?.dependents as string[] | undefined) ?? []).length > 0)
     setUndoable(state.status === 'succeeded')
@@ -72,8 +75,12 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     mutations.update,
     mutations.chartData,
   ]
+  // A job started elsewhere that is drawing this image: Image studio, Redraw all, or this card before a reload.
+  const elsewhere = useImageJobs(projectId).data?.find((j) => j.id !== jobId && j.image_ids.includes(image.id))
   // Busy from the click on (not only once a job runs), so a double click never starts two jobs.
-  const busy = !!jobId || tracked.some((m) => m.isPending)
+  const busy = !!jobId || !!elsewhere || tracked.some((m) => m.isPending)
+  const busyLabel = (jobId && job.message) || (elsewhere && (elsewhere.stages?.[image.id] || elsewhere.message)) || action || 'Working…'
+  const busyProgress = jobId ? job.progress : elsewhere ? elsewhere.progress : 0
   // Any refused request is shown on the card (a refused redraw used to vanish).
   const failed = tracked.find((m) => m !== mutations.words && m.error)
   const clearErrors = () => tracked.forEach((m) => m.reset())
@@ -96,6 +103,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   const started = (label: string) => (j: { id: string }) => {
     setAction(label)
     setUndoable(false)
+    setJobError(null)
     setJobId(j.id)
   }
   const redraw = (rethink: boolean, picks: RedrawPicks = {}, label = upload ? 'Recreating your picture…' : 'Redrawing…') => {
@@ -150,7 +158,20 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
         {busy && (
           <div className="absolute inset-0 flex items-center justify-center">
             <span className="rounded-full bg-surface px-4 py-2 shadow">
-              <Spinner label={(jobId && job.message) || action || 'Working…'} />
+              <Spinner label={busyLabel} />
+              {busyProgress > 0 && (
+                <span
+                  className="mt-1.5 block h-1 overflow-hidden rounded-full bg-surface-2"
+                  role="progressbar"
+                  aria-label="Image progress"
+                  aria-valuenow={Math.round(busyProgress * 100)}
+                >
+                  <span
+                    className="flame-bar block h-full rounded-full transition-[width] duration-500"
+                    style={{ width: `${Math.round(busyProgress * 100)}%` }}
+                  />
+                </span>
+              )}
             </span>
           </div>
         )}
@@ -202,7 +223,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           </Notice>
         </div>
       )}
-      {job.status === 'failed' && <Notice tone="error">{job.error}</Notice>}
+      {jobError && !busy && <Notice tone="error">{jobError}</Notice>}
       {failed?.error && <Notice tone="error">{errorText(failed.error)}</Notice>}
       {undoable && !busy && image.history.length > 1 && (
         <p className="mt-1 text-center text-xs text-muted" aria-label="Undo">
