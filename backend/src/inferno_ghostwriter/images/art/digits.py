@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Noise, Svg, backdrop, clamp, f, lerp
+from inferno_ghostwriter.images.art.canvas import ArtPalette, Noise, Svg, backdrop, clamp, f, focus_x, lerp
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
@@ -14,7 +14,7 @@ def radial_digits(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
     rng = random.Random(seed)
     pal = ArtPalette(scheme)
     svg = Svg(width, height)
-    cx = width * lerp(0.35, 0.65, params.focus) + rng.uniform(-30, 30)
+    cx = focus_x(params.focus, width) + rng.uniform(-30, 30)
     cy = height * 0.5 + rng.uniform(-40, 40)
     backdrop(svg, pal, cx=cx / width, cy=cy / height, tint=0.25 if pal.dark else 0.0, tint_t=0.6)
 
@@ -26,9 +26,27 @@ def radial_digits(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
     twist = lerp(0.0, 0.55, params.energy) * rng.choice((-1, 1))
     gaps = Noise(rng, octaves=3, scale=2.2)
 
+    # ``inputs`` splits the tunnel into that many arms with dark gaps between; the accent is a few rays drawn
+    # whole in the hottest colour (the one stream that matters).
+    arms = params.inputs or 0
+    arm_phase = rng.uniform(0, math.tau)
+    arm_half = math.tau / max(1, arms) * 0.3
+    n_accent = 0 if params.accent < 0.05 else 1 + round(params.accent * 3)
+    accent_angles = [rng.uniform(0, math.tau) for _ in range(n_accent)]
+
+    def in_arm(angle: float) -> bool:
+        if not arms:
+            return True
+        step = math.tau / arms
+        d = (angle - arm_phase) % step
+        return min(d, step - d) < arm_half
+
     layers: dict[int, list[str]] = {0: [], 1: [], 2: [], 3: []}
+    accent_marks: list[str] = []
     for i in range(rays):
         base = i / rays * math.tau + rng.uniform(-0.01, 0.01)
+        if not in_arm(base):
+            continue
         r = r0 * rng.uniform(0.9, 1.4)
         while r < r_max:
             t = max(0.0, (r - r0) / (r_max - r0))
@@ -57,10 +75,29 @@ def radial_digits(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
                 layers[k].append(f'<g transform="translate({f(x)},{f(y)}) rotate({f(deg)})" opacity="{op:.2f}">{mark}</g>')
             r *= growth * rng.uniform(0.98, 1.04)
 
+    for base in accent_angles:
+        r = r0 * 0.9
+        while r < r_max:
+            t = max(0.0, (r - r0) / (r_max - r0))
+            ang = base + twist * t
+            size = lerp(3.5, 38, t) * lerp(1.0, 1.25, params.accent)
+            x, y = cx + math.cos(ang) * r, cy + math.sin(ang) * r
+            if -40 < x < width + 40 and -40 < y < height + 40:
+                mark = (
+                    f'<rect x="{f(-size * 0.5)}" y="{f(-size * 0.1)}" width="{f(size)}" height="{f(max(1.2, size * 0.2))}" '
+                    f'rx="{f(size * 0.1)}" fill="{pal.glow()}"/>'
+                    if rng.random() < 0.55
+                    else f'<ellipse cx="0" cy="0" rx="{f(size * 0.55)}" ry="{f(size * 0.34)}" fill="none" stroke="{pal.glow()}" '
+                    f'stroke-width="{f(max(1.0, size * 0.15))}"/>'
+                )
+                accent_marks.append(f'<g transform="translate({f(x)},{f(y)}) rotate({f(math.degrees(ang))})">{mark}</g>')
+            r *= growth * 0.97
+
     svg.group(layers[0], filter_id=svg.glow(1.2, strength=0.7))
     svg.group(layers[1], filter_id=svg.glow(1.6, strength=0.6))
     svg.group(layers[2], filter_id=svg.blur(1.6))
     svg.group(layers[3], filter_id=svg.blur(4.5))
+    svg.group(accent_marks, filter_id=svg.glow(2.2, strength=lerp(0.8, 1.6, params.accent)))
     # the bright core everything streams out of
     core = pal.glow() if pal.dark else "#ffffff"
     svg.radial(

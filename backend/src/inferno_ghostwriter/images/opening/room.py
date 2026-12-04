@@ -281,6 +281,16 @@ def _concept_text(concept: OpeningConcept) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def art_alt(concept: OpeningConcept, reads_as: str = "") -> str:
+    """Alt text for a piece of data art: what it is of (the concept) and, once judged, what it reads as."""
+    idea = (concept.reader_takeaway or concept.concept).strip().rstrip(".")
+    alt = f"Abstract data art: {idea[:1].lower() + idea[1:]}." if idea else "Abstract generative data art in the post's colors."
+    seen = reads_as.strip().rstrip(".")
+    if seen and seen.lower() not in alt.lower():
+        alt += f" It reads as {seen[:1].lower() + seen[1:]}."
+    return alt[:400]
+
+
 def _png_aspect_ok(width: int, height: int) -> bool:
     return abs(width / max(1, height) - 16 / 9) < 0.03
 
@@ -492,6 +502,7 @@ class OpeningRoom:
             pngs=[thumbnail_png(o[1].png) for o in options],
             references=refs,
             reference_note=note,
+            kinds=[concepts[o[0]].style for o in options],
             usage=usage,
         )
         review: dict[str, Any]
@@ -526,6 +537,8 @@ class OpeningRoom:
                     "\nThe judge looked at the finished picture and asked for one change; keep everything else exactly as it "
                     f"is:\n<instruction>\n{fix_text}\n</instruction>\n" + self._current_note(current.state)
                 )
+                if current.state.get("art"):
+                    scratch_state["art"] = current.state["art"]  # the dials the fix starts from
                 again = await self._build(concepts[i], scratch_state, ctx, art, sch, redraw=False, usage=usage, fix=fix, keep_research=True)
                 if again is not None:
                     options[k][1] = again
@@ -544,6 +557,8 @@ class OpeningRoom:
                 if key in scratch_state:
                     snapshot[key] = scratch_state[key]
             snapshot["chosen"] = i
+            if sheet is not None and sheet.reads_as[k] and concepts[i].style == "data_art":
+                built.alt = art_alt(concepts[i], sheet.reads_as[k])  # what the judge saw, for screen readers
             drawn = self._finish(snapshot, built)
             drawn.label = labels[k]
             drawn.score = round(sheet.scores[k], 2) if sheet is not None else None
@@ -956,7 +971,7 @@ class OpeningRoom:
         png, width, height = painted
         style = "data_art" if is_art else FALLBACK
         state = {"style": style, "template": "", "svg": None, "build": None, "medium": "raster", "prompt": base}
-        alt = "Abstract generative data art in the post's colors." if is_art else concept.reader_takeaway or concept.concept
+        alt = art_alt(concept) if is_art else concept.reader_takeaway or concept.concept
         return _Built(png, width, height, raster.PROVIDER, alt, "", state)
 
     async def _build_art(
@@ -973,7 +988,7 @@ class OpeningRoom:
         usage: UsageSink | None,
     ) -> _Built:
         """Data art from a code engine: Claude picks the engine and its dials (one small call), code draws it."""
-        from inferno_ghostwriter.images.art import ENGINES, DataArtSpec, render_art
+        from inferno_ghostwriter.images.art import ENGINES, DataArtSpec, render_art, tune
 
         previous = state.get("art") if redraw else None
         variation = ""
@@ -984,12 +999,17 @@ class OpeningRoom:
                 + "\nKeep what works, change the seed, and try one bolder dial (or another engine if it fits better).\n"
                 + (variation_for(art, dimensions_for("hero", style.id)) or "")
             )
+        # A judge's fix, an edit or a redraw critique speaks in pictures; code turns it into dial targets first.
+        current = previous or state.get("art") or None
+        improvements = art.improvement.improvements if art.improvement is not None and previous else []
+        asked = "\n".join(part for part in (fix, *improvements) if part)
+        changes = tune.dial_changes(asked, current) if current else {}
         prompt = render(
             "opening_build_art",
             title=ctx.title,
             concept=_concept_text(concept),
             variation=variation,
-            fix=fix,
+            fix=fix + tune.describe(changes, current),
             engines="\n".join(f"- `{k}`: {v}" for k, v in ENGINES.items()),
             post=clip_post(ctx.markdown, 5000, tail=0),
         )
@@ -1002,10 +1022,11 @@ class OpeningRoom:
             max_tokens=4000,
             usage=usage,
         )
+        spec = tune.enforce(spec, changes, current)
         if previous and spec.seed == previous.get("seed"):
             spec = spec.model_copy(update={"seed": (spec.seed * 7919 + 13) % (2**31 - 1)})
         png, width, height = svg_to_png(render_art(spec, sch), width=1600)
-        alt = f"Abstract generative data art ({spec.engine.replace('_', ' ')}) in the post's colors."
+        alt = art_alt(concept)
         return _Built(
             png,
             width,

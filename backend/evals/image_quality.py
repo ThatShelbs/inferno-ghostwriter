@@ -1,12 +1,14 @@
 # ruff: noqa: E501
-"""Image-quality eval: opening images and closing memes for a fixed set of posts, judged and timed.
+"""Image-quality eval: opening images, closing memes and in-body diagrams for a fixed set of posts, judged and timed.
 
     uv run python evals/image_quality.py --demo              # wiring check with canned responses (free)
     uv run python evals/image_quality.py --yes               # real Claude (costs money: about 8 posts x 2 images)
     uv run python evals/image_quality.py --yes --posts 3 --only meme
+    uv run python evals/image_quality.py --yes --posts 4 --only body   # in-body diagrams only
 
 Each post is the bundled sample content (the three sample posts) plus short briefs on the blog's core topics. For every
-post the eval makes a fresh opening image and a fresh closing meme through the same rooms the app uses, then writes:
+post the eval makes a fresh opening image, a fresh closing meme and one in-body diagram through the same rooms the app
+uses, then writes:
 
 - a contact sheet (``index.html``) with each opener and each meme (and their finalists),
 - per image: the judge's pick and what it saw in each finalist, the pitch judge's spread, and seconds taken,
@@ -29,11 +31,13 @@ from pathlib import Path
 from typing import Any
 
 from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.images.body import BodyContext, BodyRoom
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker
 from inferno_ghostwriter.images.memes.generate import load_state
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.styles import STYLES
+from inferno_ghostwriter.images.palettes import scheme as house_scheme
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,6 +66,25 @@ BRIEFS = [
         "Every extra color is a question the reader has to answer; design for the one comparison that matters.",
     ),
 ]
+
+
+def diagram_quality(provider: str, spec: str) -> dict[str, Any]:
+    """What a code-drawn diagram filled in: template, item count, notes, highlight, takeaway, edge labels ({} otherwise)."""
+    if provider != "claude-diagram":
+        return {}
+    try:
+        data = json.loads(spec)
+    except ValueError:
+        return {}
+    items = next((data[k] for k in ("items", "options", "steps", "layers", "spokes", "quadrants", "events", "sets") if k in data), [])
+    return {
+        "template": data.get("template"),
+        "items": len(items),
+        "notes": sum(1 for item in items if str(item.get("note") or "").strip()),
+        "highlight": data.get("highlight", data.get("winner")) is not None,
+        "takeaway": str(data.get("takeaway") or ""),
+        "edge_labels": len([e for e in data.get("edge_labels") or [] if e]),
+    }
 
 
 def posts(limit: int) -> list[tuple[str, str, str]]:
@@ -95,6 +118,7 @@ async def run(args: argparse.Namespace) -> int:
     out = ROOT / "data" / "image-eval" / datetime.now().strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     memes = MemeMaker(llm, settings)
+    body = BodyRoom(llm, settings)
     room = OpeningRoom(llm, settings, memes)
     art = ArtDirection(visual_style="clean, warm, modern editorial illustration")
     voice = resources.files("inferno_ghostwriter.sample_content").joinpath("voice_profile.md").read_text(encoding="utf-8")
@@ -139,20 +163,49 @@ async def run(args: argparse.Namespace) -> int:
                 "finalists": [{"label": f.label, "score": f.score, "reads_as": f.reads_as} for f in meme.finalists],
                 "alt": meme.alt,
             }
+        if args.only in ("", "body"):
+            body_ctx = BodyContext(
+                kind="diagram",
+                slot_id="img1",
+                title=title,
+                purpose=brief or f"Show the core mechanism of '{title}' at a glance",
+                brief="A diagram of the post's central process or structure",
+                visual_style=art.visual_style,
+                brand="",
+                image_guidance="",
+                siblings="(none)",
+                builds_on="",
+                context=markdown[:3000],
+                markdown=markdown,
+                scheme=house_scheme("inferno", "white"),
+            )
+            started = time.monotonic()
+            ideas = await body.pitch(body_ctx, [], None)
+            drawn, _ = await body.run(ideas, body_ctx, None)
+            (out / f"{k}-body.png").write_bytes(drawn.png)
+            row["body"] = {
+                "seconds": round(time.monotonic() - started, 1),
+                "provider": drawn.provider,
+                "score": drawn.score,
+                "reads_as": drawn.reads_as,
+                "fill": diagram_quality(drawn.provider, drawn.spec),
+                "finalists": [{"label": f.label, "score": f.score, "reads_as": f.reads_as} for f in drawn.finalists],
+                "alt": drawn.alt,
+            }
         results.append(row)
         print(json.dumps(row)[:300])
 
     (out / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     cards = []
     for k, row in enumerate(results):
-        for part in ("opening", "meme"):
+        for part in ("opening", "meme", "body"):
             if part in row:
                 info = row[part]
                 facts = html.escape(json.dumps({key: info[key] for key in info if key not in ("alt",)}, indent=1))
                 cards.append(
                     f'<figure><img src="{k}-{part}.png"><figcaption><b>{html.escape(row["title"])}</b> ({part})<pre>{facts}</pre></figcaption></figure>'
                 )
-    times = [row[p]["seconds"] for row in results for p in ("opening", "meme") if p in row]
+    times = [row[p]["seconds"] for row in results for p in ("opening", "meme", "body") if p in row]
     summary = f"{len(results)} posts, {len(times)} images, median {sorted(times)[len(times) // 2] if times else 0}s per image"
     (out / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Image eval</title><style>body{font:14px sans-serif;background:#f4f4f6}"
@@ -169,7 +222,7 @@ def main() -> None:
     parser.add_argument("--demo", action="store_true", help="Canned responses; checks the wiring for free.")
     parser.add_argument("--yes", action="store_true", help="Confirm a real (paid) run.")
     parser.add_argument("--posts", type=int, default=8)
-    parser.add_argument("--only", choices=("", "opening", "meme"), default="")
+    parser.add_argument("--only", choices=("", "opening", "meme", "body"), default="")
     sys.exit(asyncio.run(run(parser.parse_args())))
 
 

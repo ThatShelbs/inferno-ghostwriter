@@ -9,7 +9,7 @@ from PIL import Image
 from pydantic import ValidationError
 
 from inferno_ghostwriter.images.diagrams import TEMPLATES, Colors, layout_diagram, menu, parse_diagram, render_diagram, render_diagram_png
-from inferno_ghostwriter.images.diagrams.board import MIN_TEXT
+from inferno_ghostwriter.images.diagrams.board import MIN_TEXT, TAKEAWAY_H
 from inferno_ghostwriter.images.diagrams.samples import SAMPLES
 from inferno_ghostwriter.images.palettes import RAMPS, _lab, colors_in, from_id, mix, scheme
 
@@ -28,6 +28,9 @@ def _long(template_id: str) -> dict[str, Any]:
     for key in ("hub", "overlap", "center"):
         if key in data:
             data[key] = LONG
+    if "edge_labels" in data:
+        data["edge_labels"] = [LONG for _ in data["edge_labels"]]
+    data["takeaway"] = LONG + " " + LONG
     return data
 
 
@@ -56,7 +59,9 @@ def test_every_template_renders_at_its_size(template_id: str, scheme_id: str) ->
     assert sch is not None
     png, width, height = render_diagram_png(SAMPLES[template_id], sch, "@author")
     with Image.open(io.BytesIO(png)) as img:
-        assert img.size == (width, height) == TEMPLATES[template_id].size
+        tw, th = TEMPLATES[template_id].size
+        grown = TAKEAWAY_H if SAMPLES[template_id].get("takeaway") else 0
+        assert img.size == (width, height) == (tw, th + grown)
     svg = render_diagram(SAMPLES[template_id], sch, "@author")
     assert svg.startswith("<svg") and "@author" in svg
 
@@ -129,3 +134,39 @@ def test_an_out_of_range_highlight_is_ignored_and_a_title_moves_the_body_down() 
     title = next(p for p in board.placed if p.text == "Ten years of deep learning")
     others = [p for p in board.placed if p is not title and p.text != "@author"]
     assert all(p.box[1] > title.box[1] + title.box[3] for p in others)
+
+
+def test_a_takeaway_grows_the_board_and_sits_under_the_drawing() -> None:
+    plain = {k: v for k, v in SAMPLES["pipeline"].items() if k not in ("takeaway", "edge_labels")}
+    board = layout_diagram(plain, scheme())
+    board.svg()
+    assert board.height == TEMPLATES["pipeline"].height
+    rich = layout_diagram(SAMPLES["pipeline"], scheme(), "@author")
+    rich.svg()
+    assert rich.height == TEMPLATES["pipeline"].height + TAKEAWAY_H
+    take = next(p for p in rich.placed if p.text == SAMPLES["pipeline"]["takeaway"])
+    body = [p for p in rich.placed if p is not take and p.text != "@author"]
+    assert all(p.box[1] + p.box[3] <= take.box[1] for p in body)
+    credit = next(p for p in rich.placed if p.text == "@author")
+    assert credit.box[1] >= take.box[1] + take.box[3]
+    assert all(label in {p.text for p in rich.placed} for label in SAMPLES["pipeline"]["edge_labels"])
+
+
+def test_edge_labels_sit_on_hub_spokes() -> None:
+    board = layout_diagram(SAMPLES["hub_spoke"], scheme())
+    board.svg()
+    assert {p.text for p in board.placed} >= set(SAMPLES["hub_spoke"]["edge_labels"])
+
+
+def test_the_menu_says_what_each_template_looks_like() -> None:
+    assert all(t.looks for t in TEMPLATES.values())
+    assert menu().count("Looks like:") == len(TEMPLATES)
+
+
+def test_the_judge_gets_kind_specific_criteria() -> None:
+    from inferno_ghostwriter.images.judge import criteria_for
+
+    text = criteria_for(["diagram", "diagram", "data_art", "receipt"])
+    assert "Diagrams:" in text and "Data art:" in text and text.count("Diagrams:") == 1
+    assert "takeaway" in text and "thumbnail" in text
+    assert criteria_for(["receipt"]) == "" and criteria_for([]) == ""
