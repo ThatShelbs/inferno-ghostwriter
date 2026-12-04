@@ -148,6 +148,11 @@ def test_an_upload_can_be_edited_redrawn_and_built_on(client: TestClient, sample
     assert calls_besides_sync(fake_llm) == ["diagram image design"]
 
     upload(client, diagram)
+    fake_llm.calls.clear()
     built = client.post(f"/api/images/{chart['id']}/build-on", json={"slot_id": "img2"}).json()
     assert built["status"] == "succeeded", built
-    assert images(client, project)["img3"]["remix"] is None  # no random twist against "same look as the base"
+    after = images(client, project)["img3"]
+    assert after["remix"] is None  # no random twist against "same look as the base"
+    # One design call, then the judge looks at the lone picture: it ships scored, with alt text from what it shows.
+    assert [t for t in calls_besides_sync(fake_llm) if t != "image text sync"] == ["chart image design", "image sheet judge"]
+    assert after["alt"] == "A clear, friendly picture of the post's point."

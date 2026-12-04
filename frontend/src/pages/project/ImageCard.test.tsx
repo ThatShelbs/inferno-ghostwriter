@@ -137,7 +137,7 @@ describe('ImageCard', () => {
           <ImageCard projectId={3} image={image} images={[image]} />
         </QueryClientProvider>,
       )
-      for (const name of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'Replace', 'Caption']) {
+      for (const name of ['Ideas', 'Redraw', 'Redraw options', 'Edit', 'Replace', 'Caption & alt text']) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
       }
       expect(screen.queryByRole('button', { name: 'I like this one' })).not.toBeInTheDocument()
@@ -232,7 +232,7 @@ describe('hands-on data viz card', () => {
   it('offers only code tools and reports the size of the code', () => {
     renderCard(handsOn())
     expect(screen.getByLabelText('The code behind this picture')).toHaveTextContent('12 lines of Matplotlib, 345 characters')
-    for (const name of ['Rerun code', 'Edit code', 'Replace', 'Caption']) {
+    for (const name of ['Rerun code', 'Edit code', 'Replace', 'Caption & alt text']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
     for (const name of ['Ideas', 'Redraw', 'Redraw options', 'Words']) {

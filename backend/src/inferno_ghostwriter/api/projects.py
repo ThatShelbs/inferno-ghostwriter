@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -59,7 +60,7 @@ from inferno_ghostwriter.db import Idea, Persona, PersonaEvolution, Project, Pro
 from inferno_ghostwriter.evolution import change_stage, edit_rate, start_analysis
 from inferno_ghostwriter.experiments.models import Experiment, Scenario, default_scenarios
 from inferno_ghostwriter.experiments.service import rerun as rerun_experiment
-from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post
+from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post, missing_alt
 from inferno_ghostwriter.images import ImageProviderError, priorities, raster
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
@@ -97,6 +98,7 @@ from inferno_ghostwriter.writer.references import in_post, project_references
 from inferno_ghostwriter.writer.social import write_linkedin_post
 from inferno_ghostwriter.writer.tweak import locate
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
@@ -1235,14 +1237,20 @@ def export_bundle(project_id: int, platform: str, session: SessionDep, services:
     if not project.markdown:
         raise HTTPException(409, "Generate the post before exporting it.")
     persona = session.get(Persona, project.persona_id)
+    images = project_images(session, project_id)
     name, data = build_bundle(
         project,
-        project_images(session, project_id),
+        images,
         services.storage.image_dir(project_id),
         _check_platform(platform),
         author=(persona.display_name or persona.name) if persona else "",
     )
-    return Response(data, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if missing := missing_alt(project, images):
+        # A warning, never a failure: the README says it too, and the export dialog shows it before the download.
+        log.warning("Exporting project %s with %d image(s) without alt text: %s", project_id, len(missing), ", ".join(missing))
+        headers["X-Missing-Alt"] = ",".join(missing)
+    return Response(data, media_type="application/zip", headers=headers)
 
 
 @router.get("/projects/{project_id}/copy/{platform}", response_model=CopyHtmlOut)

@@ -284,8 +284,10 @@ async def test_a_visual_metaphor_is_claude_svg_with_library_figures_in_a_house_s
     state = load_state(result.spec)
     assert state and state["style"] == "editorial" and result.provider == "claude-svg"
     assert state["scheme"].split(":")[0] in ("inferno", "magma", "viridis")
-    prompt = next(c for c in llm.calls if c["task"] == "opening editorial drawing")["prompt"]
-    assert "fig-<style>-<pose>" in prompt and "never draw people or characters yourself" in prompt
+    call = next(c for c in llm.calls if c["task"] == "opening editorial drawing")
+    # The figure library is in the cached system prompt; the prompt points to it.
+    assert "fig-<style>-<pose>" in call["system"][0].text and "never draw people or characters yourself" in call["system"][0].text
+    assert "figure library in the system prompt" in call["prompt"]
     # The figure's symbol is added after the lint, so the drawing renders whole.
     assert '<symbol id="fig-bean-pointing"' in state["svg"]
     with Image.open(io.BytesIO(result.png)) as img:

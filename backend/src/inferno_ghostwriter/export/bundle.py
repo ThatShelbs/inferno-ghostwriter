@@ -128,6 +128,27 @@ def linkedin_post(project: Project) -> tuple[str, bool]:
     return template_post(project.markdown, (project.plan or {}).get("tags", [])), False
 
 
+_PLACEHOLDER = re.compile(r"\{\{image:([A-Za-z0-9_\-]+)\}\}")
+
+
+def missing_alt(project: Project, images: list[ProjectImage]) -> list[str]:
+    """The slot ids of images in the post with no alt text of their own (the export uses their purpose instead).
+
+    Exports never fail on it: the bundle's README and the export dialog warn the author before they publish."""
+    used = set(_PLACEHOLDER.findall(project.markdown or ""))
+    return [img.slot_id for img in images if img.slot_id in used and img.file_name and not (img.alt or "").strip()]
+
+
+def alt_warning(slots: list[str]) -> str:
+    if not slots:
+        return ""
+    return (
+        f"\n\nBefore you publish: {len(slots)} image(s) have no alt text of their own ({', '.join(slots)}); this bundle "
+        "uses each image's purpose instead. Add it in the app with Caption & alt text on each image, so readers using "
+        "a screen reader know what the picture shows.\n"
+    )
+
+
 def build_bundle(
     project: Project, images: list[ProjectImage], image_dir: Path, platform: Platform, *, author: str = ""
 ) -> tuple[str, bytes]:
@@ -175,7 +196,8 @@ def build_bundle(
         if platform == "x":
             zf.writestr("teaser-post.txt", teaser_post(project.markdown) + "\n")
 
-        zf.writestr("README.txt", INSTRUCTIONS[platform].format(title=title, subtitle=subtitle, tags=tags))
+        readme = INSTRUCTIONS[platform].format(title=title, subtitle=subtitle, tags=tags)
+        zf.writestr("README.txt", readme + alt_warning(missing_alt(project, images)))
     return f"{slug}-{platform}.zip", buffer.getvalue()
 
 

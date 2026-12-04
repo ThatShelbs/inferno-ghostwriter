@@ -75,7 +75,7 @@ def image_category(task: str) -> ImageCategory | None:
     """The kind of image work a task name stands for (see ``config.ImageRouting``), or None for other work."""
     if task in ("opening ideas", "meme ideas", "image improvement plan") or task.endswith(" image ideas"):
         return "pitch"
-    if task in ("image pitch judge", "image sheet judge"):
+    if task in ("image pitch judge", "image sheet judge", "image refine judge"):
         return "judge"
     if (
         task in ("chart image design", "chart image edit", "diagram design", "opening data art")

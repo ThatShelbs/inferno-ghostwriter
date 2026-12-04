@@ -14,10 +14,10 @@ from inferno_ghostwriter.images import ImageProviderError
 from inferno_ghostwriter.images.memes import FORMATS, ArtDirection, MemeContext, MemeMaker, get_format, load_state, plan_callbacks
 from inferno_ghostwriter.images.memes.compose import compose, region_svg
 from inferno_ghostwriter.images.memes.formats import FALLBACK, ArtRegion, build_spec, menu
-from inferno_ghostwriter.images.memes.generate import clip_post
 from inferno_ghostwriter.images.memes.specs import MemeBuild, MemeText
 from inferno_ghostwriter.images.memes.stagings import COMICS, STAGINGS
 from inferno_ghostwriter.images.memes.text import STYLES, fit_text
+from inferno_ghostwriter.images.story import clip_post
 
 POST = MemeContext(title="Pie Charts Are Lame", markdown="# Pie Charts Are Lame\n\nUse bars.", voice_profile="", brief="Closing laugh")
 ART = ArtDirection(visual_style="flat vector")

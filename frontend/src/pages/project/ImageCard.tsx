@@ -416,7 +416,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           </Button>
         )}
         <Button size="sm" variant="ghost" icon={<PencilLine className="size-4" />} onClick={() => setOpen('caption')} disabled={busy}>
-          Caption
+          Caption &amp; alt text
         </Button>
         <input
           ref={fileInput}

@@ -31,8 +31,8 @@ from typing import Any
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.images import board, casting, raster
-from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
-from inferno_ghostwriter.images.judge import Ranking, judge_sheet, rank_pitches, to_refine
+from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
+from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, rank_pitches, rejudge, to_refine
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
 from inferno_ghostwriter.images.memes.formats import FALLBACK, FAMILIES, MemeFormat, build_spec, get_format, menu
 from inferno_ghostwriter.images.memes.settings import configure as configure_settings
@@ -50,7 +50,7 @@ from inferno_ghostwriter.images.palettes import Scheme, from_id
 from inferno_ghostwriter.images.palettes import pick as pick_colors
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.remix import ImprovementPlan, Tweak, variation_for
-from inferno_ghostwriter.images.story import anchored, condense, deal
+from inferno_ghostwriter.images.story import IN_SYSTEM, anchored, deal, post_block, with_post
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import UsageSink
 from inferno_ghostwriter.prompts import raw, render
@@ -58,8 +58,6 @@ from inferno_ghostwriter.prompts import raw, render
 log = logging.getLogger(__name__)
 
 STATE_VERSION = 2
-POST_LIMIT = 10000
-POST_TAIL = 3000
 MIN_PITCHES = 6
 MADE_UP = "(data: entirely made up)"
 PAINT_OFF = "GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let code draw it."
@@ -169,23 +167,6 @@ def plan_callbacks(plan: dict[str, Any] | None) -> str:
             payoff = f" (payoff: {item['payoff']})" if item.get("payoff") else ""
             lines.append(f"- {kind}: {item['idea']}{payoff}")
     return "\n".join(lines)
-
-
-def clip_post(markdown: str, limit: int = POST_LIMIT, tail: int = POST_TAIL) -> str:
-    """The post without image placeholders, at most about ``limit`` characters.
-
-    A long post is condensed by code (:func:`~inferno_ghostwriter.images.story.condense`: every section, each
-    paragraph's opening sentences) rather than cut, so the whole story arrives in fewer tokens. ``tail`` keeps
-    up to that many characters of the ending word for word, where the callbacks pay off.
-    """
-    text = PLACEHOLDER_RE.sub("", markdown).strip()
-    if len(text) <= limit:
-        return text
-    if tail <= 0:
-        return condense(text, limit)
-    cut = text.find("\n\n", len(text) - tail)
-    head, end = (text[:cut], text[cut:].strip()) if cut > 0 else (text[:-tail], text[-tail:])
-    return f"{condense(head, max(limit - len(end), limit // 2))}\n\n[... the ending, word for word ...]\n\n{end}"
 
 
 def load_state(spec: str) -> dict[str, Any] | None:
@@ -410,7 +391,8 @@ class MemeMaker:
     def __init__(self, llm: LLM, settings: Settings) -> None:
         self.llm = llm
         self.settings = settings
-        self.system = [SystemBlock(raw("meme_system"), cache=True)]
+        # The cast and scene kit ride in the cached system prompt; the post follows in its own block (``with_post``).
+        self.system = [SystemBlock(raw("meme_system") + "\n\n## The cast and the scene kit\n" + _kit_menu(), cache=True, ttl="1h")]
         self.references = ReferenceLibrary(settings.image_reference_dir)
         configure_settings(settings.image_reference_dir)
 
@@ -592,15 +574,18 @@ class MemeMaker:
         refs, ref_note = self._meme_references([c.fmt.id for c in drawn])
         if art.reference is not None:
             refs, ref_note = [*refs, art.reference], (ref_note + "; " if ref_note else "") + "the last one is the author's style reference"
+        shared = post_block(post.markdown)
+        lines = [f"[{c.fmt.name}] {c.concept.premise}" + (GPT_LABEL if c.prompt else "") for c in drawn]
         sheet = await judge_sheet(
             self.llm,
             self.settings,
             context=self._context(post),
-            candidates=[f"[{c.fmt.name}] {c.concept.premise}" + (GPT_LABEL if c.prompt else "") for c in drawn],
+            candidates=lines,
             pngs=[thumbnail_png(c.built[1]) for c in drawn],
             references=refs,
             reference_note=ref_note,
             usage=usage,
+            post=shared,
         )
         if sheet is not None:
             for k, cand in enumerate(drawn):
@@ -608,7 +593,33 @@ class MemeMaker:
             best = [drawn[k] for k in sheet.order()[:keep]]
             state["review"] = {"why": sheet.why, "candidates": [c.index for c in drawn]}
 
+            async def keep_better(cand: _Candidate, before: Built) -> None:
+                """One small look at both versions: the fix stays only if it helped; the kept one gets its own score."""
+                second = await rejudge(
+                    self.llm,
+                    self.settings,
+                    context=self._context(post),
+                    candidate=lines[drawn.index(cand)],
+                    fix=cand.fix,
+                    before=before[1],
+                    after=cand.built[1],
+                    usage=usage,
+                    post=shared,
+                )
+                if second is None:
+                    return
+                if not second.keep_after:
+                    cand.built = before
+                    cand.extra.pop("refined", None)
+                cand.score, cand.reads_as = second.score, second.reads_as or cand.reads_as
+
             async def refine(cand: _Candidate) -> None:
+                before = cand.built
+                await improve(cand)
+                if cand.built is not before:
+                    await keep_better(cand, before)
+
+            async def improve(cand: _Candidate) -> None:
                 if cand.fix and cand.prompt:
                     again = await self._paint(
                         cand.fmt, cand.built[0], post.title, sch, art, prompt=cand.prompt, note=cand.fix, current=cand.built[1], usage=usage
@@ -639,6 +650,8 @@ class MemeMaker:
             result = self._finish(snapshot, cand.fmt, cand.concept, cand.built, art, painted=cand.prompt)
             label = f"{cand.fmt.name}: {cand.concept.premise}" + (" (generated by GPT)" if cand.prompt else "")
             result.label, result.score, result.reads_as = label, cand.score, cand.reads_as
+            # The alt text says what the judge saw in the picture, then the meme's exact words.
+            result.alt = alt_from(cand.reads_as, result.alt, words=True)
             result.fix = "" if cand.extra.get("refined") else cand.fix
             results.append(result)
         main = results[0]
@@ -783,10 +796,10 @@ class MemeMaker:
             humor_guide=humor_guide(post.humor),
             formula=f"\n{post.formula}\n" if post.formula else "",
             humor_section=voice_section(post.voice_profile, "Humor") or "(not described: use dry, specific, good-natured humor)",
-            # The opener is pitched from the post's beginning; the closer keeps its ending, where callbacks pay off.
-            post=clip_post(post.markdown, tail=0) if opening else clip_post(post.markdown),
+            # The post (its ending word for word, where callbacks pay off) is in the cached system prompt.
+            post=IN_SYSTEM,
             menu=menu(only),
-            kit=_kit_menu(),
+            kit=KIT_IN_SYSTEM,
             count=count,
             cards="" if only else deal(post.markdown, seed=seed, families=FAMILIES, humor=post.humor),
             note=f"\nThe author's direction for this meme: {post.note}\n" if post.note else "",
@@ -799,9 +812,10 @@ class MemeMaker:
                 else ""
             ),
         )
+        system = with_post(self.system, post.markdown)
         ideas = await self.llm.structured(
             task="meme ideas",
-            system=self.system,
+            system=system,
             prompt=prompt,
             schema=MemeIdeas,
             effort=self.settings.effort_meme_ideas,
@@ -818,7 +832,7 @@ class MemeMaker:
                 "Avoid these existing premises:\n" + "\n".join(f"- {c.premise}" for c in concepts)
             )
             for guest in await guest_pitches(
-                self.llm, self.settings, task="meme ideas", system=self.system, prompt=pitch, schema=MemeIdeas, usage=usage
+                self.llm, self.settings, task="meme ideas", system=system, prompt=pitch, schema=MemeIdeas, usage=usage
             ):
                 for concept in guest.concepts[:2]:
                     key = concept.premise.strip().casefold()
@@ -827,7 +841,13 @@ class MemeMaker:
                         concepts.append(concept.model_copy(update={"format": only}) if only else concept)
         state: dict[str, Any] = {"version": STATE_VERSION, "brief": post.brief, "tried": [], "seed": seed}
         ranking_ = await rank_pitches(
-            self.llm, self.settings, context=self._context(post), candidates=self._pitch_lines(concepts), punch_up=True, usage=usage
+            self.llm,
+            self.settings,
+            context=self._context(post),
+            candidates=self._pitch_lines(concepts),
+            punch_up=True,
+            usage=usage,
+            post=post_block(post.markdown),
         )
         entries = [c.model_dump() for c in concepts]
         for i, concept in enumerate(concepts):
@@ -907,13 +927,16 @@ class MemeMaker:
         return lines
 
     def _context(self, post: MemeContext) -> str:
-        opening = post.position == "opening"
         humor = voice_section(post.voice_profile, "Humor") or "(dry, specific, good-natured)"
         return (
             f"{position_guide(post)}\n\nPost title: {post.title}\nHumor level {post.humor}/10: {humor_guide(post.humor)}\n"
             f"The author's sense of humor:\n<humor>\n{humor}\n</humor>\n"
             + (f"The author asked: {post.note}\n" if post.note else "")
-            + f"The post:\n<post>\n{clip_post(post.markdown, 6000, 0 if opening else 2000)}\n</post>"
+            + (
+                "The post is in the system prompt; this meme opens it."
+                if post.position == "opening"
+                else "The post is in the system prompt."
+            )
         )
 
     def _direct(
@@ -998,7 +1021,7 @@ class MemeMaker:
             instruction=instruction.strip(),
             spec=build_spec(fmt),
             current=json.dumps(snapshot, indent=1),
-            kit=_kit_menu(),
+            kit=KIT_IN_SYSTEM,
         )
         try:
             edit = await self.llm.structured(
@@ -1028,6 +1051,9 @@ class MemeMaker:
             return (build, *render_build(fmt, build, art.palette, sch or scheme_of(state, art.palette)))
         except ImageProviderError:
             return None
+
+
+KIT_IN_SYSTEM = "(listed in the system prompt under The cast and the scene kit)"
 
 
 def _kit_menu() -> str:
