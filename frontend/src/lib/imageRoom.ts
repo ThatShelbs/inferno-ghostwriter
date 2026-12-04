@@ -73,6 +73,13 @@ export function boardSections(pitches: PitchOut[]): { current: PitchOut | null; 
 }
 
 /** The format menu as chips: a "Suggested" group first (formats of the best untried pitches), then the rest by group. */
+/** A format menu for what can make it now: meme formats only ChatGPT paints are offered (marked) while ChatGPT is
+ * signed in, and left out otherwise. `models` is `useImageModels()`. */
+export function forPainter(formats: ImageFormatOut[], models: readonly string[]): ImageFormatOut[] {
+  const canPaint = models.includes('codex')
+  return formats.filter((f) => !f.paint_only || canPaint).map((f) => (f.paint_only ? { ...f, label: `${f.label} (ChatGPT)` } : f))
+}
+
 export function formatGroups(formats: ImageFormatOut[], suggested: string[] = [], current = ''): { group: string; formats: ImageFormatOut[] }[] {
   const byId = new Map(formats.map((f) => [f.id, f]))
   const picked = suggested.map((id) => byId.get(id)).filter((f): f is ImageFormatOut => !!f && f.id !== current)

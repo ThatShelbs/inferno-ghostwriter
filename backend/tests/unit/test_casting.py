@@ -64,8 +64,6 @@ def test_the_dog_stands_on_four_legs() -> None:
 def test_nothing_that_makes_images_offers_a_ghost_or_robot() -> None:
     """Characters are people or dogs. Only the data-art ban on literal objects (opening/room.py) may name them."""
     texts: dict[str, str] = {f"prompts/{p.name}": p.read_text(encoding="utf-8") for p in PROMPTS.glob("*.md")}
-    texts["raster.RULES"] = raster.RULES
-    texts["raster.MEME_RULES"] = raster.MEME_RULES
     texts["figures.catalog_text"] = catalog_text()
     texts["figures.STYLES"] = " ".join(STYLES.values())
     texts["memes.cast.menu"] = cast_menu()
@@ -78,6 +76,44 @@ def test_nothing_that_makes_images_offers_a_ghost_or_robot() -> None:
     texts["remix.cast"] = " ".join(f"{t.id} {t.label} {t.direction}" for t in remix.TWEAKS if t.dimension == remix.CAST)
     assert len(texts) > 40
     found = {where: _RETIRED.findall(text) for where, text in texts.items() if _RETIRED.search(text)}
+    assert found == {}
+
+
+def test_painted_cast_is_mostly_people_with_a_sprinkle_of_dogs_cats_and_robots() -> None:
+    kinds = [casting.paint_kind(f"slot-{i}") for i in range(4000)]
+    assert set(kinds) == {"person", "dog", "cat", "robot"}  # never a ghost unless asked
+    assert 0.76 < kinds.count("person") / len(kinds) < 0.84
+    for kind in ("dog", "cat", "robot"):
+        assert 0.03 < kinds.count(kind) / len(kinds) < 0.11
+    # Each redraw rolls again.
+    with raster.paint_round(1):
+        again = [casting.paint_kind(f"slot-{i}") for i in range(200)]
+    assert again != kinds[:200]
+
+
+def test_a_painted_ghost_cat_or_robot_only_when_asked() -> None:
+    assert casting.requested_kind(note="make it a ghost story", painted=True) == "ghost"
+    assert casting.requested_kind(note="a cat knocks it over", painted=True) == "cat"
+    assert casting.requested_kind(tweak_ids=["robots"], painted=True) == "robot"
+    assert casting.requested_kind(priorities={"cast:cats": "prefer"}, painted=True) == "cat"
+    assert casting.paint_kind("x", "ghost") == "ghost"
+    assert "ghost" in casting.cast_line("ghost") and "No real person" in casting.cast_line("person")
+    # The figure library still draws only people and dogs.
+    assert casting.requested_kind(note="a cat knocks it over") == "" and casting.pick_kind("x", "cat") in ("person", "dog")
+
+
+def test_paintings_never_offer_a_ghost_unasked() -> None:
+    from inferno_ghostwriter.images import medium
+    from inferno_ghostwriter.images.memes.formats import PAINT_ONLY
+
+    texts = {f"raster.LOOKS.{k}": f"{v.render} {v.rules}" for k, v in raster.LOOKS.items()}
+    texts["raster.CHARACTERS"] = raster.CHARACTERS
+    texts["medium"] = " ".join([medium.PAINTED_CAST, medium.opening_note(["editorial", "data_art", "cheat_sheet"]), medium.meme_note(True)])
+    texts["medium.body"] = medium.body_note(True, "illustration")
+    texts["casting.person"] = casting.cast_line("person")
+    for f in PAINT_ONLY:
+        texts[f"memes.formats.{f.id}"] = " ".join([f.name, f.when_to_use, f.recognizable, *f.signature])
+    found = {where: text for where, text in texts.items() if re.search(r"\bghosts?\b", text, re.I)}
     assert found == {}
 
 

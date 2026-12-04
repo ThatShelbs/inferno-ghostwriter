@@ -1,6 +1,13 @@
-"""Who plays the characters: people about three times in four, dogs the rest. Characters are only ever people or dogs;
-the author can ask for one of the two (a Redraw options cast pin, an image note, or a ``cast:`` priority). Code rolls
-the dice, not the model, so the mix holds over a whole blog."""
+"""Who plays the characters. Code rolls the dice, not the model, so the mix holds over a whole blog.
+
+**Drawn by code** (the figure library, staged memes): people about three times in four, dogs the rest
+(``pick_kind``); the figure library draws nothing else.
+
+**Painted by GPT** (``paint_kind``): the house cast of the author's character kit, focused on people: a person about
+four times in five, now and then a dog, a cat or a robot. A ghost appears only when the author asks for one.
+
+Either way the author can ask for a kind (a Redraw options cast pin, an image note, or a ``cast:`` priority), and
+every character is original: no real person's likeness and nobody else's character."""
 
 from __future__ import annotations
 
@@ -19,27 +26,93 @@ _WORDS = (
     ("person", re.compile(r"\b(people|persons?|humans?)\b", re.I)),
 )
 
+# The painted house cast and its shares (they sum to 1); ghosts only when asked.
+PAINT_CAST: tuple[tuple[str, float], ...] = (("person", 0.80), ("dog", 0.08), ("cat", 0.06), ("robot", 0.06))
+PAINT_KINDS = ("person", "dog", "cat", "robot", "ghost")
+_PAINT_TWEAKS = {**_TWEAK_KINDS, "cats": "cat", "robots": "robot", "ghosts": "ghost"}
+_PAINT_WORDS = (
+    ("ghost", re.compile(r"\bghosts?\b", re.I)),
+    ("robot", re.compile(r"\b(robots?|bots?|androids?)\b", re.I)),
+    ("cat", re.compile(r"\b(cats?|kittens?|kitty)\b", re.I)),
+    *_WORDS,
+)
+# How each painted kind looks, after the author's character kit (bold inked comic style).
+PAINT_LOOKS = {
+    "person": "original cartoon people in the house comic style, dressed for the scene, varied ages and skin tones",
+    "dog": "a friendly cartoon dog (a golden or brown-and-white dog: four legs, a tail, maybe a bandana or sunglasses)",
+    "cat": "a cartoon cat (an orange tabby or a sleek black cat with big green eyes and a collar)",
+    "robot": "a friendly cartoon robot (white and chrome, a dark visor face with glowing cyan eyes)",
+    "ghost": "a friendly cartoon ghost (soft, translucent, pale blue)",
+}
+NO_LIKENESS = "No real person's likeness and nobody else's character."
 
-def requested_kind(*, cast: str = "", note: str = "", tweak_ids: Iterable[str] = (), priorities: dict[str, str] | None = None) -> str:
-    """The kind the author asked for ("" = no ask, use the default mix). A pin beats a note beats a preference."""
+# Words that say a picture has someone in it (it is then painted in the comic look).
+_CHARACTER_WORDS = re.compile(
+    r"\b(person|people|man|woman|men|women|kid|child|engineer|developer|analyst|scientist|manager|team|colleague|"
+    r"user|customer|author|he|she|someone|character|dogs?|cats?|robots?|crowd|chef|doctor|boss)\b",
+    re.I,
+)
+
+
+def _roll(seed: str) -> float:
+    return int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) / 0x100000000
+
+
+def requested_kind(
+    *,
+    cast: str = "",
+    note: str = "",
+    tweak_ids: Iterable[str] = (),
+    priorities: dict[str, str] | None = None,
+    painted: bool = False,
+) -> str:
+    """The kind the author asked for ("" = no ask, use the default mix). A pin beats a note beats a preference.
+
+    ``painted`` also understands cats, robots and ghosts (GPT paints them; the figure library does not)."""
+    tweaks, words = (_PAINT_TWEAKS, _PAINT_WORDS) if painted else (_TWEAK_KINDS, _WORDS)
     for tid in tweak_ids:
-        if tid in _TWEAK_KINDS:
-            return _TWEAK_KINDS[tid]
+        if tid in tweaks:
+            return tweaks[tid]
     for text in (cast, note):
-        for kind, pattern in _WORDS:
+        for kind, pattern in words:
             if text and pattern.search(text):
                 return kind
     for tag, level in (priorities or {}).items():
-        if level == "prefer" and tag.startswith("cast:") and tag[5:] in _TWEAK_KINDS:
-            return _TWEAK_KINDS[tag[5:]]
+        if level == "prefer" and tag.startswith("cast:") and tag[5:] in tweaks:
+            return tweaks[tag[5:]]
     return ""
 
 
 def pick_kind(seed: str, requested: str = "") -> str:
-    """``requested`` if the author asked (person or dog), else person or dog by a stable roll of ``seed`` and the redraw
-    round. Any other kind (an older ghost or robot ask) is ignored."""
+    """For code drawing: ``requested`` if the author asked (person or dog), else person or dog by a stable roll of
+    ``seed`` and the redraw round. Any other kind is ignored (the figure library draws only people and dogs)."""
     if requested in DEFAULT_KINDS:
         return requested
-    attempt = raster.current_round()
-    roll = int(hashlib.sha256(f"cast:{seed}:{attempt}".encode()).hexdigest()[:8], 16) / 0x100000000
+    roll = _roll(f"cast:{seed}:{raster.current_round()}")
     return "person" if roll < PERSON_SHARE else "dog"
+
+
+def paint_kind(seed: str, requested: str = "") -> str:
+    """For a painting: ``requested`` if the author asked (any painted kind, a ghost included), else the house cast by
+    a stable roll of ``seed`` and the redraw round: mostly people, sometimes a dog, a cat or a robot, never a ghost."""
+    if requested in PAINT_KINDS:
+        return requested
+    roll = _roll(f"paint-cast:{seed}:{raster.current_round()}")
+    total = 0.0
+    for kind, share in PAINT_CAST:
+        total += share
+        if roll < total:
+            return kind
+    return "person"
+
+
+def cast_line(kind: str) -> str:
+    """The brief's Characters line for a painting whose main character is ``kind``."""
+    if kind == "person" or kind not in PAINT_LOOKS:
+        return f"{PAINT_LOOKS['person'][0].upper()}{PAINT_LOOKS['person'][1:]}. {NO_LIKENESS}"
+    return f"The main character is {PAINT_LOOKS[kind]}; anyone else is one of {PAINT_LOOKS['person']}. {NO_LIKENESS}"
+
+
+def mentions_character(text: str) -> bool:
+    """Whether a pitch describes someone in the picture (a person, a team, a dog...)."""
+    return bool(_CHARACTER_WORDS.search(text or ""))

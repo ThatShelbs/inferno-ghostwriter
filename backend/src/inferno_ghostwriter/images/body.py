@@ -29,7 +29,7 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import raster
+from inferno_ghostwriter.images import casting, medium, paint_refs, raster
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -43,7 +43,7 @@ from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, render_d
 from inferno_ghostwriter.images.diagrams import menu as diagram_menu
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
 from inferno_ghostwriter.images.figures import inject as inject_figures
-from inferno_ghostwriter.images.judge import alt_from, judge_sheet, rank_pitches, rejudge, to_refine
+from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
 from inferno_ghostwriter.images.kinds import BODY_KINDS, KINDS
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
@@ -77,6 +77,7 @@ class BodyIdea(BaseModel):
     anchor: str = Field("", description="5-15 words copied exactly from the post that this image serves.")
     figures: str = Field("none", description="'none', or 'simple' for a few simple flat figures where a person helps the idea.")
     template: str = Field("", description="For a diagram: a template id from the list (code draws it cleanly), or '' to draw freehand.")
+    art_direction: str = Field("", description=medium.ART_DIRECTION)
 
 
 class DiagramDesign(BaseModel):
@@ -111,6 +112,12 @@ class BodyContext:
     reference: bytes | None = None
     # The shape the author chose ("16:9", "3:2", "1:1", "4:5"; see images/aspect.py); "" = the kind's own.
     aspect: str = ""
+    # For GPT paintings (``memes.ArtDirection``): the author's own visual style ("" = the house look), the brand motif,
+    # the author's words about images, and a cast the author pinned.
+    paint_style: str = ""
+    motif: str = ""
+    taste: str = ""
+    cast: str = ""
 
 
 _SOURCE_CLAIM = re.compile(
@@ -163,6 +170,13 @@ class BodyRoom:
 
     # -- pitching -------------------------------------------------------------------------
 
+    def paint_seed(self, ctx: BodyContext) -> str:
+        return f"body:{ctx.title}:{ctx.slot_id}"
+
+    async def paints(self, ctx: BodyContext) -> bool:
+        """Whether GPT paints this slot (an illustration or icon, the roll in ``raster.use_native``)."""
+        return ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, self.paint_seed(ctx))
+
     async def pitch(self, ctx: BodyContext, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
         await stage(*PITCHING)
         kinds = KIND_OPTIONS.get(ctx.kind, (ctx.kind,))
@@ -185,6 +199,7 @@ class BodyRoom:
             else "(none: this kind is drawn freehand)",
             siblings=ctx.siblings,
             context=ctx.context,
+            medium=medium.body_note(await self.paints(ctx), ctx.kind),
         )
         system = with_post(self.system, ctx.markdown)
         ideas = await self.llm.structured(
@@ -220,6 +235,7 @@ class BodyRoom:
             entry = idea.model_dump()
             entry["kind"] = idea.kind if idea.kind in kinds else kinds[0]
             entry["anchored"] = anchored(idea.anchor, ctx.markdown)
+            entry["art_direction"] = medium.clip(idea.art_direction)
             concepts.append(entry)
         if not concepts:
             raise ImageProviderError("Claude did not pitch any ideas for this image. Click Redraw to try again.")
@@ -252,9 +268,11 @@ class BodyRoom:
         picks = [i for i in pool if i not in set(ideas.get("tried", []))][:count] or pool[:1] or [0]
         options: list[tuple[int, Drawn]] = []
         await drawing(len(picks))
-        if ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, f"body:{ctx.title}:{ctx.slot_id}"):
-            # GPT generates this slot instead of Claude drawing it: the same number of candidates, all native.
-            ideas_ok = [i for i in picks if concepts[i].get("kind", ctx.kind) == ctx.kind] or picks[:1]
+        if await self.paints(ctx):
+            # GPT paints this slot instead of code drawing it: the same number of candidates, all painted, from the
+            # ideas of the slot's own kind (a diagram pitch stays a drawing).
+            matching = [i for i in pool if concepts[i].get("kind", ctx.kind) == ctx.kind]
+            ideas_ok = [i for i in picks if i in matching] or [i for i in matching if i not in set(ideas.get("tried", []))][:count]
             made = await asyncio.gather(*(self._painted(concepts[i], ctx, usage) for i in ideas_ok))
             options = [(i, d) for i, d in zip(ideas_ok, made, strict=True) if d is not None]
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches
@@ -276,7 +294,9 @@ class BodyRoom:
             pngs=[thumbnail_png(d.png) for _, d in options],
             references=[*(load_png(refs, 512) if refs else []), *([ctx.reference] if ctx.reference else [])],
             reference_note="the author's own diagrams: the quality and style to aim for",
-            kinds=[str(concepts[i].get("kind") or ctx.kind) for i, _ in options],
+            kinds=painted_kinds(
+                [str(concepts[i].get("kind") or ctx.kind) for i, _ in options], [d.provider == raster.PROVIDER for _, d in options]
+            ),
             usage=usage,
             post=post,
         )
@@ -353,45 +373,80 @@ class BodyRoom:
             drawn.alt = alt_from(drawn.reads_as, drawn.alt)
         return drawn
 
-    async def _painted(self, idea: dict[str, Any], ctx: BodyContext, usage: UsageSink | None) -> Drawn | None:
-        """A natively generated illustration or icon from the pitch (None when generation is unavailable or fails)."""
-        what = "A simple, bold icon (one subject, no background clutter)" if ctx.kind == "icon" else "An illustration"
-        subject = f"{what} for a blog post titled '{ctx.title}'. Its job: {ctx.purpose}\n{concept_text(idea)}"
-        extra = "\n".join(
-            x for x in (ctx.visual_style and f"Visual style: {ctx.visual_style}", ctx.note and f"The author asked: {ctx.note}") if x
-        )
+    def paint_brief(self, idea: dict[str, Any] | None, ctx: BodyContext) -> tuple[str, raster.Look, str]:
+        """The painting brief for one idea (or the slot's own brief), its house look and who plays the characters."""
+        idea = idea or {}
+        concept = str(idea.get("concept") or ctx.brief)
+        direction = str(idea.get("art_direction") or "")
+        characters = idea.get("figures") == "simple" or casting.mentions_character(f"{concept} {direction}")
+        look = raster.look_for("icon" if ctx.kind == "icon" else "illustration", characters=characters)
+        ask = casting.requested_kind(cast=ctx.cast, note=ctx.note, painted=True)
+        kind = casting.paint_kind(self.paint_seed(ctx), ask)
+        what = "An icon" if ctx.kind == "icon" else "An in-body illustration"
+        subject = [f"{what} for the blog post '{ctx.title}'. Its job: {ctx.purpose}", f"The picture: {concept}"]
+        if idea.get("reader_takeaway"):
+            subject.append(f"What a reader should get at a glance: {idea['reader_takeaway']}")
         width, height = shapes.canvas(ctx.aspect) or PAINT_SIZE.get(ctx.kind, (1600, 900))
-        prompt = raster.prompt_for(subject, scheme=ctx.scheme, palette=ctx.palette, extra=extra, shape=raster.aspect(width, height))
-        painted = await raster.paint(self.llm, prompt, images=[ctx.reference] if ctx.reference else None, usage=usage)
+        brief = raster.prompt_for(
+            "\n".join(subject),
+            shape=raster.aspect(width, height),
+            look=look,
+            scheme=ctx.scheme,
+            palette=ctx.palette,
+            style=ctx.paint_style,
+            motif=ctx.motif,
+            taste=ctx.taste,
+            cast=casting.cast_line(kind),
+            art_direction=direction,
+            extra=f"The author asked: {ctx.note}" if ctx.note else "",
+        )
+        return brief, look, kind
+
+    async def _painted(self, idea: dict[str, Any] | None, ctx: BodyContext, usage: UsageSink | None, note: str = "") -> Drawn | None:
+        """A painted illustration or icon from the pitch (None when painting is unavailable or fails). ``note`` is a
+        redraw's critique and twist."""
+        brief, look, kind = self.paint_brief(idea, ctx)
+        library = paint_refs.for_painting(self.settings, look, cast_kind=kind, seed=self.paint_seed(ctx))
+        text, shown = raster.change_request(brief, note=note, reference=ctx.reference, library=library)
+        painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
         if painted is None:
             return None
         png, width, height = painted
-        alt = str(idea.get("reader_takeaway") or idea.get("concept") or ctx.purpose)
-        return Drawn(png, width, height, raster.PROVIDER, raster.spec(prompt, alt=alt, size=[width, height]), alt, "")
+        alt = str((idea or {}).get("reader_takeaway") or (idea or {}).get("concept") or ctx.purpose)
+        spec_text = raster.spec(brief, alt=alt, size=[width, height], look=look, cast=kind, seed=self.paint_seed(ctx))
+        return Drawn(png, width, height, raster.PROVIDER, spec_text, alt, "")
+
+    async def draw_one(self, idea: dict[str, Any] | None, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """One picture for one idea (a picked idea, the next idea, a redraw of the idea on show, a slot drawn straight
+        from its brief): GPT paints it when this slot is painted and the idea is of the slot's own kind, else code
+        draws it (also when the painting fails)."""
+        kind = str((idea or {}).get("kind") or ctx.kind)
+        if kind == ctx.kind and await self.paints(ctx):
+            painted = await self._painted(idea, ctx, usage, note=variation)
+            if painted is not None:
+                return painted
+        return await self.draw(idea, ctx, variation, usage)
 
     async def repaint(self, spec: str, instruction: str, current: bytes | None, usage: UsageSink | None, *, aspect: str = "") -> Drawn:
-        """Paint a painting again from its stored prompt. With ``current`` (an edit, or the judge's fix) GPT changes
+        """Paint a painting again from its stored brief. With ``current`` (an edit, or the judge's fix) GPT changes
         that picture as ``instruction`` asks and keeps the rest; without it (a redraw) ``instruction`` is the twist.
-        ``aspect`` (a shape the author chose) replaces the shape the prompt asked for."""
+        ``aspect`` (a shape the author chose) replaces the shape the brief asked for."""
         stored = raster.load(spec) or {}
         base = str(stored.get("prompt") or "")
         if not base:
             raise ImageProviderError("This painting has no stored prompt. Redraw it instead.")
         if (size := shapes.canvas(aspect)) is not None:
             base = re.sub(r"^Aspect ratio: .*$", f"Aspect ratio: {raster.aspect(*size)}.", base, count=1, flags=re.MULTILINE)
-        prompt, note, shown = base, instruction.strip(), None
-        if note and current is not None:
-            prompt, shown = f"{base}\nChange the attached picture as follows and keep everything else exactly as it is: {note}", [current]
-        elif note:
-            prompt = f"{base}\n{note}"
-        size = stored.get("size")
-        width, height = (int(size[0]), int(size[1])) if isinstance(size, list) and len(size) == 2 else (1600, 900)
-        painted = await raster.paint(self.llm, prompt, images=shown, usage=usage)
+        look, cast, seed = str(stored.get("look") or ""), str(stored.get("cast") or "person"), str(stored.get("seed") or "")
+        library = paint_refs.for_painting(self.settings, look, cast_kind=cast, seed=seed) if look in raster.LOOKS else []  # type: ignore[arg-type]
+        text, shown = raster.change_request(base, note=instruction, current=current, library=library)
+        painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
         if painted is None:
             raise ImageProviderError("GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let Claude draw it.")
         png, width, height = painted
-        # The stored prompt stays the original: an edit changes the picture, not what it is of.
-        spec_text = raster.spec(base, alt=stored.get("alt", ""), size=[width, height])
+        # The stored brief stays the original: an edit changes the picture, not what it is of.
+        keep = {k: stored[k] for k in ("look", "cast", "seed") if k in stored}
+        spec_text = raster.spec(base, alt=stored.get("alt", ""), size=[width, height], **keep)
         return Drawn(png, width, height, raster.PROVIDER, spec_text, str(stored.get("alt") or ""), "")
 
     @staticmethod

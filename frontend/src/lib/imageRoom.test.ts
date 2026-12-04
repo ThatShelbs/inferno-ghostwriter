@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ImageOut } from '../api/types.gen'
-import { canMove, canRemove, currentVersion, pickCost, roundCost } from './imageRoom'
+import { canMove, canRemove, currentVersion, forPainter, pickCost, roundCost } from './imageRoom'
 
 const entry = (index: number, current = false) => ({ index, url: '', provider: '', caption: '', created_at: '', current })
 
@@ -23,5 +23,18 @@ describe('image card helpers', () => {
     expect(pickCost('meme')).toMatch(/no model call/)
     expect(pickCost('body')).toMatch(/one design call/)
     expect(roundCost('body')).toMatch(/judge picks one/)
+  })
+})
+
+describe('forPainter', () => {
+  const formats = [
+    { id: 'nope_yep', label: 'Nope / Yep', group: 'Famous', when_to_use: '' },
+    { id: 'blinking', label: 'The double-take blink', group: 'Famous', when_to_use: '', paint_only: true },
+  ]
+
+  it('offers paint-only meme formats only while ChatGPT is signed in, and marks them', () => {
+    expect(forPainter(formats, []).map((f) => f.id)).toEqual(['nope_yep'])
+    expect(forPainter(formats, ['auto', 'claude', 'gemini']).map((f) => f.id)).toEqual(['nope_yep'])
+    expect(forPainter(formats, ['auto', 'claude', 'codex']).map((f) => f.label)).toEqual(['Nope / Yep', 'The double-take blink (ChatGPT)'])
   })
 })

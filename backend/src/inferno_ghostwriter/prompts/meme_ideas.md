@@ -26,6 +26,7 @@ $exclude
 $recent
 $note
 $cards
+$medium
 
 The cast and the scene kit (for casting staged formats and staging comic panels):
 <kit>

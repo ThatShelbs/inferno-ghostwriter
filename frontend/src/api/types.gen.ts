@@ -611,6 +611,7 @@ export interface ImageFormatOut {
   label: string;
   group: string;
   when_to_use: string;
+  paint_only?: boolean;
 }
 
 export interface ImageHistoryOut {
@@ -700,6 +701,8 @@ export interface ImageRouting {
   native_share?: number;
   meme_share?: number;
   art_share?: number;
+  cheat_share?: number;
+  style_refs?: boolean;
 }
 
 export interface ImageUpdate {

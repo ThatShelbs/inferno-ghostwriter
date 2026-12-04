@@ -57,6 +57,35 @@ class _Probe(BaseModel):
     word: str
 
 
+# Painting: the model art-directs the brief before it paints, so it thinks harder and gets longer than a text call.
+PAINT_EFFORT = "high"
+PAINT_TIMEOUT = 480.0
+PAINT_DIRECTIONS = """You are the art director and the illustrator for one picture. Make exactly one image with your image generation tool.
+
+First turn the brief below into the image prompt a senior art director would hand an illustrator: one detailed paragraph
+(120-250 words) that states, in order, the subject and the single moment shown; composition and camera (framing, angle,
+where the focal point sits, what stays empty); lighting; medium and rendering, following the brief's Look exactly; the
+palette (the brief's exact hex colours and which goes where); and the text rules. Keep every requirement in the brief.
+Copy every quoted text character for character, inside quotes, and say where it goes; add no other words, logos,
+signatures or watermarks. Never depict real people, celebrities, brands or other people's characters.
+
+If the brief lists attached pictures, they are given to you in that order:
+- the current picture: edit that picture and keep everything the change does not touch;
+- a style reference or house style sheet: match its look (line, shading, colour handling, faces, light, typography),
+  never its content, characters, names, poses, layout or words;
+- a setting: stage the scene in that place, redrawn in the brief's look;
+- a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use.
+Pass the attached pictures to your image tool when it can take them; otherwise describe in your prompt what you need
+from them.
+
+Do not write code or files. When the image is made, reply only with the word done."""
+
+
+def paint_request(brief: str) -> str:
+    """What Codex is asked for one painting: art-direct the brief (the way ChatGPT does in chat), then paint it."""
+    return f"{PAINT_DIRECTIONS}\n\n<brief>\n{brief.strip()}\n</brief>"
+
+
 def _cli(provider: SecondaryProvider) -> list[str] | None:
     name = "codex" if provider == "codex" else "agy"
     found = shutil.which(name)
@@ -207,21 +236,20 @@ class SecondaryCLI:
             raise LLMError(f"{self.label} returned an empty response.")
         return payload
 
-    async def paint(self, prompt: str, *, images: list[bytes] | None = None, usage: UsageSink | None = None, timeout: float = 360) -> bytes:
-        """One picture from GPT's own image generation (Codex only), as PNG bytes. ``images`` are shown to it
-        first (a style reference, or the picture to change)."""
+    async def paint(
+        self, prompt: str, *, images: list[bytes] | None = None, usage: UsageSink | None = None, timeout: float = PAINT_TIMEOUT
+    ) -> bytes:
+        """One picture from GPT's own image generation (Codex only), as PNG bytes. ``images`` are shown to it in the
+        order the brief's "Attached pictures" list names them (the picture to change, style references)."""
         command = self.command
         if self.provider != "codex" or command is None:
             raise LLMError(f"{self.label} cannot paint pictures.")
-        request = (
-            "Use your image generation tool to create exactly one image as described below. Do not write code or files "
-            "yourself. When the image is made, reply only with the word done.\n\n<picture>\n" + prompt + "\n</picture>"
-        )
+        request = paint_request(prompt)
         async with self._slots:
             if not await self.signed_in():
                 raise LLMError("Sign in to Codex with ChatGPT in Settings before using GPT image generation.")
             with tempfile.TemporaryDirectory(prefix="inferno-secondary-") as tmp:
-                _, counters, thread = await self._codex(command, Path(tmp), request, None, images, timeout, paint=True)
+                _, counters, thread = await self._codex(command, Path(tmp), request, None, images, timeout, paint=True, effort=PAINT_EFFORT)
         if usage and counters:
             usage({key: counters[key] for key in ("input_tokens", "output_tokens", "cache_read_input_tokens") if key in counters})
         folder = _codex_home() / "generated_images" / thread if thread else None
@@ -242,6 +270,7 @@ class SecondaryCLI:
         timeout: float,
         *,
         paint: bool = False,
+        effort: str = "medium",
     ) -> tuple[str, dict[str, int], str]:
 
         args = [
@@ -265,7 +294,7 @@ class SecondaryCLI:
             "-c",
             f'cli_auth_credentials_store="{_codex_auth_store()}"',
             "-c",
-            'model_reasoning_effort="medium"',
+            f'model_reasoning_effort="{effort}"',
             "-c",
             'approval_policy="never"',
             "-c",

@@ -20,9 +20,10 @@ const IMAGE_WORK = [
 type ImageWork = (typeof IMAGE_WORK)[number][0]
 // How often ChatGPT paints each kind of image (the backend's ImageRouting shares and their defaults).
 const PAINT_SHARES = [
-  ['native_share', 'Illustrations, icons and metaphor openers', 0.6],
-  ['meme_share', 'Memes (famous, comic and caption formats)', 0.8],
-  ['art_share', 'Data art openers', 0.8],
+  ['native_share', 'Illustrations, icons and metaphor openers', 0.9],
+  ['meme_share', 'Memes (famous, comic and caption formats)', 0.9],
+  ['art_share', 'Data art openers', 0.9],
+  ['cheat_share', 'Cheat sheet openers', 0.9],
 ] as const
 const SHARE_OPTIONS = [
   [0, 'Never'],
@@ -31,6 +32,7 @@ const SHARE_OPTIONS = [
   [0.6, 'About 60%'],
   [0.75, 'About three quarters'],
   [0.8, 'About 80%'],
+  [0.9, 'About 90%'],
   [1, 'Always'],
 ] as const
 const USES = [
@@ -177,9 +179,21 @@ export function SecondaryModelsCard() {
                 </Select>
               </Field>
             ))}
+            <Field label="Style sheets from your reference library" htmlFor="image-style-refs">
+              <Select
+                id="image-style-refs"
+                disabled={selected.images?.raster === false}
+                value={selected.images?.style_refs === false ? 'off' : 'on'}
+                onChange={(event) => save({ images: { style_refs: event.target.value === 'on' } } as Partial<SecondarySettings>)}
+              >
+                <option value="on">Show them to ChatGPT with each painting</option>
+                <option value="off">Off: paint from the brief alone</option>
+              </Select>
+            </Field>
             <p className="text-sm text-muted sm:col-span-2">
-              ChatGPT generates these images from the same idea instead of code drawing them, never both, and paints memes whole, words included (the judge
-              checks the spelling). Charts, diagrams, screenshots and chart or chat-style memes stay code-drawn, and code draws any image ChatGPT cannot make.
+              ChatGPT generates these images from the same idea instead of code drawing them, never both, and paints memes and cheat sheets whole, words
+              included (the judge checks the spelling). Charts, diagrams, screenshots and chart or chat-style memes stay code-drawn, and code draws any image
+              ChatGPT cannot make. With a reference library, ChatGPT also sees your character kit, data art or cheat sheet as a style sheet to match.
             </p>
           </fieldset>
           <fieldset className="space-y-3" disabled={update.isPending}>

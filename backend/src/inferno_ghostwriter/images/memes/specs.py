@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from inferno_ghostwriter.images.medium import ART_DIRECTION
+
 
 class MemeText(BaseModel):
     slot: str = Field(description="Text slot name from the format spec.")
@@ -75,6 +77,7 @@ class MemeConcept(BaseModel):
     panels: list[PanelPick] = Field(
         default_factory=list, description="Comic formats only: one entry per panel, in order. Empty list otherwise."
     )
+    art_direction: str = Field(default="", description=ART_DIRECTION)
     scores: ConceptScores
 
 

@@ -8,7 +8,7 @@ import type { ImageFormatOut, ImageOut, ProjectOut, RemixDimensionOut } from '..
 import { Button, Dialog, Field, Input, Notice, Select, Spinner, Switch, Textarea } from '../../components/ui'
 import { Tabs } from '../../components/tabs'
 import { cx } from '../../lib/cx'
-import { isSwitchableChart } from '../../lib/imageRoom'
+import { forPainter, isSwitchableChart } from '../../lib/imageRoom'
 import { panelDomId } from '../../lib/tabs'
 import {
   AUTO,
@@ -65,6 +65,7 @@ export function ImageStudio({
   const { redrawAll, chartData } = useImageMutations(project.id)
   const { data: dimensions = [] } = useRemixOptions(open)
   const memeBank = useImageFormats('meme', '', open)
+  const memeMenu = useMemo(() => forPainter(memeBank.data ?? [], models), [memeBank.data, models])
   // Each image's own concept menu (the same queries its row makes), so "All images" only sets what a row offers.
   const menus = useSlotFormats(
     images.map((image) => ({ id: image.id, room: roomFor(image), kind: image.kind })),
@@ -177,7 +178,7 @@ export function ImageStudio({
 
                 <AllSlotsRow
                   dimensions={dimensions}
-                  memeBank={memeBank.data ?? []}
+                  memeBank={memeMenu}
                   models={models}
                   fresh={fresh}
                   onChange={(change) => setEdits(applyToAll(drafts, change, (id, concept) => offers(menus.get(id), concept)))}
@@ -423,7 +424,7 @@ function SlotRow({
   onRunOne: () => void
 }) {
   const [more, setMore] = useState(false)
-  const formats = useImageFormats(roomFor(image), image.kind).data ?? []
+  const formats = forPainter(useImageFormats(roomFor(image), image.kind).data ?? [], models)
   const picked = formats.find((f) => f.id === draft.concept)
   // A meme (or any slot turning into one) may only use the house color ramps.
   const memeLike = image.kind === 'meme' || image.kind === 'hero' || (picked !== undefined && isMeme(picked))

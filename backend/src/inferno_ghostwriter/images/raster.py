@@ -1,16 +1,23 @@
-"""Native images: GPT's own image generation (through the author's Codex sign-in) in place of Claude's SVG.
+"""Native images: GPT's own image generation (through the author's Codex sign-in) in place of code drawing.
 
-Some slots (``use_native``: a share of the eligible ones per kind, see ``share_for``) are made by GPT from a prompt
-instead of being drawn by code from Claude's design; a candidate is one or the other, never both. Painted candidates
-go through the same judge sheet as drawn ones. Code writes the prompt from the writer-room pitch (palette, house
-cast) and fits the result to the slot. Illustrations, icons, visual metaphors and data art have no words in the
-picture (captions and credits stay on the image page); a meme is painted whole, its words quoted exactly
-(``MEME_RULES``), and the judge checks the spelling. A generation that fails falls back to code drawing the same
-pitch. Nothing here runs unless the author has GPT signed in and the feature on
-(``Settings.secondary.images.raster``).
+When GPT is signed in it paints first (``use_native``: a share of the eligible slots per kind, see ``share_for``;
+the defaults paint about nine in ten), and code draws only when painting is off or fails. A candidate is one or the
+other, never both, and painted candidates go through the same judge as drawn ones.
 
-A painting has no spec to edit, so an edit or a redraw paints again from the stored prompt, showing GPT the
-current picture when the author asked for a change.
+Code writes a sectioned brief for each painting (``prompt_for``): the subject, the shape, one of the house **looks**
+(``LOOKS``, modeled on the author's favourite ChatGPT images: a bold inked comic for scenes with characters, glowing
+abstract data art, a crisp infographic cheat sheet, a rich editorial illustration, a bold icon, a whole meme), the
+rules that always hold, the cast, the palette, the brand motif, the author's taste and the pitch's art direction.
+``llm/secondary.paint_request`` then asks GPT to act as art director and expand that brief before it paints, the way
+ChatGPT does in chat. Pictures shown to GPT are ``Attachment``s with a role (the picture to change, the author's
+style reference, a house style sheet from the reference library, a setting, a layout), named in the brief.
+
+Wordless kinds (illustrations, icons, visual metaphors, data art) have no words in the picture; a meme and a cheat
+sheet are painted whole with every word quoted exactly, and the judge checks the spelling. Nothing here runs unless
+the author has GPT signed in and the feature on (``Settings.secondary.images.raster``).
+
+A painting has no spec to edit, so an edit or a redraw paints again from the stored brief, showing GPT the current
+picture when the author asked for a change.
 """
 
 from __future__ import annotations
@@ -18,15 +25,17 @@ from __future__ import annotations
 import hashlib
 import io
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from PIL import Image
 
 from inferno_ghostwriter.config import Settings
-from inferno_ghostwriter.images.palettes import Scheme
+from inferno_ghostwriter.images.palettes import DARK_SURFACES, LIGHT_SURFACES, Scheme, luminance
+from inferno_ghostwriter.images.palettes import scheme as make_scheme
 from inferno_ghostwriter.llm import LLM, LLMError
 from inferno_ghostwriter.llm.base import UsageSink
 from inferno_ghostwriter.llm.router import can_paint, chosen_image_model
@@ -34,38 +43,141 @@ from inferno_ghostwriter.llm.router import can_paint, chosen_image_model
 PROVIDER = "gpt-image"
 TOOL_LABEL = "GPT image generation (ChatGPT)"
 
-# Who may appear: only people or dogs, each drawn as a plain, ordinary one (never blended with anything else).
+# Who may appear in a painting when the caller gives no cast line: mostly people, all original.
 CHARACTERS = (
-    "Characters are simple stylized people with no real likeness, or an ordinary cartoon dog (a normal four-legged dog: "
-    "head, snout, ears, four legs, tail). Never mascots, spirits, machines, monsters or other creatures, and never a "
-    "dog mixed with any other creature."
+    "Characters are original cartoon people with no real likeness (varied ages and skin tones); now and then a friendly "
+    "dog, cat or robot. Never a real person, a celebrity or anyone else's character."
+)
+NO_WORDS = "Never put any words, letters, numbers, labels, logos or watermarks in the picture."
+NO_COPIES = "No real people's likenesses, celebrities, brands, logos or other people's characters."
+
+Look = Literal["editorial", "comic", "glow", "cheat_sheet", "meme", "icon"]
+
+
+@dataclass(frozen=True)
+class LookSpec:
+    """A house look: ``render`` is how it is drawn (an author's own visual style replaces it where ``styled``), and
+    ``rules`` always hold."""
+
+    render: str
+    rules: str
+    styled: bool = True
+
+
+COMIC_RENDER = (
+    "A polished cartoon comic illustration, like a premium character sheet: bold, clean ink outlines of even weight; "
+    "cel shading with soft gradient highlights; vivid, saturated colour; big, very expressive faces (brows, eyes and "
+    "mouth sell the emotion) and clear body language; warm cinematic key light with a soft rim light; a detailed but "
+    "uncluttered background a step quieter than the characters."
 )
 
-RULES = (
-    "Style: a polished flat editorial illustration for a technical blog, clean shapes, soft light, generous empty "
-    "space, the main subject centred so a square crop still works.\n"
-    "Never put any words, letters, numbers, labels, logos or watermarks in the picture.\n"
-    "No real people, celebrities, brands or other people's characters. " + CHARACTERS
-)
+LOOKS: dict[Look, LookSpec] = {
+    "editorial": LookSpec(
+        render=(
+            "A rich editorial illustration for a technical blog, well beyond flat vector: one clear focal point, real depth "
+            "(foreground, midground, background), soft directional light and gentle shadows, subtle texture and grain, a "
+            "considered colour story and room to breathe."
+        ),
+        rules=f"One clear focal point inside the central square, so a square crop keeps it. {NO_WORDS} {NO_COPIES}",
+    ),
+    "comic": LookSpec(
+        render=COMIC_RENDER,
+        rules=(
+            "One moment a viewer reads in two seconds: the main character large in frame, the action obvious from pose and "
+            f"face, the focal point inside the central square. Original characters only. {NO_WORDS} {NO_COPIES}"
+        ),
+    ),
+    "glow": LookSpec(
+        render=(
+            "Premium abstract data art on a deep navy-to-near-black background with fine grain. Abstracted chart forms are "
+            "welcome (a wireframe surface, a node network, a radial pie of slices, ribbon streams, dotted particle waves, "
+            "contour lines) with no axes, ticks, legends or text. Depth from translucent layered planes, soft glow, bokeh "
+            "and shallow depth of field, fine wireframe and contour lines; colour flows across the canvas along the palette "
+            "from its darkest to its hottest colour."
+        ),
+        rules=(
+            "Exactly one luminous focal element in the hottest palette colour (the highest peak, the biggest node, one "
+            "raised slice), off-centre but inside the central square so a square crop keeps it; everything else quieter. "
+            "Purely abstract: no literal objects, people, animals, icons or scenery; the subject is only a hint in the "
+            f"structure, rhythm and colour. {NO_WORDS}"
+        ),
+        styled=False,
+    ),
+    "cheat_sheet": LookSpec(
+        render=(
+            "A crisp, modern infographic cheat sheet, print quality: a white background, a thin multicolour accent bar along "
+            "the top in the palette colours, generous margins, a big bold title with a lighter one-line subtitle under it, "
+            "then a grid of equal rounded cards with hairline borders, each with a small numbered badge, a bold heading, its "
+            "short note and one tiny wordless icon or mini chart; one clean sans-serif with a clear hierarchy; everything "
+            "aligned to the grid."
+        ),
+        rules=(
+            "Letter every quoted text exactly as written, once, in its place; keep spelling, capitals and punctuation. Add "
+            "no other words, labels, logos or placeholder text (the card numbers are fine), and no words inside the icons. "
+            f"If a text does not fit, set it smaller; never shorten, paraphrase or invent text. {NO_COPIES}"
+        ),
+        styled=False,
+    ),
+    "meme": LookSpec(
+        render=COMIC_RENDER,
+        rules=(
+            "Paint the whole meme as one finished image, panels and lettering included. Letter every quoted text exactly "
+            "as written, in bold, clean, highly legible meme lettering, each in its place; spell every word exactly and add "
+            "no other words, letters, logos or watermarks. Never draw the original meme's real people, celebrities or "
+            "other people's characters: the cast is our own."
+        ),
+        styled=False,
+    ),
+    "icon": LookSpec(
+        render=(
+            "A bold, simple icon: one subject, chunky clean shapes with a confident outline, two or three tones with one "
+            "soft highlight, on a plain or softly tinted background, readable at 64 pixels."
+        ),
+        rules=f"One subject, centred, nothing else. {NO_WORDS} {NO_COPIES}",
+    ),
+}
+
+# Looks that may show characters (the cast line goes in the brief).
+CAST_LOOKS: tuple[Look, ...] = ("editorial", "comic", "meme", "icon")
 
 
-MEME_RULES = (
-    "Paint the whole meme as one finished image, panels and lettering included.\n"
-    "Letter every quoted text exactly as written, in bold, clean, highly legible meme lettering, each in its place; "
-    "spell every word exactly and add no other words, letters, logos or watermarks.\n"
-    "Recreate the famous format's composition so it is recognized at a glance, but never draw the original meme's "
-    "real people, celebrities or other people's characters. " + CHARACTERS
-)
+def look_for(kind: str, *, characters: bool = False) -> Look:
+    """The house look for a picture of ``kind``: data art glows, a cheat sheet is an infographic, a meme is a comic,
+    an icon is an icon, a scene with characters is a comic and anything else is a rich editorial illustration."""
+    if kind == "data_art":
+        return "glow"
+    if kind in ("cheat_sheet", "meme", "icon"):
+        return kind  # type: ignore[return-value]
+    return "comic" if characters else "editorial"
 
-ART_RULES = (
-    "Style: abstract generative data art, as if drawn by code from a dataset: flowing structure, rhythm, density "
-    "and colour, crisp and high-resolution, the main mass centred so a square crop still works.\n"
-    "Purely abstract: no literal objects, people, characters, animals, icons, symbols, charts with axes, or "
-    "scenery; the subject is only a hint in the structure, rhythm and colour.\n"
-    "Never put any words, letters, numbers, labels, logos or watermarks in the picture."
-)
 
-PaintKind = Literal["illustration", "meme", "data_art"]
+AttachRole = Literal["current", "author_style", "house_style", "setting", "layout"]
+ROLE_TEXT: dict[AttachRole, str] = {
+    "current": "the current picture: change it as the brief asks and keep everything else exactly as it is",
+    "author_style": "the author's style reference: match its look (line, shading, colour handling, light), never copy its content",
+    "house_style": (
+        "a house style sheet: match its line, shading, colour handling, faces and light; never copy its characters, "
+        "names, poses, layout or words"
+    ),
+    "setting": "a setting: stage the scene in this place, redrawn in the brief's look",
+    "layout": "a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use",
+}
+MAX_ATTACHED = 3
+
+
+@dataclass(frozen=True)
+class Attachment:
+    """A picture shown to GPT with a painting brief, and what it is for. ``source`` is for logs only."""
+
+    png: bytes
+    role: AttachRole
+    source: str = ""
+
+
+# Every painting of the current job, for the free prompt check (``scripts/paint_prompts.py``): None = not recorded.
+paint_log: ContextVar[list[dict[str, Any]] | None] = ContextVar("paint_log", default=None)
+
+PaintKind = Literal["illustration", "meme", "data_art", "cheat_sheet"]
 
 # Each redraw rolls again: the round is the number of earlier versions of this image (set by the image service).
 _round: ContextVar[int] = ContextVar("paint_round", default=0)
@@ -89,7 +201,7 @@ def current_round() -> int:
 def share_for(settings: Settings, kind: PaintKind) -> float:
     """The share of eligible ``kind`` slots that GPT paints."""
     images = settings.secondary.images
-    return {"meme": images.meme_share, "data_art": images.art_share}.get(kind, images.native_share)
+    return {"meme": images.meme_share, "data_art": images.art_share, "cheat_sheet": images.cheat_share}.get(kind, images.native_share)
 
 
 def _roll(seed: str) -> float:
@@ -124,32 +236,123 @@ def aspect(width: int, height: int) -> str:
     return "2:3 portrait"
 
 
+def _dark(scheme: Scheme) -> Scheme:
+    """The scheme on a near-black ground (glowing data art always paints on dark), unless it already is dark."""
+    if luminance(scheme.bg) < 0.2 or scheme.surface_id in DARK_SURFACES:
+        return scheme
+    return make_scheme(scheme.ramp_id, "near_black")
+
+
+def _light(scheme: Scheme) -> Scheme:
+    """The scheme on white (a cheat sheet is a printed page), unless it already is light."""
+    if scheme.surface_id in LIGHT_SURFACES:
+        return scheme
+    return make_scheme(scheme.ramp_id, "white")
+
+
+def _spread(colours: Sequence[str], count: int) -> list[str]:
+    """``count`` colours evenly along a ramp, both ends included (its hottest colour is the focal colour)."""
+    if len(colours) <= count:
+        return list(colours)
+    step = (len(colours) - 1) / (count - 1)
+    return list(dict.fromkeys(colours[round(i * step)] for i in range(count)))
+
+
+def _palette_line(look: Look, scheme: Scheme | None, palette: Sequence[str]) -> str:
+    """The brief's colours: a brand palette as given, else the post's ramp from end to end on its surface. A meme keeps
+    the format's own look (the yellow of a famous format) and only takes accents from the palette."""
+    if palette:
+        colours = list(palette)[:7]
+        background = min(colours, key=luminance) if look == "glow" else ""
+    elif scheme is not None:
+        colours, background = _spread(scheme.ramp, 6), scheme.bg
+    else:
+        return ""
+    if look == "meme":
+        return f"Palette: where the format allows, accent with these colours: {', '.join(colours)}."
+    return f"Palette: use only these colours: {', '.join(colours)}" + (f"; background {background}." if background else ".")
+
+
 def prompt_for(
     subject: str,
     *,
+    shape: str,
+    look: Look = "editorial",
     scheme: Scheme | None = None,
-    palette: tuple[str, ...] = (),
+    palette: Sequence[str] = (),
+    style: str = "",
+    motif: str = "",
+    taste: str = "",
+    cast: str = "",
+    art_direction: str = "",
     extra: str = "",
-    wide: bool = True,
-    shape: str = "",
-    rules: str = RULES,
+    rules: str = "",
 ) -> str:
-    """The painting prompt for one pitch. ``palette`` (a brand kit's colours) wins over the post's ``scheme``;
-    ``shape`` (see ``aspect``) overrides ``wide``; ``rules`` are the house rules for the kind of picture."""
-    colours = list(palette) or ([scheme.bg, *scheme.ramp] if scheme is not None else [])
-    lines = [
-        subject.strip(),
-        f"Aspect ratio: {shape or ('16:9 landscape' if wide else '4:3 landscape')}.",
-        rules,
-    ]
-    if colours:
-        lines.append(
-            f"Use only this colour palette: {', '.join(colours[:7])}"
-            + (f", on a {scheme.bg} background." if scheme and not palette else ".")
-        )
+    """The painting brief for one picture, in labelled sections GPT's art director reads (``paint_request``).
+
+    ``shape`` is one of ``aspect``'s three; ``look`` picks the house look (``LOOKS``); ``style`` (the author's or the
+    brand kit's visual style, never a house default) replaces the look's rendering where the look allows it; ``palette``
+    (a brand kit's colours) wins over the post's ``scheme``; ``rules`` replace the look's rules (an upload being
+    adopted); ``cast`` says who plays the characters; ``taste`` is the author's own words about images."""
+    spec = LOOKS[look]
+    if scheme is not None and not palette:
+        scheme = _dark(scheme) if look == "glow" else _light(scheme) if look == "cheat_sheet" else scheme
+    style = style.strip()
+    render = style if style and spec.styled else spec.render
+    lines = [f"Subject: {subject.strip()}", f"Aspect ratio: {shape}.", f"Look: {render}"]
+    if style and not spec.styled:
+        lines.append(f"The author's visual style, where it fits this look: {style}")
+    lines.append(f"Rules: {rules.strip() or spec.rules}")
+    if look in CAST_LOOKS:
+        who = cast.strip() or CHARACTERS
+        lines.append(f"Characters: {'only if the scene needs anyone. ' if look == 'editorial' else ''}{who}")
+    if line := _palette_line(look, scheme, palette):
+        lines.append(line)
+    if motif.strip():
+        lines.append(f"Brand motif to weave in: {motif.strip()}")
+    if taste.strip():
+        lines.append(f"The author's taste in images: {_clip(taste, 400)}")
+    if art_direction.strip():
+        lines.append(f"Art direction: {_clip(art_direction, 400)}")
     if extra.strip():
         lines.append(extra.strip())
     return "\n".join(lines)
+
+
+def _clip(text: str, limit: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
+
+
+def change_request(
+    base: str,
+    *,
+    note: str = "",
+    current: bytes | None = None,
+    reference: bytes | None = None,
+    library: Sequence[Attachment] = (),
+) -> tuple[str, list[Attachment]]:
+    """The brief to send and the pictures to show for one painting.
+
+    With ``note`` and ``current`` (an edit, the judge's fix, new words) GPT changes the current picture and keeps the
+    rest: it sees that picture first, then the author's style reference if any (never the library: the picture already
+    carries the style). Otherwise ``note`` (a redraw's twist) is added to the brief and GPT sees the author's reference,
+    then the library's style sheets."""
+    note = note.strip()
+    author = [Attachment(reference, "author_style", "author reference")] if reference is not None else []
+    if note and current is not None:
+        text = f"{base}\nChange: change the current picture as follows and keep everything else exactly as it is: {note}"
+        return text, [Attachment(current, "current", "current picture"), *author][:MAX_ATTACHED]
+    text = f"{base}\nRedraw note: {note}" if note else base
+    return text, [*author, *library][:MAX_ATTACHED]
+
+
+def attached(prompt: str, attachments: Sequence[Attachment]) -> str:
+    """The brief with a list of what each attached picture is for, in order."""
+    if not attachments:
+        return prompt
+    roles = "\n".join(f"{n}. {ROLE_TEXT[a.role]}" for n, a in enumerate(attachments, 1))
+    return f"{prompt}\nAttached pictures, in order:\n{roles}"
 
 
 def normalize(png: bytes) -> tuple[bytes, int, int]:
@@ -168,15 +371,20 @@ async def paint(
     llm: LLM,
     prompt: str,
     *,
-    images: list[bytes] | None = None,
+    attachments: Sequence[Attachment] = (),
     usage: UsageSink | None = None,
 ) -> tuple[bytes, int, int] | None:
     """One painting as ``(png, width, height)`` in the shape GPT painted it, or None when painting is unavailable or
-    fails (a painting never fails an image)."""
+    fails (a painting never fails an image). ``attachments`` are shown to GPT in order and named in the brief."""
     if not await can_paint(llm):
         return None
+    shown = list(attachments)[:MAX_ATTACHED]
+    text = attached(prompt, shown)
+    log = paint_log.get()
+    if log is not None:
+        log.append({"brief": text, "attachments": [(a.role, a.source) for a in shown], "pngs": [a.png for a in shown]})
     try:
-        png = await llm.paint(prompt, images=images, usage=usage)  # type: ignore[attr-defined]
+        png = await llm.paint(text, images=[a.png for a in shown] or None, usage=usage)  # type: ignore[attr-defined]
         return normalize(png)
     except (LLMError, OSError, ValueError):
         return None

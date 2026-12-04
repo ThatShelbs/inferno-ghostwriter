@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from inferno_ghostwriter.images.medium import ART_DIRECTION
+
 
 class OpeningConcept(BaseModel):
     style: str = Field(description="Opening style id from the catalog.")
@@ -21,6 +23,7 @@ class OpeningConcept(BaseModel):
         description="At a glance, a reader sees ___ and understands ___ (one sentence a stranger could confirm from the picture alone).",
     )
     anchor: str = Field("", description="The exact words (5-15, copied verbatim) from the post this concept is built on.")
+    art_direction: str = Field("", description=ART_DIRECTION)
 
 
 class OpeningIdeas(BaseModel):

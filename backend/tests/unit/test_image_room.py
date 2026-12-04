@@ -335,13 +335,14 @@ def test_the_condensed_post_and_reference_pictures_are_memoized(tmp_path: Path) 
     assert load_png([path], 32) == load_png([path], 32)
 
 
-def with_share(share: float, *, meme: float | None = None, art: float | None = None) -> Settings:
-    """Settings whose GPT painting shares are all ``share`` unless ``meme`` or ``art`` say otherwise."""
+def with_share(share: float, *, meme: float | None = None, art: float | None = None, cheat: float | None = None) -> Settings:
+    """Settings whose GPT painting shares are all ``share`` unless ``meme``, ``art`` or ``cheat`` say otherwise."""
     settings = Settings()
     images = settings.secondary.images
     images.native_share = share
     images.meme_share = share if meme is None else meme
     images.art_share = share if art is None else art
+    images.cheat_share = share if cheat is None else cheat
     return settings
 
 
@@ -369,8 +370,8 @@ async def test_native_generation_replaces_drawing_for_a_slot_and_never_adds_a_ri
     assert llm.tasks().count("raster image") >= 1 and "illustration image design" not in llm.tasks()
     assert drawn.provider == "gpt-image" and (drawn.width, drawn.height) == (1536, 1024)
     paint_prompt = next(c["prompt"] for c in llm.calls if c["task"] == "raster image")
-    assert "no" in paint_prompt.lower() and "words" in paint_prompt and "dog" in paint_prompt
-    assert "ghost" not in paint_prompt.lower() and "robot" not in paint_prompt.lower()
+    assert "Never put any words" in paint_prompt and "Characters:" in paint_prompt and "No real person's likeness" in paint_prompt
+    assert "Aspect ratio: 3:2 landscape." in paint_prompt and "ghost" not in paint_prompt.lower()
     # An edit of a native image generates again from its stored prompt, shown the current picture.
     edited = await room.repaint(drawn.spec, "make it night", drawn.png, None)
     assert edited.provider == "gpt-image" and llm.calls[-1]["images"] == 1 and "make it night" in llm.calls[-1]["prompt"]
@@ -406,8 +407,11 @@ async def test_an_opener_is_native_or_drawn_never_both() -> None:
     state = load_opening_state(result.spec)
     assert state is not None
     candidates = len(state["review"]["candidates"])
-    assert llm.tasks().count("raster image") == candidates  # every candidate is native, none drawn alongside
-    assert result.provider == "gpt-image" and state["medium"] == "raster" and state["prompt"]
+    # Each candidate is painted or drawn by its style (metaphors, data art and cheat sheets are painted), never both.
+    assert 1 <= llm.tasks().count("raster image") <= candidates
+    assert "opening editorial drawing" not in llm.tasks() and "opening data art" not in llm.tasks()
+    if result.provider == "gpt-image":
+        assert state["medium"] == "raster" and state["prompt"]
 
 
 def painter(fail: bool = False) -> FakeLLM:
@@ -432,6 +436,7 @@ async def test_gpt_paints_a_famous_meme_whole_with_its_words() -> None:
     assert state is not None and result.provider == "gpt-image" and state["painted"]["prompt"]
     prompts = paint_prompts(llm)
     assert 1 <= len(prompts) <= 3 and all("spell every word exactly" in p for p in prompts)
+    assert "Drake" not in prompts[0] and "A meme in the 'Nope / Yep' format" in prompts[0] and "Characters:" in prompts[0]
     words = [t["text"] for t in state["build"]["texts"] if t["text"]]
     assert words and all(f'"{w}"' in prompts[0] for w in words)  # every word is quoted for GPT
     assert all(f.provider == "gpt-image" for f in result.finalists)  # no code-drawn rival alongside
@@ -470,13 +475,14 @@ async def test_chart_and_artifact_memes_stay_code_drawn_and_a_failed_painting_fa
 async def test_gpt_paints_abstract_data_art_openers() -> None:
     llm = painter()
     opening = OpeningRoom(llm, with_share(0, art=1), MemeMaker(llm, with_share(0)))
-    result = await opening.make("", opening_context(), ART)
+    result = await opening.make("", opening_context(style="data_art"), ART)
     state = load_opening_state(result.spec)
     assert state is not None and result.provider == "gpt-image" and state["style"] == "data_art" and state["medium"] == "raster"
-    assert all("abstract generative data art" in p and "no literal objects" in p for p in paint_prompts(llm))
+    assert all("abstract data art" in p and "no literal objects" in p for p in paint_prompts(llm))
+    assert all("Aspect ratio: 3:2 landscape." in p for p in paint_prompts(llm))
     # A redraw paints it again.
     llm.calls.clear()
-    again = await opening.make(result.spec, opening_context(), ART, redraw=True)
+    again = await opening.make(result.spec, opening_context(style="data_art"), ART, redraw=True)
     assert again.provider == "gpt-image" and paint_prompts(llm)
 
 
@@ -563,3 +569,67 @@ def test_painted_meme_settings_come_from_the_kit_and_are_optional(tmp_path: Path
         assert over != plain
     finally:
         painted.configure(None)
+
+
+async def test_paint_only_memes_are_painted_whole_or_refused() -> None:
+    from inferno_ghostwriter.images.memes.formats import PAINT_ONLY
+
+    assert "`blinking`" not in menu() and "`blinking`" in menu(painted=True) and "(painted)" in menu(painted=True)
+    assert all(f.paint_only and not f.staged for f in PAINT_ONLY)
+
+    # A paint-only format is painted whenever ChatGPT is signed in, whatever the meme share says.
+    llm = painter()
+    result = await MemeMaker(llm, with_share(0)).make("", POST, ART, meme_format="blinking")
+    state = load_state(result.spec)
+    assert state is not None and result.provider == "gpt-image" and state["format"] == "blinking"
+    prompt = paint_prompts(llm)[0]
+    assert "A meme in the 'double-take blink' format" in prompt and "close-up frames" in prompt and "Aspect ratio: 3:2 landscape." in prompt
+    ideas = next(c for c in llm.calls if c["task"] == "meme ideas")
+    assert "painted whole by an image model" in ideas["prompt"] and "`blinking`" in ideas["prompt"]
+
+    # Code cannot draw it: without ChatGPT it is refused up front, and an edit of an unpainted one says so.
+    with pytest.raises(ImageProviderError):
+        await MemeMaker(FakeLLM(), with_share(1)).make("", POST, ART, meme_format="blinking")
+    unpainted = json.dumps({**state, "painted": None})
+    with pytest.raises(ImageProviderError):
+        await MemeMaker(FakeLLM(), with_share(1)).reword(unpainted, {"top": "new words"}, ART)
+
+
+async def test_a_meme_the_room_will_not_paint_never_offers_paint_only_formats() -> None:
+    llm = FakeLLM()
+    await MemeMaker(llm, with_share(1)).make("", POST, ART)
+    ideas = next(c for c in llm.calls if c["task"] == "meme ideas")
+    assert "`blinking`" not in ideas["prompt"] and "painted whole" not in ideas["prompt"]
+
+
+async def test_gpt_paints_cheat_sheet_openers_from_exact_words_with_a_code_fallback() -> None:
+    llm = painter()
+    room = OpeningRoom(llm, with_share(0, cheat=1), MemeMaker(llm, with_share(0)))
+    result = await room.make("", opening_context(style="cheat_sheet"), ART)
+    state = load_opening_state(result.spec)
+    assert state is not None and result.provider == "gpt-image" and state["style"] == "cheat_sheet"
+    assert state["template"] == "cheat_grid" and state["build"]["items"]  # the words are kept for Words and the fallback
+    prompt = paint_prompts(llm)[0]
+    assert f'"{state["build"]["headline"]}"' in prompt and "Letter every quoted text exactly" in prompt
+    judge = next(c for c in llm.calls if c["task"] == "image sheet judge")
+    assert "spelled" in str(judge["prompt"])
+
+    # Words: GPT paints it again with the new words, shown the current picture.
+    llm.calls.clear()
+    retyped = await room.reword(result.spec, {"headline": "Pick the chart by the question"}, ART, current_png=result.png)
+    assert retyped.provider == "gpt-image" and '"Pick the chart by the question"' in llm.calls[-1]["prompt"]
+    assert llm.calls[-1]["images"] == 1
+
+    # Lettering the judge finds wrong (and no fix mended) gives way to the code-drawn cheat sheet with the same words.
+    class Misspelled(FakeLLM):
+        async def structured(self, *, task: str, schema: type[BaseModel], **kwargs: Any) -> Any:
+            out = await super().structured(task=task, schema=schema, **kwargs)
+            if schema is SheetVerdict:
+                out = out.model_copy(update={"scores": [s.model_copy(update={"text_ok": False, "fix": ""}) for s in out.scores]})
+            return out
+
+    llm = Misspelled()
+    llm.painter = True
+    room = OpeningRoom(llm, with_share(0, cheat=1), MemeMaker(llm, with_share(0)))
+    result = await room.make("", opening_context(style="cheat_sheet"), ART)
+    assert result.provider == "claude-opening" and "raster image" in llm.tasks()

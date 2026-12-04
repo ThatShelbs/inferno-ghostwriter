@@ -230,9 +230,11 @@ def test_image_routing_and_quality_are_saved_field_by_field(client: TestClient, 
         "svg": "auto",
         "judge": "auto",
         "raster": True,
-        "native_share": 0.6,
-        "meme_share": 0.8,
-        "art_share": 0.8,
+        "native_share": 0.9,
+        "meme_share": 0.9,
+        "art_share": 0.9,
+        "cheat_share": 0.9,
+        "style_refs": True,
     }
     assert out["image_quality"] == "lean"
     client.put("/api/settings", json={"secondary": {"images": {"svg": "codex"}}})
@@ -268,3 +270,21 @@ async def test_a_chosen_image_model_leads_the_job_but_never_the_judge(settings: 
     with image_model("codex"):
         assert await router.image_route("hero image design") == ["codex"] and await router.can_paint()
     assert await router.image_route("hero image design") == [] and await router.online() == ["codex", "gemini"]
+
+
+def test_old_default_painting_shares_move_to_gpt_first() -> None:
+    from inferno_ghostwriter.config import ImageRouting
+
+    old = {"raster": True, "native_share": 0.6, "meme_share": 0.8, "art_share": 0.5}
+    new = ImageRouting.model_validate(ImageRouting.upgrade(old))
+    assert (new.native_share, new.meme_share, new.art_share, new.cheat_share) == (0.9, 0.9, 0.5, 0.9)  # a chosen 0.5 stays
+    saved = {"native_share": 0.6, "cheat_share": 0.9}
+    assert ImageRouting.upgrade(saved) == saved  # already on the new settings: untouched
+
+
+def test_paintings_ask_gpt_to_art_direct_its_own_prompt() -> None:
+    from inferno_ghostwriter.llm.secondary import PAINT_EFFORT, paint_request
+
+    request = paint_request("Subject: a cat\nAspect ratio: 1:1 square.")
+    assert "<brief>\nSubject: a cat" in request and request.rstrip().endswith("</brief>")
+    assert PAINT_EFFORT == "high"

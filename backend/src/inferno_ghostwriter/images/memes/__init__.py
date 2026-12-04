@@ -1,6 +1,6 @@
 """Memes: a catalog of formats drawn by code, and the meme room that pitches, draws, judges and refines them."""
 
-from inferno_ghostwriter.images.memes.formats import BY_ID, FAMILIES, FORMATS, MemeFormat, get_format
+from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, BY_ID, FAMILIES, FORMATS, MemeFormat, get_format
 from inferno_ghostwriter.images.memes.generate import (
     ArtDirection,
     MemeContext,
@@ -13,6 +13,7 @@ from inferno_ghostwriter.images.memes.generate import (
 )
 
 __all__ = [
+    "ALL_FORMATS",
     "BY_ID",
     "FAMILIES",
     "FORMATS",

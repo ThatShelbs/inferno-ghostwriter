@@ -8,7 +8,7 @@ from typing import Any
 from sqlalchemy import Engine
 from sqlmodel import Session
 
-from inferno_ghostwriter.config import SecondaryProvider, SecondarySettings, Settings
+from inferno_ghostwriter.config import ImageRouting, SecondaryProvider, SecondarySettings, Settings
 from inferno_ghostwriter.db import AppSetting, make_engine
 from inferno_ghostwriter.idealab.collect import HttpSignalCollector, NoSignalCollector, SignalCollector
 from inferno_ghostwriter.images import ImageService
@@ -92,12 +92,19 @@ class Services:
             self.settings.apply_image_quality()
 
 
+def _upgraded(secondary: Any) -> Any:
+    """Saved optional-model settings with image shares from before GPT painted first moved to the new defaults."""
+    if isinstance(secondary, dict) and isinstance(secondary.get("images"), dict):
+        return {**secondary, "images": ImageRouting.upgrade(secondary["images"])}
+    return secondary
+
+
 def load_runtime_settings(engine: Engine, settings: Settings) -> None:
     with Session(engine) as session:
         for key in RUNTIME_SETTINGS:
             row = session.get(AppSetting, key)
             if row is not None and row.value is not None:
-                value = SecondarySettings.model_validate(row.value) if key == "secondary" else row.value
+                value = SecondarySettings.model_validate(_upgraded(row.value)) if key == "secondary" else row.value
                 setattr(settings, key, value)
         settings.apply_image_quality()
         # Older versions had one switch for both trained detectors ("deep_check"): keep them selected for those authors.

@@ -23,7 +23,7 @@ from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import handson, kinds
 from inferno_ghostwriter.images.body import KIND_OPTIONS
-from inferno_ghostwriter.images.memes import FAMILIES, FORMATS, get_format, load_state
+from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
 from inferno_ghostwriter.images.memes.generate import panel_scores
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.room import ruled_out as opening_ruled_out
@@ -377,7 +377,10 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
 
 def image_formats(room: str, kind: str = "") -> list[ImageFormatOut]:
     """What an image's room can switch to: meme formats, opening styles (plus the meme bank) or ways to draw it."""
-    memes = [ImageFormatOut(id=f.id, label=f.name, group=FAMILIES[f.family], when_to_use=f.when_to_use) for f in FORMATS]
+    memes = [
+        ImageFormatOut(id=f.id, label=f.name, group=FAMILIES[f.family], when_to_use=f.when_to_use, paint_only=f.paint_only)
+        for f in ALL_FORMATS
+    ]
     if room == "meme":
         return memes
     if room == "opening":

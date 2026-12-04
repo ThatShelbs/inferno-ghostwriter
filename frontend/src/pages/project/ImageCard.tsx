@@ -41,7 +41,7 @@ import { useJob } from '../../api/useJob'
 import { Badge, Button, Dialog, Menu, Notice, Spinner, type MenuItem } from '../../components/ui'
 import { fullCaption } from '../../lib/article'
 import { cx } from '../../lib/cx'
-import { canMove, canRemove, currentVersion, dataBadge, isSwitchableChart, kindLabel } from '../../lib/imageRoom'
+import { canMove, canRemove, currentVersion, dataBadge, forPainter, isSwitchableChart, kindLabel } from '../../lib/imageRoom'
 import { buildOnChoices, dependentsOf, remixTwists } from '../../lib/remix'
 import { skippedNote, textSyncNote, type TextSyncNote } from '../../lib/textSync'
 import { FinalistStrip } from './FinalistStrip'
@@ -625,7 +625,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           open
           onClose={() => setOpen(null)}
           room={room}
-          formats={formats.data ?? []}
+          formats={forPainter(formats.data ?? [], models)}
           busy={busy}
           busyLabel={(jobId && job.message) || action}
           onPick={(pitch, model, edit?: PitchEdit) =>

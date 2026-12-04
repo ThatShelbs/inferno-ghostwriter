@@ -65,12 +65,13 @@ from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_h
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, kinds, priorities, raster
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import remix as remixing
+from inferno_ghostwriter.images.memes import get_format
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
 from inferno_ghostwriter.images.render import upload_to_png
 from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
-from inferno_ghostwriter.llm.router import image_model
+from inferno_ghostwriter.llm.router import can_paint, image_model
 from inferno_ghostwriter.services import Services
 from inferno_ghostwriter.sources.service import normalize_sources
 from inferno_ghostwriter.sources.types import SourceError
@@ -764,6 +765,7 @@ async def redraw_image(image_id: int, body: RedrawIn, session: SessionDep, servi
     ``note`` steers the redraw in the author's words."""
     image = image_or_404(session, image_id)
     _check_slot_inputs(image, tweaks=body.tweaks, format=body.format, concept=body.concept, pitch_hook=body.pitch_hook)
+    await _require_painter(services, body.format, body.model)
     if body.aspect is not None and body.aspect != image.aspect:
         if body.aspect and (not shapes.accepts(image.kind) or image.provider == "upload"):
             raise HTTPException(422, "This image keeps its own shape.")
@@ -794,6 +796,20 @@ async def _require_model(services: Services, model: ImageRoute | None) -> None:
         if cli is None or not await cli.signed_in():
             raise HTTPException(
                 422, f"{'ChatGPT' if model == 'codex' else 'Gemini'} is not signed in. Sign in under Settings -> Optional models."
+            )
+
+
+async def _require_painter(services: Services, format: str | None, model: ImageRoute | None) -> None:
+    """A paint-only meme format needs ChatGPT painting (422 before anything starts)."""
+    fmt = get_format(format) if format else None
+    if fmt is None or not fmt.paint_only:
+        return
+    with image_model(model):
+        if not await can_paint(services.llm):
+            raise HTTPException(
+                422,
+                f"Only ChatGPT can make the {fmt.name!r} meme. Sign in to ChatGPT under Settings -> Optional models, keep "
+                "GPT image generation on, and pick ChatGPT or Auto as the model.",
             )
 
 
@@ -1166,6 +1182,7 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
     for slot in plan.slots:
         await _require_model(services, slot.model)
         _check_slot_inputs(rows[slot.image_id], tweaks=slot.tweaks, format=slot.format, concept=slot.concept, pitch_hook=slot.pitch_hook)
+        await _require_painter(services, slot.format, slot.model or plan.model)
 
     jobs = [ImageJob(i.id, i.kind, i.slot_id, i.builds_on) for i in targets if i.id is not None]
     may_be_meme = any(kind == "hero" for _, kind in drawn) and services.images.opening_may_be_meme(project_id, persona)
