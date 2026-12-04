@@ -84,6 +84,41 @@ export function toggleSteer(note: string, chip: string): string {
   return (has ? parts.filter((p) => p.toLowerCase() !== chip.toLowerCase()) : [...parts, chip]).join('; ')
 }
 
+/** The index of the version on show (Versions marks it; Undo goes back to it): the server marks it, else the newest. */
+export function currentVersion(image: Pick<ImageOut, 'history'>): number {
+  const marked = image.history.find((h) => h.current)
+  return marked ? marked.index : image.history.length - 1
+}
+
+/** The opening image and the closing meme stay where they are; a hands-on chart stays under its code. */
+export function canRemove(image: Pick<ImageOut, 'kind' | 'slot_id'>): boolean {
+  return !['hero', 'meme'].includes(image.kind) && !['hero', 'meme'].includes(image.slot_id)
+}
+
+export function canMove(image: Pick<ImageOut, 'kind' | 'slot_id'>): boolean {
+  return canRemove(image) && image.kind !== 'hands_on_viz'
+}
+
+/** The shapes an in-body image can take, in the author's words. */
+export const ASPECT_LABEL: Record<string, string> = {
+  '16:9': 'Wide 16:9',
+  '3:2': 'Landscape 3:2',
+  '1:1': 'Square 1:1',
+  '4:5': 'Portrait 4:5',
+}
+
+/** What drawing one idea costs, said before the author clicks: it is drawn as it is (a meme is drawn by code). */
+export function pickCost(room: string): string {
+  return room === 'meme' ? 'Drawn by code as written: no model call.' : 'Drawn as written: one design call, no new pitching.'
+}
+
+/** What a new round costs: it pitches, draws the best few candidates and the judge picks one. */
+export function roundCost(room: string): string {
+  return room === 'meme'
+    ? 'Pitches a new round; the best jokes are drawn by code and the judge picks one.'
+    : 'Pitches a new round, draws the best few candidates and the judge picks one.'
+}
+
 /** The steer for "More like this": that idea as the seed of a new round, plus the author's own steer. */
 export function moreLikeThis(pitch: Pick<PitchOut, 'hook' | 'concept'>, note: string): string {
   const seed = `More ideas like this one, each a different take: "${pitch.hook}"${pitch.concept ? ` (${pitch.concept})` : ''}`

@@ -2,14 +2,17 @@ import { ChevronDown, Dices, ImagePlus, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 
 import type { ImageRoute } from '../../api/hooks'
-import type { ImageOut, RemixDimensionOut } from '../../api/types.gen'
+import type { ImageOut, RedrawIn, RemixDimensionOut } from '../../api/types.gen'
 import { Button, Dialog, Field, Select, Switch, Textarea } from '../../components/ui'
 import { cx } from '../../lib/cx'
-import { STEER_CHIPS, toggleSteer } from '../../lib/imageRoom'
+import { ASPECT_LABEL, STEER_CHIPS, toggleSteer } from '../../lib/imageRoom'
 import { remixSummary } from '../../lib/remix'
 import { ImageModelPicker } from './ImageModelPicker'
 
 const SURPRISE = 'auto'
+
+/** An in-body image's shape: '' = its kind's own. */
+export type ImageAspect = NonNullable<RedrawIn['aspect']>
 
 /** One-click steers: each fills the note (a chip that is on shows as pressed). */
 export function SteerChips({ note, onChange, label = 'Quick steers' }: { note: string; onChange: (note: string) => void; label?: string }) {
@@ -60,7 +63,8 @@ export function RedrawDialog({
   image: ImageOut
   /** The whole catalog; only the dimensions this image can vary are shown */
   dimensions: RemixDimensionOut[]
-  onRedraw: (tweaks: Record<string, string>, improve: boolean, note: string, model: ImageRoute) => void
+  /** `aspect` is undefined when the shape is left as it is. */
+  onRedraw: (tweaks: Record<string, string>, improve: boolean, note: string, model: ImageRoute, aspect?: ImageAspect) => void
   /** The models the author may choose from (empty: no optional model is signed in, so no choice is shown). */
   models?: ImageRoute[]
   /** The author's style reference for this image, if any, and how to set or clear it. */
@@ -73,11 +77,13 @@ export function RedrawDialog({
   const [note, setNote] = useState('')
   const [model, setModel] = useState<ImageRoute>('auto')
   const [experiments, setExperiments] = useState(false)
+  const [aspect, setAspect] = useState<ImageAspect>((image.aspect ?? '') as ImageAspect)
   const fileInput = useRef<HTMLInputElement>(null)
   const shown = dimensions.filter((d) => (image.remix_dimensions ?? []).includes(d.id))
   const last = remixSummary(image.remix)
   const pinned = Object.fromEntries(Object.entries(picks).filter(([, id]) => id && id !== SURPRISE))
   const upload = image.provider === 'upload'
+  const shapes = image.aspects ?? []
 
   return (
     <Dialog open={open} onClose={onClose} title="Redraw options">
@@ -85,13 +91,18 @@ export function RedrawDialog({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          onRedraw(pinned, improve, note.trim(), model)
+          onRedraw(pinned, improve, note.trim(), model, aspect !== (image.aspect ?? '') ? aspect : undefined)
         }}
       >
         <p className="text-sm text-muted">
-          {upload
-            ? 'Your picture is drawn again in this post’s style, so you can edit it and build on it. It stays in Versions.'
-            : 'The same idea, drawn better. Steer it, or leave everything as it is. The current version stays in Versions.'}
+          {upload ? (
+            'Your picture is drawn again in this post’s style, so you can edit it and build on it. It stays in Versions.'
+          ) : (
+            <>
+              <span className="font-semibold text-fg">Keep the idea, steer the redraw.</span> The same idea, drawn better. Steer it, or leave everything as it
+              is. To change one detail only, use Edit. The current version stays in Versions.
+            </>
+          )}
         </p>
         {last && <p className="text-xs text-muted">Last redraw: {last}</p>}
         <Field label="Steer it (optional)" hint="Tap a quick steer or say it in your own words." htmlFor={`redraw-note-${image.id}`}>
@@ -143,6 +154,23 @@ export function RedrawDialog({
               </div>
             )}
           </div>
+        )}
+
+        {shapes.length > 0 && (
+          <Field
+            label="Shape"
+            htmlFor={`redraw-aspect-${image.id}`}
+            hint="Charts and Claude drawings are made in this shape. A GPT painting takes the closest of its three shapes (3:2, square, 2:3); a code-drawn diagram template is drawn freehand instead in any shape but 16:9."
+          >
+            <Select id={`redraw-aspect-${image.id}`} value={aspect} onChange={(e) => setAspect(e.target.value as ImageAspect)}>
+              <option value="">Its usual shape</option>
+              {shapes.map((id) => (
+                <option key={id} value={id}>
+                  {ASPECT_LABEL[id] ?? id}
+                </option>
+              ))}
+            </Select>
+          </Field>
         )}
 
         {onReference && (

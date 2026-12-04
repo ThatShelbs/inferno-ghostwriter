@@ -9,6 +9,10 @@ from __future__ import annotations
 
 import os
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
@@ -35,6 +39,43 @@ else:
     FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
 
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
+ImageQuality = Literal["lean", "max"]
+
+
+@dataclass(frozen=True)
+class Fanout:
+    """How much an image room draws: opener builds, in-body candidates, and how many finalists get the judge's fix."""
+
+    builds: int
+    body_candidates: int
+    refine: int
+    refine_below: float
+
+
+QUALITY_FANOUT: dict[str, Fanout] = {"lean": Fanout(3, 2, 1, 8.0), "max": Fanout(6, 3, 3, 11.0)}
+
+# A persona's own image quality (``Persona.image_quality``) for the image job running now; None = the app setting.
+_quality: ContextVar[str | None] = ContextVar("image_quality", default=None)
+
+
+@contextmanager
+def image_quality(quality: str | None) -> Iterator[None]:
+    """Use ``quality`` ("lean" | "max") for the image work inside the block; "" or None keeps the app setting."""
+    token = _quality.set(quality if quality in QUALITY_FANOUT else None)
+    try:
+        yield
+    finally:
+        _quality.reset(token)
+
+
+def fanout(settings: Settings) -> Fanout:
+    """The fan-out in force: the running persona's own quality when it has one, else the app's (``Settings``)."""
+    chosen = _quality.get()
+    if chosen is not None:
+        return QUALITY_FANOUT[chosen]
+    return Fanout(settings.image_builds, settings.image_body_candidates, settings.image_refine, settings.image_refine_below)
+
+
 # "api": Anthropic API (Console credits). "subscription": the user's Claude Pro/Max plan via Claude Code.
 Connection = Literal["api", "subscription"]
 SecondaryProvider = Literal["codex", "gemini"]
@@ -147,11 +188,11 @@ class Settings(BaseSettings):
 
     def apply_image_quality(self) -> None:
         """Set the room's fan-out from ``image_quality`` (called when the setting is loaded or changed)."""
-        lean = self.image_quality == "lean"
-        self.image_builds = 3 if lean else 6
-        self.image_body_candidates = 2 if lean else 3
-        self.image_refine = 1 if lean else 3
-        self.image_refine_below = 8.0 if lean else 11.0
+        fan = QUALITY_FANOUT[self.image_quality]
+        self.image_builds = fan.builds
+        self.image_body_candidates = fan.body_candidates
+        self.image_refine = fan.refine
+        self.image_refine_below = fan.refine_below
 
     # The author's reference images (memes, data art, diagrams) the judge compares against; see images/references.py.
     image_reference_dir: Path = HOME_DIR / ("references" if FROZEN else "examples")

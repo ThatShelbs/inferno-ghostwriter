@@ -18,6 +18,7 @@ from inferno_ghostwriter.api.schemas import (
     WordSlotOut,
 )
 from inferno_ghostwriter.db import ProjectImage
+from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import handson, kinds
 from inferno_ghostwriter.images.body import KIND_OPTIONS
 from inferno_ghostwriter.images.memes import FAMILIES, FORMATS, get_format, load_state
@@ -28,7 +29,7 @@ from inferno_ghostwriter.images.opening.room import sources_of
 from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import STYLES, get_style
 from inferno_ghostwriter.images.opening.templates import get_template, slot_texts
-from inferno_ghostwriter.images.service import is_meme, meme_spec, remix_dimensions
+from inferno_ghostwriter.images.service import has_svg, is_meme, meme_spec, remix_dimensions
 
 # Views of the kind table (``images/kinds.py``) for in-body images.
 _LISTED = (*kinds.BODY_KINDS, "hands_on_viz")
@@ -53,6 +54,7 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
             provider=str(entry.get("provider", "")),
             caption=str(entry.get("caption", "")),
             created_at=str(entry.get("created_at", "")),
+            current=bool(image.file_name) and entry.get("file_name") == image.file_name,
         )
         for i, entry in enumerate(image.history)
     ]
@@ -71,6 +73,8 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
         data_origin=data_origin(image),
         # Only the last slot is the closing meme; a meme in the middle of the post (made in Image studio) is just a meme.
         kind_label="Meme" if image.kind == "meme" and image.slot_id != "meme" else kinds.label(image.kind),
+        has_svg=has_svg(image),
+        aspects=list(shapes.ASPECTS) if shapes.accepts(image.kind) and image.provider != "upload" else [],
     )
 
 

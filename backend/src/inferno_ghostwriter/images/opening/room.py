@@ -31,7 +31,7 @@ import re
 from dataclasses import dataclass, field, replace
 from typing import Any
 
-from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import board, raster
 from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
@@ -445,7 +445,7 @@ class OpeningRoom:
     ) -> tuple[int, _Built, list[Drawn]] | None:
         """Build the best concepts at once, let the judge look at the pictures, refine the best and keep them as
         finalists; None if none could be built."""
-        picks = pick_builds(state["concepts"], order, max(2, min(self.settings.image_candidates, self.settings.image_builds)))
+        picks = pick_builds(state["concepts"], order, max(2, min(self.settings.image_candidates, fanout(self.settings).builds)))
         concepts = load_concepts(state)
         scratch = [json.loads(json.dumps(state)) for _ in picks]
         options: list[list[Any]] = []

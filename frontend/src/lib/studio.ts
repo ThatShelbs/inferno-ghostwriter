@@ -95,6 +95,14 @@ export function applyToAll(
   )
 }
 
+/**
+ * Whether an image's own concept menu offers `concept`: keeping the idea or the next idea always; a format, style or
+ * meme only when the menu lists it (and not while the menu is still loading).
+ */
+export function offers(menu: Pick<ImageFormatOut, 'id'>[] | undefined, concept: string): boolean {
+  return concept === KEEP || concept === NEXT || (menu ?? []).some((f) => f.id === concept)
+}
+
 /** What the slot's concept menu is asked for: the opener, the closer or a middle slot ("slot": its kinds plus every meme). */
 export function roomFor(image: Pick<ImageOut, 'kind'>): 'opening' | 'meme' | 'slot' {
   return image.kind === 'hero' ? 'opening' : image.kind === 'meme' ? 'meme' : 'slot'

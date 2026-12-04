@@ -12,6 +12,7 @@ import {
   emptyDraft,
   groupTags,
   initialDrafts,
+  offers,
   roomFor,
   setPriority,
   type SlotDraft,
@@ -106,5 +107,18 @@ describe('the priorities chart', () => {
     ])
     expect(chartSummary({})).toBe('Nothing prioritized yet')
     expect(chartSummary({ a: 'prefer', b: 'prefer', c: 'avoid' })).toBe('2 preferred, 1 avoided')
+  })
+})
+
+describe('All images at once', () => {
+  it("sets a format only where the image's own menu offers it", () => {
+    const menus = new Map([
+      [1, [{ id: 'nope_yep' }]],
+      [2, [{ id: 'diagram' }]],
+      [3, undefined],
+    ])
+    const d = applyToAll(drafts(), { concept: 'nope_yep' }, (id, concept) => offers(menus.get(id), concept))
+    expect([d[1].concept, d[2].concept, d[3].concept]).toEqual(['nope_yep', KEEP, KEEP])
+    expect(offers(undefined, NEXT) && offers(undefined, KEEP)).toBe(true)
   })
 })

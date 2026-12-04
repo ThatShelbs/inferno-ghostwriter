@@ -23,7 +23,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
-from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.config import Settings, fanout
+from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import raster
 from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
 from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, render_diagram_png
@@ -94,6 +95,8 @@ class BodyContext:
     note: str = ""
     seed: int | None = None
     reference: bytes | None = None
+    # The shape the author chose ("16:9", "3:2", "1:1", "4:5"; see images/aspect.py); "" = the kind's own.
+    aspect: str = ""
 
 
 _SOURCE_CLAIM = re.compile(
@@ -211,7 +214,7 @@ class BodyRoom:
 
         ``among`` limits the candidates to those ideas (a new round added to the board)."""
         concepts = ideas["concepts"]
-        count = max(1, self.settings.image_body_candidates)
+        count = max(1, fanout(self.settings).body_candidates)
         pool = among if among else list(range(len(concepts)))
         picks = [i for i in pool if i not in set(ideas.get("tried", []))][:count] or pool[:1] or [0]
         options: list[tuple[int, Drawn]] = []
@@ -279,7 +282,7 @@ class BodyRoom:
         extra = "\n".join(
             x for x in (ctx.visual_style and f"Visual style: {ctx.visual_style}", ctx.note and f"The author asked: {ctx.note}") if x
         )
-        width, height = PAINT_SIZE.get(ctx.kind, (1600, 900))
+        width, height = shapes.canvas(ctx.aspect) or PAINT_SIZE.get(ctx.kind, (1600, 900))
         prompt = raster.prompt_for(subject, scheme=ctx.scheme, palette=ctx.palette, extra=extra, shape=raster.aspect(width, height))
         painted = await raster.paint(self.llm, prompt, images=[ctx.reference] if ctx.reference else None, usage=usage)
         if painted is None:
@@ -288,13 +291,16 @@ class BodyRoom:
         alt = str(idea.get("reader_takeaway") or idea.get("concept") or ctx.purpose)
         return Drawn(png, width, height, raster.PROVIDER, raster.spec(prompt, alt=alt, size=[width, height]), alt, "")
 
-    async def repaint(self, spec: str, instruction: str, current: bytes | None, usage: UsageSink | None) -> Drawn:
+    async def repaint(self, spec: str, instruction: str, current: bytes | None, usage: UsageSink | None, *, aspect: str = "") -> Drawn:
         """Paint a painting again from its stored prompt. With ``current`` (an edit, or the judge's fix) GPT changes
-        that picture as ``instruction`` asks and keeps the rest; without it (a redraw) ``instruction`` is the twist."""
+        that picture as ``instruction`` asks and keeps the rest; without it (a redraw) ``instruction`` is the twist.
+        ``aspect`` (a shape the author chose) replaces the shape the prompt asked for."""
         stored = raster.load(spec) or {}
         base = str(stored.get("prompt") or "")
         if not base:
             raise ImageProviderError("This painting has no stored prompt. Redraw it instead.")
+        if (size := shapes.canvas(aspect)) is not None:
+            base = re.sub(r"^Aspect ratio: .*$", f"Aspect ratio: {raster.aspect(*size)}.", base, count=1, flags=re.MULTILINE)
         prompt, note, shown = base, instruction.strip(), None
         if note and current is not None:
             prompt, shown = f"{base}\nChange the attached picture as follows and keep everything else exactly as it is: {note}", [current]
@@ -328,7 +334,9 @@ class BodyRoom:
         """One design call for one idea (or the slot's own brief when there is none)."""
         kind = str((idea or {}).get("kind") or ctx.kind)
         template = str((idea or {}).get("template") or "")
-        if kind == "diagram" and template in TEMPLATES and not ctx.builds_on:
+        # A diagram template has its own fixed layout: a shape other than 16:9 is drawn freehand instead.
+        templated = shapes.canvas(ctx.aspect) in (None, shapes.ASPECTS[shapes.DEFAULT])
+        if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
             return await self.diagram(template, concept_text(idea or {}), ctx, variation, usage)
         brief = concept_text(idea) if idea else ctx.brief
         prompt = render(
@@ -353,8 +361,16 @@ class BodyRoom:
                 "\nThe author attached the image shown as a style reference: match its look (layout style, color use, "
                 "shapes, type, polish), not its content.\n"
             )
+        prompt += shapes.instruction(ctx.aspect, kind)
         return await self.design(
-            kind, prompt, task=f"{kind} image design", palette=ctx.palette, scheme=ctx.scheme, reference=ctx.reference, usage=usage
+            kind,
+            prompt,
+            task=f"{kind} image design",
+            palette=ctx.palette,
+            scheme=ctx.scheme,
+            reference=ctx.reference,
+            usage=usage,
+            aspect=ctx.aspect,
         )
 
     async def diagram(self, template: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
@@ -426,8 +442,10 @@ class BodyRoom:
         scheme: Scheme | None = None,
         reference: bytes | None = None,
         usage: UsageSink | None,
+        aspect: str = "",
     ) -> Drawn:
-        """Ask Claude for the design and draw it; a design that cannot be drawn gets one more try with the error quoted."""
+        """Ask Claude for the design and draw it; a design that cannot be drawn gets one more try with the error quoted.
+        A chart is made the ``aspect`` the author chose (an SVG is asked for that canvas in the prompt)."""
 
         async def design[S: BaseModel](
             schema: type[S], draw: Callable[[S, bool], tuple[bytes, int, int]]
@@ -452,10 +470,12 @@ class BodyRoom:
             return await draw_with_retry(ask, draw)
 
         if kind == "chart":
-            chart, (png, w, h) = await design(
-                ChartSpec,
-                lambda c, _last: vega_to_png(c.vega_lite_json, palette=palette, scheme=scheme, illustrative=c.data_is_illustrative),
-            )
+
+            def draw_chart(c: ChartSpec, _last: bool) -> tuple[bytes, int, int]:
+                c.vega_lite_json = shapes.fit_chart(c.vega_lite_json, aspect)
+                return vega_to_png(c.vega_lite_json, palette=palette, scheme=scheme, illustrative=c.data_is_illustrative)
+
+            chart, (png, w, h) = await design(ChartSpec, draw_chart)
             caption = clean_chart_caption(chart.caption, chart.data_is_illustrative)
             return Drawn(png, w, h, "vega-lite", chart.vega_lite_json, chart.alt, caption)
 

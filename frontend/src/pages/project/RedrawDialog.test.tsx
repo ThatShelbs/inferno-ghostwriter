@@ -63,12 +63,12 @@ describe('RedrawDialog', () => {
     expect(screen.queryByLabelText('Staging')).not.toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Who is in it'), 'dogs')
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
-    expect(onRemix).toHaveBeenCalledWith({ cast: 'dogs' }, true, '', 'auto')
+    expect(onRemix).toHaveBeenCalledWith({ cast: 'dogs' }, true, '', 'auto', undefined)
 
     await userEvent.selectOptions(screen.getByLabelText('Colors'), 'viridis')
     await userEvent.click(screen.getByRole('switch'))
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
-    expect(onRemix).toHaveBeenLastCalledWith({ cast: 'dogs', palette: 'viridis' }, false, '', 'auto')
+    expect(onRemix).toHaveBeenLastCalledWith({ cast: 'dogs', palette: 'viridis' }, false, '', 'auto', undefined)
     // No optional model is signed in, so there is no model choice.
     expect(screen.queryByLabelText('Model')).not.toBeInTheDocument()
   })
@@ -80,10 +80,10 @@ describe('RedrawDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Fewer words' }))
     expect(screen.getByRole('button', { name: 'Simpler' })).toHaveAttribute('aria-pressed', 'true')
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
-    expect(onRemix).toHaveBeenCalledWith({}, true, 'Simpler; Fewer words', 'auto')
+    expect(onRemix).toHaveBeenCalledWith({}, true, 'Simpler; Fewer words', 'auto', undefined)
     await userEvent.click(screen.getByRole('button', { name: 'Simpler' }))
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
-    expect(onRemix).toHaveBeenLastCalledWith({}, true, 'Fewer words', 'auto')
+    expect(onRemix).toHaveBeenLastCalledWith({}, true, 'Fewer words', 'auto', undefined)
   })
 
   it('lets the author hand the remix to a signed-in optional model', async () => {
@@ -92,7 +92,20 @@ describe('RedrawDialog', () => {
     expect(screen.queryByRole('option', { name: 'Gemini' })).not.toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Model'), 'codex')
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
-    expect(onRemix).toHaveBeenCalledWith({}, true, '', 'codex')
+    expect(onRemix).toHaveBeenCalledWith({}, true, '', 'codex', undefined)
+  })
+
+  it('offers a shape only where the image can take one, and sends it only when changed', async () => {
+    const onRemix = vi.fn()
+    const chart = image('img3', 2, { kind: 'chart', aspects: ['16:9', '3:2', '1:1', '4:5'], aspect: '' })
+    const { unmount } = render(<RedrawDialog open onClose={() => {}} image={chart} dimensions={DIMENSIONS} onRedraw={onRemix} />)
+    expect(screen.getByText(/Keep the idea, steer the redraw/)).toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Shape'), '1:1')
+    await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
+    expect(onRemix).toHaveBeenLastCalledWith({}, true, '', 'auto', '1:1')
+    unmount()
+    render(<RedrawDialog open onClose={() => {}} image={image('hero', 0, { kind: 'hero', aspects: [] })} dimensions={DIMENSIONS} onRedraw={onRemix} />)
+    expect(screen.queryByLabelText('Shape')).not.toBeInTheDocument()
   })
 })
 

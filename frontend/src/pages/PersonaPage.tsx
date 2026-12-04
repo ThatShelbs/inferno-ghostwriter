@@ -109,6 +109,7 @@ function defaultsFrom(persona: PersonaOut) {
     display_name: persona.display_name,
     visual_style: persona.visual_style,
     credit_template: persona.credit_template,
+    image_quality: (persona.image_quality ?? '') as NonNullable<PersonaUpdate['image_quality']>,
     default_humor: persona.default_humor,
     default_education: persona.default_education as Education,
     default_target_words: persona.default_target_words,
@@ -226,6 +227,21 @@ function SettingsTab({ persona }: { persona: PersonaOut }) {
         </Field>
         <Field label="Visual style for generated images" hint="Filled in from your voice profile. Keeps a post's images looking like a set." htmlFor="p-visual">
           <Input id="p-visual" value={draft.visual_style} onChange={(e) => set({ visual_style: e.target.value })} />
+        </Field>
+        <Field
+          label="Image quality"
+          hint="Lean draws a couple of candidates per image; Max draws more and refines every finalist (several times the model calls). Overrides Settings for this persona's posts."
+          htmlFor="p-image-quality"
+        >
+          <Select
+            id="p-image-quality"
+            value={draft.image_quality}
+            onChange={(e) => set({ image_quality: e.target.value as NonNullable<PersonaUpdate['image_quality']> })}
+          >
+            <option value="">Use the app setting</option>
+            <option value="lean">Lean (fewer model calls)</option>
+            <option value="max">Max (more candidates, more calls)</option>
+          </Select>
         </Field>
         <div className="flex items-center justify-between gap-4 rounded-xl border border-line p-4">
           <div>
