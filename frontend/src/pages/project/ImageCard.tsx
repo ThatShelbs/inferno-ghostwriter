@@ -4,7 +4,7 @@ import { useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { errorText } from '../../api/client'
-import { keys, useImageFormats, useImageJobs, useImageModels, useImageMutations, useRemixOptions, type RedrawPicks } from '../../api/hooks'
+import { keys, useImageFormats, useImageJobs, useImageModels, useImageMutations, useProjectMutations, useRemixOptions, useSettings, type RedrawPicks } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import { useJob } from '../../api/useJob'
 import { Badge, Button, Notice, Spinner } from '../../components/ui'
@@ -12,7 +12,7 @@ import { fullCaption } from '../../lib/article'
 import { cx } from '../../lib/cx'
 import { dataBadge, isSwitchableChart, kindLabel } from '../../lib/imageRoom'
 import { buildOnChoices, dependentsOf, remixTwists } from '../../lib/remix'
-import { textSyncNote, type TextSyncNote } from '../../lib/textSync'
+import { skippedNote, textSyncNote, type TextSyncNote } from '../../lib/textSync'
 import { FinalistStrip } from './FinalistStrip'
 import { BuildOnDialog, CaptionDialog, EditDialog, VersionsDialog } from './ImageDialogs'
 import { ImageRoomDialog, type PitchEdit } from './ImageRoomDialog'
@@ -40,6 +40,10 @@ type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'bu
 export function ImageCard({ projectId, image, images = [] }: { projectId: number; image: ImageOut; images?: ImageOut[] }) {
   const qc = useQueryClient()
   const mutations = useImageMutations(projectId)
+  const { restoreRevision } = useProjectMutations(projectId)
+  const { data: appSettings } = useSettings()
+  // A Real-data chart is drawn by running code, which the author must allow in Settings first.
+  const codeOff = appSettings?.allow_code_execution === false
   const models = useImageModels()
   const [jobId, setJobId] = useState<string | null>(null)
   const [open, setOpen] = useState<Open>(null)
@@ -53,12 +57,18 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   const [undoable, setUndoable] = useState(false)
   // Why the last job failed (kept after it ends, e.g. the server restarted mid-job and the job was lost).
   const [jobError, setJobError] = useState<string | null>(null)
+  // A chart switch is undone through the post's text versions (text, picture and the slot's kind together): which one.
+  const [undoRevision, setUndoRevision] = useState<number | null>(null)
+  // Whether the job being followed made a new version (a text-only job after a restore does not).
+  const undoAfterJob = useRef(true)
   const job = useJob(jobId, (state) => {
     setJobId(null)
     setJobError(state.status === 'failed' ? state.error || 'Something went wrong. Try again.' : null)
-    setTextNote(textSyncNote(state))
+    const switched = state.result?.undo === 'revision'
+    setTextNote(textSyncNote(state, switched ? 'Use Undo below.' : undefined))
     setUnmatched(((state.result?.dependents as string[] | undefined) ?? []).length > 0)
-    setUndoable(state.status === 'succeeded')
+    setUndoable(state.status === 'succeeded' && undoAfterJob.current)
+    setUndoRevision(switched && state.status === 'succeeded' ? Math.max(0, Number(state.result?.undo_revisions ?? 1) - 1) : null)
     void qc.invalidateQueries({ queryKey: keys.project(projectId) })
   })
   const tracked = [
@@ -74,6 +84,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     mutations.clearReference,
     mutations.update,
     mutations.chartData,
+    restoreRevision,
   ]
   // A job started elsewhere that is drawing this image: Image studio, Redraw all, or this card before a reload.
   const elsewhere = useImageJobs(projectId).data?.find((j) => j.id !== jobId && j.image_ids.includes(image.id))
@@ -104,15 +115,30 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     setAction(label)
     setUndoable(false)
     setJobError(null)
+    setUndoRevision(null)
+    setTextNote(null)
+    undoAfterJob.current = true
     setJobId(j.id)
+  }
+  // A change made with no job (Replace, a finalist, a restored version, Words) answers with the image; when what it shows
+  // changed, the text around it is matched in a job the card follows like a redraw.
+  const followed = (label: string, undo: boolean) => (out: ImageOut) => {
+    setUndoable(undo)
+    setUndoRevision(null)
+    setTextNote(skippedNote(out.text_skipped ?? ''))
+    if (out.text_job_id) {
+      undoAfterJob.current = undo
+      setAction(label)
+      setJobId(out.text_job_id)
+    }
   }
   const redraw = (rethink: boolean, picks: RedrawPicks = {}, label = upload ? 'Recreating your picture…' : 'Redrawing…') => {
     setOpen(null)
     clearErrors()
     mutations.redraw.mutate({ id: image.id, rethink, ...picks }, { onSuccess: started(label) })
   }
-  // Real data (code run on a real dataset) and illustrative data (made-up values that show the idea) are two honest ways to
-  // make the same chart; either can be switched to the other.
+  // A Real-data chart (code run on a real dataset) and an Illustrative chart (made-up values that show the idea) are two
+  // honest ways to make the same chart; either can be switched to the other.
   const switchData = () => {
     const mode = handsOn ? 'illustrative' : 'real'
     setOpen(null)
@@ -126,19 +152,32 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     setOpen(null)
     clearErrors()
     setAction('Bringing that version back…')
-    mutations.revert.mutate({ id: image.id, index }, { onSuccess: () => setUndoable(index !== image.history.length - 2) })
+    mutations.revert.mutate({ id: image.id, index }, { onSuccess: followed('Matching the text to that version…', index !== image.history.length - 2) })
+  }
+  const undo = () => {
+    if (undoRevision === null) return restore(image.history.length - 2)
+    clearErrors()
+    setAction('Undoing the switch…')
+    restoreRevision.mutate(undoRevision, {
+      onSuccess: () => {
+        setUndoable(false)
+        setUndoRevision(null)
+        setTextNote(null)
+        void qc.invalidateQueries({ queryKey: keys.project(projectId) })
+      },
+    })
   }
   const slots = room?.slots ?? []
   const origin = dataBadge(image)
   const label = image.kind === 'hero' && room?.format_label ? `Opening image · ${room.format_label}` : kindLabel(image)
-  const badgeText = origin ? `${label.replace(/^Hands-on data viz$/, 'Chart')} · ${origin.label}` : label
 
   return (
     <figure className="group my-8 font-sans not-italic">
       {/* The opening image is the thumbnail and often carries a headline, so its label sits above it, not on it. */}
       {image.kind === 'hero' && (
-        <div className="mb-2 flex justify-center">
+        <div className="mb-2 flex justify-center gap-1.5">
           <Badge tone="accent">{label}</Badge>
+          {origin && <DataBadge origin={origin} />}
         </div>
       )}
       <div className="relative overflow-hidden rounded-xl border border-line bg-sunken">
@@ -176,14 +215,23 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           </div>
         )}
         {image.kind !== 'hero' && (
-          <div className="absolute top-2 left-2">
-            <Badge tone="accent">{upload ? `${label} · your picture` : badgeText}</Badge>
+          <div className="absolute top-2 left-2 flex gap-1.5">
+            <Badge tone="accent">{upload ? `${label} · your picture` : label}</Badge>
+            {origin && !upload && <DataBadge origin={origin} />}
           </div>
         )}
       </div>
 
       {fullCaption(image) && <figcaption className="mt-2 text-center text-sm text-muted">{fullCaption(image)}</figcaption>}
-      <FinalistStrip finalists={image.finalists ?? []} disabled={busy} onPick={(index) => mutations.pick.mutate({ id: image.id, index })} />
+      <FinalistStrip
+        finalists={image.finalists ?? []}
+        disabled={busy}
+        onPick={(index) => {
+          clearErrors()
+          setAction('Showing that finalist…')
+          mutations.pick.mutate({ id: image.id, index }, { onSuccess: followed('Matching the text to that finalist…', false) })
+        }}
+      />
       {room?.why && !busy && (
         <p className="mt-1 text-center text-xs text-muted" aria-label="Why the judge picked this one">
           Why this one: {/[.!?]$/.test(room.why) ? room.why : `${room.why}.`}
@@ -204,14 +252,14 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       )}
       {image.kind === 'chart' && image.data_origin === 'illustrative' && !busy && (
         <p className="mt-1 text-center text-xs text-muted" aria-label="Where this chart's numbers come from">
-          Made-up values that show the idea. Use a real dataset to draw it from real data with code.
+          Illustrative chart: made-up values that show the idea. Use real data to draw it by running code on a real dataset.
         </p>
       )}
       {handsOn && image.hands_on && !busy && (
         <p className="mt-1 text-center text-xs text-muted" aria-label="The code behind this picture">
-          Made by running the code above: {image.hands_on.lines} lines
+          Real-data chart: drawn by running the code above ({image.hands_on.lines} lines
           {image.hands_on.library ? ` of ${HANDS_ON_LIBRARY[image.hands_on.library] ?? image.hands_on.library}` : ''},{' '}
-          {image.hands_on.chars.toLocaleString('en-US')} characters
+          {image.hands_on.chars.toLocaleString('en-US')} characters)
         </p>
       )}
       {handsOn && image.hands_on?.stale && !busy && (
@@ -225,10 +273,15 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       )}
       {jobError && !busy && <Notice tone="error">{jobError}</Notice>}
       {failed?.error && <Notice tone="error">{errorText(failed.error)}</Notice>}
-      {undoable && !busy && image.history.length > 1 && (
+      {undoable && !busy && (undoRevision !== null || image.history.length > 1) && (
         <p className="mt-1 text-center text-xs text-muted" aria-label="Undo">
-          New version on show.{' '}
-          <button type="button" className="inline-flex items-center gap-0.5 font-semibold underline" onClick={() => restore(image.history.length - 2)}>
+          {undoRevision !== null ? 'Chart switched.' : 'New version on show.'}{' '}
+          <button
+            type="button"
+            className="inline-flex items-center gap-0.5 font-semibold underline"
+            onClick={undo}
+            title={undoRevision !== null ? 'Bring back the chart, its code and the text as they were before the switch' : 'Bring back the previous version'}
+          >
             <Undo2 className="size-3" aria-hidden />
             Undo
           </button>
@@ -358,20 +411,29 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           )}
         </span>
         {isSwitchableChart(image) && (
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={handsOn ? <FlaskConical className="size-4" /> : <Database className="size-4" />}
-            onClick={switchData}
-            disabled={busy}
-            title={
-              handsOn
-                ? 'Draw this chart from made-up values that show the idea exactly. The code stays in the post until you remove it.'
-                : 'Draw this chart by running a short example on a real dataset. The example is added to the post right above the chart.'
-            }
-          >
-            {handsOn ? 'Use illustrative data' : 'Use a real dataset'}
-          </Button>
+          <span className="inline-flex items-center gap-1.5">
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={handsOn ? <FlaskConical className="size-4" /> : <Database className="size-4" />}
+              onClick={switchData}
+              disabled={busy || (!handsOn && codeOff)}
+              title={
+                handsOn
+                  ? 'Make it an Illustrative chart: drawn from made-up values that show the idea. The code above it and its lead-in leave the post.'
+                  : codeOff
+                    ? 'A Real-data chart is drawn by running code: turn on “Run example code” in Settings first.'
+                    : 'Make it a Real-data chart: a short example on a real dataset is added right above it, and running it draws the chart.'
+              }
+            >
+              {handsOn ? 'Use illustrative data' : 'Use real data'}
+            </Button>
+            {!handsOn && codeOff && (
+              <Link to="/settings" className="text-xs text-muted underline">
+                Needs “Run example code”
+              </Link>
+            )}
+          </span>
         )}
         {(editable || handsOn) && (
           <Button
@@ -450,7 +512,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
             if (file) {
               clearErrors()
               setAction('Uploading your picture…')
-              mutations.upload.mutate({ id: image.id, file }, { onSuccess: () => setUndoable(true) })
+              mutations.upload.mutate({ id: image.id, file }, { onSuccess: followed('Reading your picture…', true) })
             }
             e.target.value = ''
           }}
@@ -484,9 +546,9 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
             mutations.words.mutate(
               { id: image.id, words },
               {
-                onSuccess: () => {
+                onSuccess: (out) => {
                   setOpen(null)
-                  setUndoable(true)
+                  followed('Matching the text to the new words…', true)(out)
                 },
               },
             )
@@ -516,7 +578,9 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onJob={(id) => started('Building on it…')({ id })}
         />
       )}
-      {open === 'versions' && <VersionsDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
+      {open === 'versions' && (
+        <VersionsDialog image={image} mutations={mutations} onClose={() => setOpen(null)} onRestored={followed('Matching the text to that version…', false)} />
+      )}
       {open === 'edit' && (
         <EditDialog
           image={image}
@@ -528,5 +592,14 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       )}
       {open === 'caption' && <CaptionDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
     </figure>
+  )
+}
+
+/** Where an image's numbers come from, with the longer explanation on hover. */
+function DataBadge({ origin }: { origin: { label: string; hint: string } }) {
+  return (
+    <span title={origin.hint} aria-label={`Data: ${origin.label}. ${origin.hint}`}>
+      <Badge tone="neutral">{origin.label}</Badge>
+    </span>
   )
 }

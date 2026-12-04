@@ -258,8 +258,9 @@ describe('hands-on data viz card', () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response(JSON.stringify({ id: 'job2', kind: 'chart_data', status: 'running' })))
-    renderCard(handsOn())
-    expect(screen.getByText(/Real data · code/)).toBeInTheDocument()
+    renderCard(handsOn({ data_origin: 'real', kind_label: 'Real-data chart' }))
+    expect(screen.getByText('Real-data chart')).toBeInTheDocument()
+    expect(screen.getByText('Real data')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Use illustrative data' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/projects/3/chart-data')).toBe(true))
     const call = fetchMock.mock.calls.find(([url]) => url === '/api/projects/3/chart-data')
@@ -270,11 +271,56 @@ describe('hands-on data viz card', () => {
     const fetchMock = vi
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => new Response(JSON.stringify({ id: 'job3', kind: 'chart_data', status: 'running' })))
-    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Chart' }))
-    expect(screen.getByText('Chart · Illustrative data')).toBeInTheDocument()
-    expect(screen.getByLabelText("Where this chart's numbers come from")).toHaveTextContent('Made-up values')
-    await userEvent.click(screen.getByRole('button', { name: 'Use a real dataset' }))
+    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Illustrative chart' }))
+    expect(screen.getByText('Illustrative chart')).toBeInTheDocument()
+    expect(screen.getByText('Illustrative')).toBeInTheDocument()
+    expect(screen.getByLabelText("Where this chart's numbers come from")).toHaveTextContent('made-up values')
+    await userEvent.click(screen.getByRole('button', { name: 'Use real data' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/api/projects/3/chart-data')).toBe(true))
+  })
+
+  it('gives the post’s numbers their own badge', () => {
+    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'post_numbers', kind_label: 'Chart' }))
+    expect(screen.getByText('Post’s numbers')).toBeInTheDocument()
+  })
+
+  it('disables real data with a Settings link while running code is off', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url) === '/api/settings' ? new Response(JSON.stringify({ allow_code_execution: false })) : new Response('{}'),
+    )
+    renderCard(handsOn({ kind: 'chart', provider: 'vega-lite', hands_on: null, data_origin: 'illustrative', kind_label: 'Illustrative chart' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Use real data' })).toBeDisabled())
+    expect(screen.getByRole('link', { name: 'Needs “Run example code”' })).toHaveAttribute('href', '/settings')
+  })
+
+  it('follows the text job after Replace and says when the text was updated', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url) === '/api/images/9/upload' ? new Response(JSON.stringify({ ...handsOn(), provider: 'upload', text_job_id: 'job9' })) : new Response('{}'),
+    )
+    // The job finishes at once with one text edit.
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        addEventListener(type: string, listener: (event: { lastEventId: string; data: string }) => void) {
+          if (type === 'status')
+            setTimeout(() =>
+              listener({ lastEventId: '1', data: JSON.stringify({ status: 'succeeded', result: { text_edits: 1, text_summary: 'Named the new picture.' } }) }),
+            )
+        }
+        close() {}
+      },
+    )
+    renderCard(handsOn())
+    await userEvent.upload(screen.getByLabelText('Upload replacement image'), new File(['x'], 'mine.png', { type: 'image/png' }))
+    expect(await screen.findByText('Text updated to match')).toBeInTheDocument()
+    expect(screen.getByText(/Named the new picture/)).toBeInTheDocument()
+    vi.stubGlobal(
+      'EventSource',
+      class {
+        addEventListener() {}
+        close() {}
+      },
+    )
   })
 
   it('points to Settings when running code is off', () => {

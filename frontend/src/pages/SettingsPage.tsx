@@ -94,8 +94,8 @@ function AdvancedCard() {
         <div>
           <p className="font-semibold">Run example code</p>
           <p className="text-sm text-muted">
-            Lets hands-on data viz images draw the chart by running the Python example above them, so the picture always matches the code. The code is checked
-            first and runs in an empty scratch folder with no keys or passwords, but it is real code running on this computer. Off by default.
+            Lets Real-data charts draw themselves by running the Python example above them on a real dataset, so the picture always matches the code. The code
+            is checked first and runs in an empty scratch folder with no keys or passwords, but it is real code running on this computer. Off by default.
           </p>
         </div>
         <Switch checked={settings.allow_code_execution} label="Run example code" onChange={(value) => update.mutate({ allow_code_execution: value })} />

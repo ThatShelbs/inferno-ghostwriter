@@ -133,24 +133,37 @@ Each template's catalog entry says when to use it and what it looks like (`Templ
 
 ## Real data or illustrative data
 
-A chart has two honest kinds, and the card always says which:
+A chart in a post is one of two kinds, and every place in the app uses the same two names:
 
-- **Real data · code** (a hands-on data viz): the chart is what a Python example in the post draws from a real dataset.
-- **Illustrative data**: a Vega-Lite chart built from made-up values that show the idea exactly. It is a good default, never a fallback, and it never names a dataset, library or source for its numbers (`images/body.clean_chart_caption` strips such claims; the prompt forbids them).
+| | **Real-data chart** | **Illustrative chart** |
+| --- | --- | --- |
+| What it is | The picture a Python example in the post draws from a real public dataset | A chart drawn from made-up values that show the idea exactly |
+| How it is made | The code block right above the image runs on this computer (`hands_on_viz`, `images/handson.py`); needs **Settings → Run example code** | Claude writes a Vega-Lite spec and code draws it (`chart`, `images/body.py`); no code runs |
+| Why use it | Readers can run the code and get the same chart: best for how-tos, tutorials and posts that analyze a dataset | Shows the shape of an idea without a dataset: the right default everywhere else, never a fallback |
+| Badge on the card | **Real data** | **Illustrative** (the picture also says so in its subtitle) |
+| Caption in exports | "Drawn from real data by the code above" | "Illustrative data" |
 
-**The app chooses** (`writer/dials.hands_on_decision`): real data when the post is hands-on (how-to, tutorial, hands-on) or when the brief says it analyzes a real dataset ("use a real dataset", "public data", `vega_datasets`, "analyze the dataset"; `wants_real_data`); a few real charts for case study, tool review, comparison and explainer posts about data work; illustrative everywhere else. `ResolvedDials.hands_on_reason` says why in one sentence (shown on the post page), and `hands_on_blocked` is set when real data was wanted but **Run example code** is off (the page links to Settings). `ImageOut.data_origin` is `real`, `illustrative` or `from_post`.
+An illustrative chart never names a dataset, library or source for its numbers (`images/body.clean_chart_caption` strips such claims; the prompt forbids them). Other images with numbers get their own badge: **Post’s numbers** (a chart of the numbers the post itself gives), **Sourced data** (an opening chart or big number whose researched numbers were checked), **Joke data** (a meme's chart) and **Illustrative** on a radial-bars diagram whose values are not in the post.
 
-**You can switch** any chart, one at a time or all together: *Use a real dataset* / *Use illustrative data* on the card, *Make all real data* / *Make all illustrative* in Image studio, and the **Chart data** dial (New post, Edit brief & settings, persona defaults). Behind them is `POST /api/projects/{id}/chart-data` (`mode`, `image_ids`, job `chart_data`, a text job; `writer/chart_data.py`). To real: Claude writes a short example on a real dataset (`prompts/handson_convert.md`, checked by `codecheck`), it goes with a one-line lead-in right above the image, the slot becomes `hands_on_viz` and the code runs. To illustrative: the slot becomes a plain chart; the code block stays. Each switch is one undo point in the text history and a new version of the image.
+Where a chart's numbers come from is stored on the image (`ProjectImage.data_origin`: `real`, `illustrative` or `post_numbers`, set by the drawing code and backfilled for older charts from their captions), so editing a caption never drops the badge, Versions shows each version's badge, and a restore brings the right one back. `ImageOut.data_origin` also carries `sourced` and `joke`, worked out when the image is shown.
 
-## Hands-on data viz
+**New drafts: the app chooses** (`writer/dials.hands_on_decision`): Real-data charts when the post is hands-on (how-to, tutorial, hands-on) or when the brief says it analyzes a real dataset ("use a real dataset", "public data", `vega_datasets`, "analyze the dataset"; `wants_real_data`); a few for case study, tool review, comparison and explainer posts about data work; Illustrative charts everywhere else. `ResolvedDials.hands_on_reason` says why in one sentence (shown on the post page), and `hands_on_blocked` is set when real data was wanted but **Run example code** is off. The dial **Real-data or Illustrative charts** (New post, Edit brief & settings, persona defaults) overrides the choice **for new drafts only**; it never changes a chart that is already drawn.
 
-A **hands-on data viz** image is the chart a Python example in the post draws. It is made by running the code block **right above** the image, so the picture can never disagree with the code beside it. It is meant for how-to, tutorial and hands-on posts (including data-viz tutorials), where it is the main body image, and is used sparingly elsewhere, only where it fits.
+**Existing charts: switch them** one at a time (*Use real data* / *Use illustrative data* on the card) or all together (*Make all real data* / *Make all illustrative* in Image studio, which counts each kind). While running code is off, *Use real data* is disabled with a link to Settings. Behind them is `POST /api/projects/{id}/chart-data` (`mode`, `image_ids`, job `chart_data`, a text job; `writer/chart_data.py`):
+
+- **To real**: Claude writes a short example on a real dataset (`prompts/handson_convert.md`, checked by `codecheck`), it goes with a one-line lead-in right above the image, the slot becomes `hands_on_viz` and the code runs.
+- **To illustrative**: the slot becomes a plain chart, and the code block above it leaves the post with the sentence that introduces it (`without_example`); prose that does more than introduce the code stays.
+- Either way the sentences that described the old chart are then matched to the new one (`follow_image_change`), folded into the same undo point. **Undo** on the card (or in Image studio) restores that text version, and restoring it also brings back the chart's previous picture and kind and the plan slot's kind (`chart_data.undo_switch`, from the revision's `switched_image`). A chart whose first real-data run failed can still be switched.
+
+## Real-data charts (hands-on data viz)
+
+A **Real-data chart** (kind `hands_on_viz`, also called hands-on data viz in the code) is the chart a Python example in the post draws. It is made by running the code block **right above** the image, so the picture can never disagree with the code beside it. It is meant for how-to, tutorial and hands-on posts (including data-viz tutorials), where it is the main body image, and is used sparingly elsewhere, only where it fits.
 
 **How it is made** (`images/handson.py`, `images/codeblocks.py`, provider `hands-on-code`):
 
 1. The writer puts a complete, runnable example in the section (a real public dataset such as one from `vega_datasets`, one chart, a final `show()`), and the image's `{{image:ID}}` on its own line directly after the code block.
 2. The app finds that block (`code_before`; any text between the block and the placeholder means there is no block), checks the code (`codecheck.py`: allowed libraries only, no shelling out, no `eval`) and runs it in an empty scratch folder with `uv run --no-project --with <libraries>` (`sandbox.py`). A small shim turns `plt.show()`, `fig.show()`, `chart.show()` and Bokeh's `show()` into files, so the code stays exactly as written. Bokeh and Plotly pages are saved as pictures with an installed Edge or Chrome.
-3. The chart is stored with the code's hash, library, line count and character count; the card shows "N lines, M characters".
+3. The chart is stored with the code's hash, library, line count and character count; the card shows "Real-data chart: drawn by running the code above (N lines, M characters)".
 
 **When the code fails**, Claude gets the code and the error once (`prompts/handson_fix.md`) and returns a corrected script. The post's code block is **replaced with it** (a text revision you can undo), so the article never shows code that does not make the picture. If the second run fails too, only that image shows the error; the post keeps its code and never claims a chart.
 
@@ -158,14 +171,14 @@ A **hands-on data viz** image is the chart a Python example in the post draws. I
 
 **Turning it on.** Running code is off until you allow it: **Settings → Run example code** (`Settings.allow_code_execution`). The code is checked first and runs without your keys or tokens, but it is real code on your computer, and it is a guarded local process rather than a hard sandbox. The first run of each library builds a throwaway environment with uv (about 10 to 20 seconds); later runs reuse it. On Windows the app uses a short uv cache folder (`C:\gw-uv`) because plotly's file names overflow the 260-character path limit.
 
-**How much it is used** is the dial **Chart data** (stored as `hands_on_charts`; New post → Customize, or a persona's defaults):
+**How much it is used in a new draft** is the dial **Real-data or Illustrative charts** (stored as `hands_on_charts`; New post → Customize, or a persona's defaults):
 
 | Dial | What the post gets |
 | --- | --- |
 | `auto` | **Lots** for how-to, tutorial and hands-on posts and for briefs that ask for a real dataset; **a few** (at most two) for case study, tool review, comparison and explainer posts about data work; none otherwise |
-| `lots` | Most middle images are hands-on data viz, one for each chart-drawing example; a plotting example the writer left without a picture gets one |
+| `lots` | Most middle images are Real-data charts, one for each chart-drawing example; a plotting example the writer left without a picture gets one |
 | `few` | At most two, only where a code example draws a chart the reader should compare with the text |
-| `none` | The kind is not used: every chart is illustrative |
+| `none` | The kind is not used: every chart is an Illustrative chart |
 
 It is always `none` while running code is off or the post has no code (`include_code` = no). `writer/handson_slots.py` keeps the post and the slots in agreement: a hands-on slot with no code above it becomes an ordinary chart, and in `lots` mode extra slots are added (at most 8, never past 22 images).
 
@@ -225,6 +238,8 @@ Each image gets a credit from the persona's template (default `Author: {name}; M
 
 > The saddest pie; Author: Shelby Temple; Made with Claude Opus 5.5
 
+Exports add where a chart's numbers come from between the caption and the credit ("Drawn from real data by the code above" or "Illustrative data", `export/render.with_data_note`), unless the caption already says so.
+
 Credits name only the model, never the drawing tool (no "(SVG)" or "+ Vega-Lite"), so they cannot contradict the code a post shows. Captions never name another tool as the image's maker. You can edit any caption, credit or alt text (**Caption & alt text** on every card; the dialog warns when the alt text is empty). An export never fails on missing alt text, but the export dialog names the images without it and the bundle's `README.txt` lists them (`export.bundle.missing_alt`; the bundle then uses each image's purpose). Captions and credits live only on the image; caption lines the writer puts in the post body are removed.
 
 ## When an image fails
@@ -237,7 +252,7 @@ One failed image never fails the post: it shows its error and a **Redraw** butto
 - **Redraw**: makes the image better, not just different. See below.
 - **Draw next idea**: the next untried pitch, or a new round once all are used.
 - **Builds on**: draw this image from an earlier one (a drawn image or your upload) so both share data, colours and shapes. See *Images that build on each other*.
-- **Replace**: upload your own image (PNG, JPEG, WebP, ...; converted to PNG). The upload clears the old finalists and twist; the board keeps its pitches (none is "on show") and has no *Words*. Your picture stays fully usable (`ImageService._adopt`, one call):
+- **Replace**: upload your own image (PNG, JPEG, WebP, ...; converted to PNG). It is on show at once; a job then reads it (one vision call, `ImageService.describe_upload`, `prompts/image_describe.md`, `ImageDescription`) so its alt text fits and the text around it can follow (see *Text that follows the image*). The upload clears the old finalists and twist; the board keeps its pitches (none is "on show") and has no *Words*. Your picture stays fully usable (`ImageService._adopt`, one call):
   - **Edit** and **Redraw** recreate it from the picture itself. With ChatGPT signed in, an illustration, icon, opening image or meme is changed directly by GPT image generation (shown the upload). Otherwise Claude redraws it as SVG, or a chart as Vega-Lite with the values read off the picture (`prompts/image_adopt.md`), in the post's colours. From then on it is a normal drawn image.
   - **Builds on** may use it as the base: the later image is shown your picture.
 - **Versions**: every version is kept; click one to restore it.
@@ -295,7 +310,18 @@ Writing a post and *Redraw all* (Image studio, a brand-kit change) share one sch
 
 An image and the sentences around it should agree (`writer/image_text.py`, `writer/add_image.py`).
 
-**After a redraw, the text is checked when the image changed what it is.** The check runs only when the idea on show, the format or the meme's words changed, or an **Edit** changed the caption (`describe_image(..., substance=True)` leaves out the alt text and caption, which every redraw rewords). A plain Redraw of the same idea makes no text call. When another idea or format, **Edit** or *Redraw all* changes what an image is, the same job asks Claude for small find/replace edits to any sentence that described the old picture (`prompts/image_text_sync.md`), given what each image was and is now (`describe_image`). Most redraws change nothing. When text changes, the card shows a note and **Undo last change** reverts it (`Project.revisions`, kind `image`). The check never fails a redraw (`text_error`), is skipped while another text job runs, and does not run for uploads, version restores, finalist picks, **Words** or a feedback tweak's own redraws.
+**Every change to what an image shows is followed by the text.** The sentences around an image are checked when what it shows changed: another idea, format, meme or opening words, data origin, or picture, or an **Edit** that changed the caption. `describe_image(..., substance=True)` leaves out the alt text and caption, which every redraw rewords, so a plain Redraw of the same idea, or a *Redraw all* that only rewords alt text, makes no text call. When something did change, Claude gets what each image was and is now (`describe_image`) and returns small find/replace edits to any sentence that described the old picture (`prompts/image_text_sync.md`). Most changes need none.
+
+| Change | How the text follows |
+| --- | --- |
+| Redraw, Ideas, Edit, Builds on | In the same job (`_image_job`) |
+| *Redraw all*, Image studio, *Redraw them to match* | In the same job, only for images whose substance changed |
+| **Replace** | The answer carries `text_job_id`: a job reads the picture (one vision call, stored as `ProjectImage.description` so `describe_image` can compare uploads too) and then matches the text |
+| A finalist picked, a version restored, **Words** | The picture changes at once with no model call; when what it shows changed, the answer carries `text_job_id`, a job that matches the text (`_follow`) |
+| A chart switched between real and illustrative | Inside the `chart_data` job, folded into the switch's undo point |
+| A hands-on *Rerun code*, a feedback tweak's own redraws, an upload's restore of the same picture | Not checked (nothing the text says changed, or the tweak already edited the text) |
+
+All of them go through one helper, `writer/image_text.follow_image_change(before=snapshot(image), after=...)`. When text changes, the card (or the brand kit card, for Image studio jobs) shows **Text updated to match** with what changed; **Undo last change** reverts it (`Project.revisions`, kind `image`), and after a chart switch the card's **Undo** reverts the text, the picture and the kind together. The check never fails the image change (`text_error`). While another text job runs it is skipped and the card says so quietly (`text_skipped`).
 
 **Add an image at a highlight.** Highlight text in the Preview (or the Markdown editor) and click **Add image** (`POST /api/projects/{id}/images`, job `add_image`). Claude (`prompts/image_add.md`) picks the kind, what it shows, the paragraph or sentence it follows and any adjacent sentence to change. Code picks a safe break (`place_placeholder`: never inside a code block, list, table or quote, never between a lead-in and its example, never after the closing meme), adds the next `imgN` slot to the plan and puts the row in reading order. At most 22 images per post. **Undo last change** takes the image and its text edits out together.
 
@@ -350,6 +376,7 @@ It prints the model calls each card action makes (Redraw, Redraw options, each I
 - the first Redraw after a fresh run uses the judge's saved fix
 - editing or redrawing an upload takes one call
 - every room ranks its pitches (one text call) and judges what it draws, even a single picture (one vision call); a refined winner costs one more small vision call
+- Replace reads the picture once (one vision call) and checks the text at most once
 
 ## The kind table
 

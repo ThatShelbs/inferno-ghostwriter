@@ -674,6 +674,8 @@ class ImageHistoryOut(BaseModel):
     provider: str
     caption: str
     created_at: str
+    # Where that version's numbers came from (see ImageOut.data_origin), so Versions can say "Real data" or "Illustrative".
+    data_origin: str = ""
 
 
 class RemixTweakOut(BaseModel):
@@ -782,8 +784,9 @@ class HandsOnOut(BaseModel):
 
 
 class ImageOut(BaseModel):
-    # Where a chart's numbers come from: "real" (code run on a real dataset), "illustrative" (made-up values that show the
-    # idea) or "from_post" (values the post's own text gives); empty for every other image.
+    # Where an image's numbers come from: "real" (a Real-data chart: its code ran on a real dataset), "illustrative"
+    # (made-up values that show the idea), "post_numbers" (the numbers the post gives), "sourced" (an opening image's
+    # researched numbers) or "joke" (a meme's chart); empty for images with no numbers.
     data_origin: str = ""
     id: int
     slot_id: str
@@ -817,6 +820,10 @@ class ImageOut(BaseModel):
     remix_dimensions: list[str] = []
     # Set for images made by running the code above them (kind "hands_on_viz").
     hands_on: HandsOnOut | None = None
+    # Only in the answer to a change made with no job (Replace, a finalist picked, a version restored, Words): the job
+    # that reads the picture and matches the text around it, or why the text was not checked (a text job is running).
+    text_job_id: str | None = None
+    text_skipped: str = ""
 
 
 class ImageFormatOut(BaseModel):

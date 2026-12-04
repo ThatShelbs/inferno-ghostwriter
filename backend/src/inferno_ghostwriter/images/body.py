@@ -563,7 +563,8 @@ class BodyRoom:
                 lambda c, _last: vega_to_png(c.vega_lite_json, palette=palette, scheme=scheme, illustrative=c.data_is_illustrative),
             )
             caption = clean_chart_caption(chart.caption, chart.data_is_illustrative)
-            return Drawn(png, w, h, "vega-lite", chart.vega_lite_json, chart.alt, caption)
+            origin = "illustrative" if chart.data_is_illustrative else "post_numbers"
+            return Drawn(png, w, h, "vega-lite", chart.vega_lite_json, chart.alt, caption, data_origin=origin)
 
         check = KINDS[kind].lint if kind in KINDS else None
 

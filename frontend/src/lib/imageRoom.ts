@@ -19,22 +19,36 @@ export const KIND_LABEL: Record<string, string> = {
   icon: 'Icon',
   meme: 'Closing meme',
   screenshot: 'Screenshot mock',
-  hands_on_viz: 'Hands-on data viz',
+  hands_on_viz: 'Real-data chart',
 }
+
+/** Where an image's numbers come from (`ImageOut.data_origin`). */
+export type DataOrigin = 'real' | 'illustrative' | 'post_numbers' | 'sourced' | 'joke'
 
 /**
- * Where a chart's numbers come from, in words the author can act on. Real data is drawn by running code on a real dataset;
- * illustrative data is made up to show the idea. `null` for every other image.
+ * The badge for each origin, the same words on the card, in Versions, in Image studio and in exports. A Real-data chart
+ * is drawn by running the code above it on a real dataset; an Illustrative chart is drawn from made-up values that show
+ * the idea.
  */
-export function dataBadge(image: Pick<ImageOut, 'kind' | 'data_origin'>): { label: string; real: boolean } | null {
-  if (image.kind === 'hands_on_viz' || image.data_origin === 'real') return { label: 'Real data · code', real: true }
-  if (image.kind === 'chart' && image.data_origin === 'illustrative') return { label: 'Illustrative data', real: false }
-  return null
+export const DATA_BADGES: Record<DataOrigin, { label: string; hint: string }> = {
+  real: { label: 'Real data', hint: 'Drawn from real data by the code above it' },
+  illustrative: { label: 'Illustrative', hint: 'Made-up values that show the idea' },
+  post_numbers: { label: 'Post’s numbers', hint: 'Drawn from the numbers the post gives' },
+  sourced: { label: 'Sourced data', hint: 'Researched numbers, checked against their sources' },
+  joke: { label: 'Joke data', hint: 'Made-up numbers for the joke' },
 }
 
-/** A chart the author can switch between real and illustrative data. */
+/** The data badge of an image (or of one of its versions), or `null` when it has no numbers. */
+export function dataBadge(image: { data_origin?: string | null }): { origin: DataOrigin; label: string; hint: string } | null {
+  const origin = image.data_origin as DataOrigin | undefined
+  return origin && origin in DATA_BADGES ? { origin, ...DATA_BADGES[origin] } : null
+}
+
+/** A chart the author can switch between a Real-data chart and an Illustrative chart (a failed first run included). */
 export function isSwitchableChart(image: Pick<ImageOut, 'kind' | 'provider'>): boolean {
-  return (image.kind === 'chart' || image.kind === 'hands_on_viz') && !['upload', 'placeholder', ''].includes(image.provider)
+  if (image.provider === 'upload') return false
+  if (image.kind === 'hands_on_viz') return image.provider !== 'montage'
+  return image.kind === 'chart' && !['placeholder', ''].includes(image.provider)
 }
 
 /** One label everywhere: the server's, else the fallback table. */

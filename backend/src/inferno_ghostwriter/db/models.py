@@ -373,6 +373,12 @@ class ProjectImage(SQLModel, table=True):
     # A style reference the author attached ("make it like this"): a file in the project's image folder, shown to the
     # designer and the judge on every draw of this image; never published. "" = none.
     reference: str = ""
+    # What the author's own picture shows, in words (one vision call when it is uploaded), so a change to it can be told
+    # to the editor that keeps the text in step. "" for drawn images and before the picture was read.
+    description: str = Field(default="", sa_column=Column(Text, default=""))
+    # Where a chart's numbers come from: real (its code ran on a real dataset), illustrative (made-up values that show
+    # the idea) or post_numbers (the numbers the post states). "" for every other image.
+    data_origin: str = ""
 
 
 class ProjectReference(SQLModel, table=True):

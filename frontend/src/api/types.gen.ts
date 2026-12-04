@@ -619,6 +619,7 @@ export interface ImageHistoryOut {
   provider: string;
   caption: string;
   created_at: string;
+  data_origin?: string;
 }
 
 export interface ImageJobOut {
@@ -658,6 +659,8 @@ export interface ImageOut {
   remix?: RemixOut | null;
   remix_dimensions?: string[];
   hands_on?: HandsOnOut | null;
+  text_job_id?: string | null;
+  text_skipped?: string;
 }
 
 export interface ImagePrioritiesIn {

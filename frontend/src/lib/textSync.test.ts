@@ -19,4 +19,13 @@ describe('textSyncNote', () => {
     const note = textSyncNote({ result: { text_edits: 0, text_error: 'The image was redrawn, but the text could not be checked.' } })
     expect(note).toEqual({ tone: 'warn', text: 'The image was redrawn, but the text could not be checked.' })
   })
+
+  it('says quietly when the text was not checked because the post is being rewritten', () => {
+    const note = textSyncNote({ result: { text_edits: 0, text_skipped: 'The text around the image was not checked.' } })
+    expect(note).toEqual({ tone: 'info', text: 'The text around the image was not checked.' })
+  })
+
+  it('names the Undo the caller offers', () => {
+    expect(textSyncNote({ result: { text_edits: 1 } }, 'Use Undo below.')?.text).toContain('Use Undo below.')
+  })
 })

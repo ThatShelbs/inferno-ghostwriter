@@ -530,6 +530,8 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         }
     if name == "ImageTextEdits":
         return _image_text_edits(prompt)
+    if name == "ImageDescription":
+        return {"shows": DEMO_UPLOAD_SHOWS, "alt": "The author's own picture for this part of the post."}
     if name == "ImagePlacement":
         return _image_placement(prompt)
     if name == "ReferencePlan":
@@ -779,11 +781,16 @@ def _twin_verdicts(prompt: str) -> dict[str, Any]:
 
 
 DEMO_IMAGE_SYNC = " The picture changed, so this line did too."
+DEMO_UPLOAD_SHOWS = "A photo of a whiteboard sketch with three boxes labeled Ingest, Train and Serve."
 DEMO_PLACEMENT_EDIT = " The diagram below shows it."
 
 
 def _paragraphs(post: str) -> list[str]:
     return [p.strip() for p in post.split("\n\n") if p.strip()]
+
+
+# The lines of an image's description that say what it shows (the editor ignores reworded alt text and captions).
+_SHOWN = ("Format:", "Style:", "Shows:", "Drawn as:", "Data:", "Words:")
 
 
 def _image_text_edits(prompt: str) -> dict[str, Any]:
@@ -795,7 +802,7 @@ def _image_text_edits(prompt: str) -> dict[str, Any]:
     for block in changes:
         slot = block.split("`", 1)[0]
         was, _, now = block.partition("Now:")
-        key = lambda text: [line for line in text.splitlines() if line.startswith(("Format:", "Style:"))]  # noqa: E731
+        key = lambda text: [line for line in text.splitlines() if line.startswith(_SHOWN) or " image `" in line]  # noqa: E731
         if key(was) == key(now):
             continue
         tag = "{{image:" + slot + "}}"
