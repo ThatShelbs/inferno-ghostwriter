@@ -76,7 +76,14 @@ def diagram_quality(provider: str, spec: str) -> dict[str, Any]:
         data = json.loads(spec)
     except ValueError:
         return {}
-    items = next((data[k] for k in ("items", "options", "steps", "layers", "spokes", "quadrants", "events", "sets", "stages", "rows", "branches") if k in data), [])
+    items = next(
+        (
+            data[k]
+            for k in ("items", "options", "steps", "layers", "spokes", "quadrants", "events", "sets", "stages", "rows", "branches")
+            if k in data
+        ),
+        [],
+    )
     return {
         "template": data.get("template"),
         "items": len(items),
