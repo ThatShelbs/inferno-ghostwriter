@@ -427,10 +427,20 @@ class BodyRoom:
                 return painted
         return await self.draw(idea, ctx, variation, usage)
 
-    async def repaint(self, spec: str, instruction: str, current: bytes | None, usage: UsageSink | None, *, aspect: str = "") -> Drawn:
+    async def repaint(
+        self,
+        spec: str,
+        instruction: str,
+        current: bytes | None,
+        usage: UsageSink | None,
+        *,
+        aspect: str = "",
+        kept: tuple[str, ...] = (),
+    ) -> Drawn:
         """Paint a painting again from its stored brief. With ``current`` (an edit, or the judge's fix) GPT changes
         that picture as ``instruction`` asks and keeps the rest; without it (a redraw) ``instruction`` is the twist.
-        ``aspect`` (a shape the author chose) replaces the shape the brief asked for."""
+        ``aspect`` (a shape the author chose) replaces the shape the brief asked for; ``kept`` are the author's earlier
+        edits, which the current picture already shows."""
         stored = raster.load(spec) or {}
         base = str(stored.get("prompt") or "")
         if not base:
@@ -439,7 +449,7 @@ class BodyRoom:
             base = re.sub(r"^Aspect ratio: .*$", f"Aspect ratio: {raster.aspect(*size)}.", base, count=1, flags=re.MULTILINE)
         look, cast, seed = str(stored.get("look") or ""), str(stored.get("cast") or "person"), str(stored.get("seed") or "")
         library = paint_refs.for_painting(self.settings, look, cast_kind=cast, seed=seed) if look in raster.LOOKS else []  # type: ignore[arg-type]
-        text, shown = raster.change_request(base, note=instruction, current=current, library=library)
+        text, shown = raster.change_request(base, note=instruction, current=current, library=library, kept=kept)
         painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
         if painted is None:
             raise ImageProviderError("GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let Claude draw it.")

@@ -889,8 +889,18 @@ def _save(engine: Engine, project_id: int, **fields: Any) -> None:
         session.commit()
 
 
+# Versions of a slot carried into a new draft of the post (the newest; older ones stay on disk).
+MAX_EARLIER_VERSIONS = 30
+
+
 def _create_image_rows(engine: Engine, project_id: int, slots: list[ImageSlot]) -> list[int]:
     with Session(engine) as session:
+        # A new draft gets new image rows, but no picture is lost: each slot keeps the versions drawn for it in earlier
+        # drafts (marked, so Versions can say so), and the files stay where they are.
+        earlier = {
+            old.slot_id: [{**entry, "earlier_draft": True} for entry in old.history or []]
+            for old in session.exec(select(ProjectImage).where(ProjectImage.project_id == project_id))
+        }
         session.exec(delete(ProjectImage).where(col(ProjectImage.project_id) == project_id))  # type: ignore[call-overload]
         rows = [
             ProjectImage(
@@ -901,6 +911,7 @@ def _create_image_rows(engine: Engine, project_id: int, slots: list[ImageSlot]) 
                 purpose=slot.purpose,
                 prompt=slot.brief,
                 builds_on=slot.builds_on,
+                history=earlier.get(slot.slot_id, [])[-MAX_EARLIER_VERSIONS:],
             )
             for i, slot in enumerate(slots)
         ]

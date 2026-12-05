@@ -83,6 +83,9 @@ WritingProvider = Literal["claude", "codex", "gemini"]
 
 
 ImageRoute = Literal["auto", "claude", "codex", "gemini"]
+# How one job's pictures are made: ``auto`` follows the model and Settings (the painting shares), ``paint`` has GPT
+# image generation paint every candidate it can, ``draw`` has code draw them (no painting).
+ImageMedium = Literal["auto", "paint", "draw"]
 
 
 class ImageRouting(BaseModel):

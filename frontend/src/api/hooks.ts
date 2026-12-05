@@ -1,6 +1,7 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { EMPTY_CATALOG } from '../lib/formula'
+import { type Maker, makerRequest } from '../lib/makers'
 import type { ReferenceKind } from '../lib/references'
 import { api } from './client'
 import type {
@@ -155,12 +156,12 @@ export function useSecondaryStatus(enabled: boolean) {
   })
 }
 
-/** The models an image dialog may offer: Auto and Claude plus each optional model signed in now; empty when none is. */
-export function useImageModels(): ImageRoute[] {
+/** The optional models signed in now ('codex', 'gemini'): an image dialog offers every way to make a picture and
+ * enables those these allow (see `lib/makers.makerChoices`). */
+export function useImageModels(): string[] {
   const { data: settings } = useSettings()
   const { data: providers } = useSecondaryStatus(settings?.demo === false)
-  const online = (providers ?? []).filter((p) => p.signed_in).map((p) => p.provider)
-  return online.length > 0 ? ['auto', 'claude', ...online] : []
+  return (providers ?? []).filter((p) => p.signed_in).map((p) => p.provider)
 }
 
 export function useSecondaryAuth(provider: SecondaryStatusOut['provider']) {
@@ -736,8 +737,7 @@ export function useFormulaMutations() {
   }
 }
 
-/** Who does an image redraw or edit: 'auto' follows Settings -> Image work. */
-export type ImageRoute = NonNullable<RedrawIn['model']>
+export type { ImageRoute, Maker } from '../lib/makers'
 
 /** What a redraw should make: one of the image's stored ideas, or new pitches in another format, with an optional steer. */
 export interface RedrawPicks {
@@ -751,8 +751,10 @@ export interface RedrawPicks {
   tweaks?: Record<string, string>
   /** False skips Claude's critique and only tries the twist. */
   improve?: boolean
-  /** Who pitches and designs it: 'auto' follows Settings; an optional model only while it is signed in. */
-  model?: ImageRoute
+  /** Who makes it (who designs it and whether ChatGPT paints it): 'auto' follows Settings. */
+  model?: Maker
+  /** Compare models: draw the same idea once with each (two or more); the results are offered side by side. */
+  compare?: Maker[]
   /** Pitch a new round of ideas (added to the board) and draw the best of them. */
   pitch?: boolean
   /** The hook the board showed for `concept`; the server refuses (409) when the ideas changed since. */
@@ -803,7 +805,8 @@ export function useImageMutations(projectId: number) {
           note: picks.note ?? '',
           tweaks: picks.tweaks ?? null,
           improve: picks.improve ?? true,
-          model: picks.model ?? 'auto',
+          ...makerRequest(picks.model ?? 'auto'),
+          compare: (picks.compare ?? []).map(makerRequest),
           pitch: picks.pitch ?? false,
           pitch_hook: picks.pitchHook ?? null,
           concept_edit: picks.conceptEdit ?? null,
@@ -856,8 +859,8 @@ export function useImageMutations(projectId: number) {
     }),
     /** Change an image as described ("make the arrows orange"), keeping the rest of it. */
     edit: useMutation({
-      mutationFn: ({ id, instruction, model }: { id: number; instruction: string; model?: ImageRoute }) =>
-        api.post<JobOut>(`/api/images/${id}/edit`, { instruction, model: model ?? 'auto' }),
+      mutationFn: ({ id, instruction, model }: { id: number; instruction: string; model?: Maker }) =>
+        api.post<JobOut>(`/api/images/${id}/edit`, { instruction, ...makerRequest(model ?? 'auto') }),
     }),
     /** Attach a style reference ("make it like this"); the designer and the judge see it on every draw of this image. */
     setReference: useMutation({

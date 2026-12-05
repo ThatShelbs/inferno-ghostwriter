@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Literal
 
-from inferno_ghostwriter.config import ImageRoute, SecondaryProvider, Settings, WritingProvider
+from inferno_ghostwriter.config import ImageMedium, ImageRoute, SecondaryProvider, Settings, WritingProvider
 from inferno_ghostwriter.llm.base import (
     LLM,
     LLMError,
@@ -57,17 +57,24 @@ AUTO_IMAGE: dict[ImageCategory, list[SecondaryProvider]] = {
 
 # The model the author chose for one redraw or edit (Ideas, Remix, Edit); None or "auto" = the Settings routing.
 _image_model: ContextVar[ImageRoute | None] = ContextVar("image_model", default=None)
+# How the author asked this job's pictures to be made (painted or drawn); None or "auto" = follow the model.
+_image_medium: ContextVar[ImageMedium | None] = ContextVar("image_medium", default=None)
 
 
 @contextmanager
-def image_model(choice: ImageRoute | None) -> Iterator[None]:
+def image_model(choice: ImageRoute | None, medium: ImageMedium | None = None) -> Iterator[None]:
     """Route this job's image work (pitches, designs, drawings) to ``choice`` instead of the Settings routing. The
-    judge keeps its seat, so a chosen model never grades its own work alone; Claude or Gemini turn GPT painting off
-    (a redraw of a painting is then drawn instead)."""
+    judge keeps its seat, so a chosen model never grades its own work alone.
+
+    ``medium`` says how the pictures are made: ``paint`` (GPT image generation, whoever pitched), ``draw`` (code
+    draws the design, no painting, ChatGPT included) or ``auto``: ChatGPT paints, Claude or Gemini turn painting off,
+    and with no model chosen the Settings shares decide."""
     token = _image_model.set(choice)
+    medium_token = _image_medium.set(medium)
     try:
         yield
     finally:
+        _image_medium.reset(medium_token)
         _image_model.reset(token)
 
 
@@ -291,9 +298,10 @@ class RoutingLLM:
 
     async def can_paint(self) -> bool:
         codex = self.secondary.get("codex")
-        if _image_model.get() in ("claude", "gemini"):
+        medium = _image_medium.get()
+        if painting_refused():
             return False
-        return bool(self.settings.secondary.images.raster and codex is not None and await codex.signed_in())
+        return bool((self.settings.secondary.images.raster or medium == "paint") and codex is not None and await codex.signed_in())
 
     async def online(self) -> list[SecondaryProvider]:
         """The optional models signed in now (the choices an image dialog may offer besides Claude)."""
@@ -333,6 +341,18 @@ async def lead_provider(llm: LLM, task: str, images: list[bytes] | None = None) 
 def chosen_image_model() -> ImageRoute | None:
     """The model the author picked for this job (``image_model``), or None for the Settings routing."""
     return _image_model.get()
+
+
+def painting_refused() -> bool:
+    """Whether the author's choice for this job rules painting out: "drawn by code", or Claude or Gemini with no
+    medium chosen (they cannot paint, so they draw)."""
+    medium = _image_medium.get()
+    return medium == "draw" or (_image_model.get() in ("claude", "gemini") and medium != "paint")
+
+
+def chosen_medium() -> ImageMedium | None:
+    """How the author asked this job's pictures to be made (``image_model``'s ``medium``), or None to follow the model."""
+    return _image_medium.get()
 
 
 async def can_paint(llm: LLM) -> bool:

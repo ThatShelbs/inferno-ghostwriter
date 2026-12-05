@@ -96,7 +96,7 @@ def test_highlight_to_add_an_image_after_its_paragraph(client: TestClient, sampl
     order = re.findall(r"\{\{image:([^}]+)\}\}", after["markdown"])
     assert [i["slot_id"] for i in after["images"]] == order
     added = next(i for i in after["images"] if i["slot_id"] == result["slot_id"])
-    assert added["status"] == "ready" and added["url"] and len(added["history"]) == 1
+    assert added["status"] == "ready" and added["url"] and len([h for h in added["history"] if not h["runner_up"]]) == 1
     assert result["slot_id"] in {s["slot_id"] for s in after["plan"]["image_slots"]}
     tweak = client.post(f"{url}/tweak", json={"feedback": "Add a joke to the opening"}).json()
     assert tweak["status"] == "succeeded" and tag in client.get(url).json()["markdown"]
@@ -184,13 +184,14 @@ def test_restoring_a_version_moves_the_text_only_when_it_shows_something_else(
     meme = _image(client, project["id"], "meme")
     other = "nutrition_label" if meme["room"]["format"] != "nutrition_label" else "venn"
     assert client.post(f"/api/images/{meme['id']}/redraw", json={"format": other}).json()["status"] == "succeeded"
-    history = _image(client, project["id"], "meme")["history"]
+    # The versions that were on show (Versions also keeps each run's runners-up).
+    history = [h for h in _image(client, project["id"], "meme")["history"] if not h["runner_up"]]
 
     fake_llm.calls.clear()
-    same = client.post(f"/api/images/{meme['id']}/revert", json={"index": len(history) - 1}).json()
+    same = client.post(f"/api/images/{meme['id']}/revert", json={"index": history[-1]["index"]}).json()
     assert same["text_job_id"] is None and fake_llm.calls == []
 
-    back = client.post(f"/api/images/{meme['id']}/revert", json={"index": len(history) - 2}).json()
+    back = client.post(f"/api/images/{meme['id']}/revert", json={"index": history[-2]["index"]}).json()
     assert back["text_job_id"], back
     _job(client, back["text_job_id"])
     assert fake_llm.tasks().count("image text sync") == 1

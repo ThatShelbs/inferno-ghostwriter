@@ -56,7 +56,7 @@ from inferno_ghostwriter.api.schemas import (
     WordsIn,
 )
 from inferno_ghostwriter.authenticity import analyze, author_profile
-from inferno_ghostwriter.config import ImageRoute
+from inferno_ghostwriter.config import ImageMedium, ImageRoute
 from inferno_ghostwriter.db import Idea, Persona, PersonaEvolution, Project, ProjectImage, ProjectReference, Sample, utcnow
 from inferno_ghostwriter.evolution import change_stage, edit_rate, start_analysis
 from inferno_ghostwriter.experiments.models import Experiment, Scenario, default_scenarios
@@ -690,12 +690,13 @@ async def _image_job(
     tweaks: dict[str, str] | None = None,
     improve: bool = True,
     model: ImageRoute = "auto",
+    medium: ImageMedium = "auto",
     pitch: bool = False,
     concept_edit: dict[str, Any] | None = None,
     remix: bool = True,
 ) -> JobOut:
     image = image_or_404(session, image_id)
-    await _require_model(services, model)
+    await _require_model(services, model, medium)
     project = project_or_404(session, image.project_id)
     # Detached copies: the job outlives this request's database session.
     persona = Persona.model_validate(persona_or_404(session, project.persona_id).model_dump())
@@ -716,7 +717,7 @@ async def _image_job(
 
     async def run(ctx):  # type: ignore[no-untyped-def]
         await ctx.progress(0.1, step)
-        with image_model(model):
+        with image_model(model, medium):
             result = await services.images.create(
                 image_id,
                 persona=persona,
@@ -765,7 +766,9 @@ async def redraw_image(image_id: int, body: RedrawIn, session: SessionDep, servi
     ``note`` steers the redraw in the author's words."""
     image = image_or_404(session, image_id)
     _check_slot_inputs(image, tweaks=body.tweaks, format=body.format, concept=body.concept, pitch_hook=body.pitch_hook)
-    await _require_painter(services, body.format, body.model)
+    if len(body.compare) >= 2:
+        return await _compare_job(services, session, image_id, body)
+    await _require_painter(services, body.format, body.model, body.medium)
     if body.aspect is not None and body.aspect != image.aspect:
         if body.aspect and (not shapes.accepts(image.kind) or image.provider == "upload"):
             raise HTTPException(422, "This image keeps its own shape.")
@@ -784,13 +787,59 @@ async def redraw_image(image_id: int, body: RedrawIn, session: SessionDep, servi
         tweaks=body.tweaks,
         improve=body.improve,
         model=body.model,
+        medium=body.medium,
         pitch=body.pitch,
         concept_edit=body.concept_edit.model_dump() if body.concept_edit and body.concept is not None else None,
     )
 
 
-async def _require_model(services: Services, model: ImageRoute | None) -> None:
+async def _compare_job(services: Services, session: Session, image_id: int, body: RedrawIn) -> JobOut:
+    """Draw the same idea once per model the author ticked; the results are offered side by side as finalists."""
+    image = image_or_404(session, image_id)
+    choices: list[tuple[ImageRoute, ImageMedium]] = list(dict.fromkeys((c.model, c.medium) for c in body.compare))
+    if len(choices) < 2:
+        raise HTTPException(422, "Pick at least two different models to compare.")
+    for model, medium in choices:
+        await _require_model(services, model, medium)
+    project = project_or_404(session, image.project_id)
+    persona = Persona.model_validate(persona_or_404(session, project.persona_id).model_dump())
+    brand_kit = dict(project.brand_kit or {})
+    voice_profile = current_voice_profile(session, project.persona_id)
+    markdown, title, voice = project.markdown, project.title, voice_profile.markdown if voice_profile else ""
+    concept_edit = body.concept_edit.model_dump() if body.concept_edit and body.concept is not None else None
+
+    async def run(ctx):  # type: ignore[no-untyped-def]
+        def progress(n: int):  # type: ignore[no-untyped-def]
+            return lambda message, fraction: ctx.progress((n + fraction) / len(choices), f"{n + 1} of {len(choices)}: {message}")
+
+        result = await services.images.compare(
+            image_id,
+            choices,
+            persona=persona,
+            title=title,
+            markdown=markdown,
+            voice_profile=voice,
+            brand_kit=brand_kit,
+            concept=body.concept,
+            concept_edit=concept_edit,
+            note=body.note,
+            usage=ctx.add_usage,
+            progress=progress,
+        )
+        if result.status == "error":
+            raise ImageProviderError(result.error or "No model could draw this image.")
+        return {"image_id": image_id, "dependents": dependent_slots(services, image.project_id, image.slot_id)}
+
+    job = await services.jobs.start("redraw_image", run, project_id=project.id, image_ids=[image_id])
+    return JobOut(**job.model_dump())
+
+
+async def _require_model(services: Services, model: ImageRoute | None, medium: ImageMedium | None = None) -> None:
     """An optional model may do a job's image work only while it is signed in (422 before anything starts)."""
+    if medium == "paint":
+        cli = services.secondary.get("codex")
+        if cli is None or not await cli.signed_in():
+            raise HTTPException(422, "Only ChatGPT paints pictures. Sign in to ChatGPT under Settings -> Optional models.")
     if model in ("codex", "gemini"):
         cli = services.secondary.get(model)
         if cli is None or not await cli.signed_in():
@@ -799,17 +848,17 @@ async def _require_model(services: Services, model: ImageRoute | None) -> None:
             )
 
 
-async def _require_painter(services: Services, format: str | None, model: ImageRoute | None) -> None:
+async def _require_painter(services: Services, format: str | None, model: ImageRoute | None, medium: ImageMedium | None = None) -> None:
     """A paint-only meme format needs ChatGPT painting (422 before anything starts)."""
     fmt = get_format(format) if format else None
     if fmt is None or not fmt.paint_only:
         return
-    with image_model(model):
+    with image_model(model, medium):
         if not await can_paint(services.llm):
             raise HTTPException(
                 422,
                 f"Only ChatGPT can make the {fmt.name!r} meme. Sign in to ChatGPT under Settings -> Optional models, keep "
-                "GPT image generation on, and pick ChatGPT or Auto as the model.",
+                "GPT image generation on, and pick ChatGPT or Auto as the model (or Painted as how it is made).",
             )
 
 
@@ -1178,11 +1227,11 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
     image_ids = [image_id for image_id, _ in drawn]
     if not image_ids:
         raise HTTPException(409, "This post has no drawn images to redraw.")
-    await _require_model(services, plan.model)
+    await _require_model(services, plan.model, plan.medium)
     for slot in plan.slots:
-        await _require_model(services, slot.model)
+        await _require_model(services, slot.model, slot.medium)
         _check_slot_inputs(rows[slot.image_id], tweaks=slot.tweaks, format=slot.format, concept=slot.concept, pitch_hook=slot.pitch_hook)
-        await _require_painter(services, slot.format, slot.model or plan.model)
+        await _require_painter(services, slot.format, slot.model or plan.model, slot.medium or plan.medium)
 
     jobs = [ImageJob(i.id, i.kind, i.slot_id, i.builds_on) for i in targets if i.id is not None]
     may_be_meme = any(kind == "hero" for _, kind in drawn) and services.images.opening_may_be_meme(project_id, persona)
@@ -1206,7 +1255,8 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
             note = (slot.note if slot is not None and slot.note is not None else plan.note).strip()
             tweaks = slot.tweaks if slot is not None else None
             model = slot.model if slot is not None and slot.model is not None else plan.model
-            with image_model(model):
+            medium = slot.medium if slot is not None and slot.medium is not None else plan.medium
+            with image_model(model, medium):
                 redrawn[image_id] = await services.images.create(
                     image_id,
                     persona=persona,
@@ -1361,8 +1411,10 @@ async def edit_image(image_id: int, body: ImageEditIn, session: SessionDep, serv
     if image.kind != "hands_on_viz" and (image.provider == "placeholder" or (not image.spec and image.provider != "upload")):
         raise HTTPException(422, "This image has nothing to edit yet. Redraw or upload it first.")
     # Only GPT can change a painting, so a painting's edit ignores the model choice.
-    model = "auto" if image.provider == raster.PROVIDER else body.model
-    return await _image_job(services, session, image_id, instruction=body.instruction, model=model)
+    painting = image.provider == raster.PROVIDER
+    model: ImageRoute = "auto" if painting else body.model
+    medium: ImageMedium = "auto" if painting else body.medium
+    return await _image_job(services, session, image_id, instruction=body.instruction, model=model, medium=medium)
 
 
 @router.post("/images/{image_id}/reference", response_model=ImageOut)

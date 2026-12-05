@@ -64,9 +64,9 @@ const HANDS_ON_LIBRARY: Record<string, string> = {
 type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'build' | 'full' | 'remove' | null
 
 /**
- * One image in the post. Every image, whatever its kind, has the same tools. The row under it keeps the three
- * everyday ones (Ideas, Redraw with its options, Edit); the rest sit in More: Words (when it has text), Replace,
- * Versions, Builds on (in-body images), Caption, the chart-data switch, Download, View full size, Move and Remove.
+ * One image in the post. Every image, whatever its kind, has the same tools. The row under it keeps the everyday
+ * ones (Ideas, Redraw with its options, Edit, Versions); the rest sit in More: Words (when it has text), Replace,
+ * Builds on (in-body images), Caption, the chart-data switch, Download, View full size, Move and Remove.
  * An upload has them too: it is recreated from its picture when it is edited or redrawn.
  */
 export function ImageCard({ projectId, image, images = [] }: { projectId: number; image: ImageOut; images?: ImageOut[] }) {
@@ -269,14 +269,6 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     hint: 'Use your own picture; you can still edit it, redraw it and build on it',
     onSelect: pickFile,
   })
-  if (image.history.length > 1) {
-    more.push({
-      label: `Versions (${image.history.length})`,
-      icon: <History className="size-4" />,
-      hint: 'Bring back any earlier version, free',
-      onSelect: () => setOpen('versions'),
-    })
-  }
   if (bases.length > 0 || base) {
     more.push({
       label: 'Builds on',
@@ -599,6 +591,18 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
             {handsOn ? 'Edit code' : 'Edit'}
           </Button>
         )}
+        {image.history.length > 1 && (
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<History className="size-4" />}
+            onClick={() => setOpen('versions')}
+            disabled={busy}
+            title="Every picture this image has had, runners-up and earlier drafts included: bring any back, free"
+          >
+            Versions ({image.history.length})
+          </Button>
+        )}
         <Menu label={`More actions for ${kindLabel(image)}`} icon={<MoreHorizontal className="size-4" />} items={more} disabled={busy}>
           More
         </Menu>
@@ -626,6 +630,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           room={room}
           formats={forPainter(formats.data ?? [], models)}
+          kind={image.kind}
           busy={busy}
           busyLabel={(jobId && job.message) || action}
           onPick={(pitch, model, edit?: PitchEdit) =>
@@ -635,7 +640,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onPitch={(note, model) => redraw(true, { pitch: true, note, model }, 'Pitching new ideas…', true)}
           onFormat={(id, note, model) => redraw(false, { format: id, note, model }, 'Drawing it in that format…', true)}
           onRestore={restore}
-          models={models}
+          online={models}
         />
       )}
       {open === 'words' && (
@@ -664,8 +669,10 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           image={image}
           dimensions={remixOptions.data ?? []}
-          onRedraw={(tweaks, improve, note, model, aspect) => redraw(false, { tweaks, improve, note, model, aspect })}
-          models={models}
+          onRedraw={(tweaks, improve, note, model, aspect, compare) =>
+            redraw(false, { tweaks, improve, note, model, aspect, compare }, compare ? `Drawing it with ${compare.length} models…` : undefined)
+          }
+          online={models}
           referenceUrl={image.reference_url}
           onReference={(file) => mutations.setReference.mutate({ id: image.id, file })}
           onClearReference={() => mutations.clearReference.mutate(image.id)}
@@ -688,7 +695,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           mutations={mutations}
           onClose={() => setOpen(null)}
           onJob={(id) => started(upload ? 'Recreating your picture with the change…' : 'Editing…')({ id })}
-          models={models}
+          online={models}
         />
       )}
       {open === 'caption' && <CaptionDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
