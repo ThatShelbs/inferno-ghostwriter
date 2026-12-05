@@ -189,6 +189,114 @@ def test_the_cast_vocabulary_keeps_older_picks_working() -> None:
     assert "fig-line" in stage_art(comic, {}, {}, default_stage(), panels)
 
 
+def _staged(format_id: str, cast: dict[str, dict[str, str]] | None = None) -> bytes:
+    """A staged format drawn with ``cast`` (the dict the stagings read), words included."""
+    fmt = get_format(format_id)
+    assert fmt is not None
+    build = MemeBuild.model_validate(meme_build_payload(format_id))
+    png, _, _ = compose(fmt, {t.slot: t for t in build.texts}, {}, cast=cast or {})
+    return png
+
+
+def test_cast_expressions_and_poses_no_longer_collapse() -> None:
+    from inferno_ghostwriter.images.memes.cast import EXPRESSION, POSE, Character, symbol_for
+    from inferno_ghostwriter.images.render import svg_to_png
+
+    def picture(kind: str, expression: str, pose: str, **extra: Any) -> bytes:
+        sym = symbol_for(Character(kind, expression, pose, "right", "none", "none", 0, **extra))
+        x, y, w, h = sym.view_box
+        use = f'<use href="#{sym.id}" x="{x}" y="{y}" width="{w}" height="{h}"/>'
+        return svg_to_png(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}"><defs>{sym.svg}</defs>{use}</svg>', width=160
+        )[0]
+
+    # The faces a meme turns on each have their own drawing (they used to share four).
+    faces = ("happy", "beaming", "blank", "hopeful", "worried", "thinking", "deadpan", "grumpy", "frozen_smile", "puzzled", "unbothered")
+    assert len({EXPRESSION[e] for e in faces}) == len(faces)
+    for kind in ("person", "dog"):
+        assert len({picture(kind, e, "stand", crop="bust") for e in faces}) == len(faces), kind
+    # And so do the poses: holding, reaching, presenting, sitting, floating and a facepalm are no longer a stand or a point.
+    poses = ("stand", "point", "hold", "reach", "present", "sit", "sit_hold", "float", "facepalm", "arms_up", "look_back", "walk")
+    assert len({POSE[p] for p in poses}) == len(poses)
+    for kind in ("person", "dog"):
+        assert len({picture(kind, "happy", p) for p in poses}) == len(poses), kind
+
+
+def test_accessories_and_props_are_drawn() -> None:
+    from inferno_ghostwriter.images.memes.cast import ACCESSORIES, PROPS, Character, accessory_of, draw, prop_of
+
+    assert {"bowler", "glasses", "scarf", "hood", "space_suit", "party_hat"} <= set(ACCESSORIES)
+    assert {"mug", "sign", "phone", "cloth"} <= set(PROPS)
+    # Older stored picks still mean something, and an unknown one is simply not worn.
+    assert accessory_of("astronaut") == "space_suit" and accessory_of("monocle") is None and prop_of("wrench") is None
+    for kind in ("person", "dog"):
+        plain = draw(Character(kind, "happy", "hold", "right", "none", "none", 0), 100, 300, 200).svg
+        assert "-bowler" not in plain and "-mug" not in plain
+        for accessory in ACCESSORIES[1:]:
+            assert f"-{accessory}" in draw(Character(kind, "happy", "hold", "right", accessory, "none", 0), 100, 300, 200).svg
+        for prop in PROPS[1:]:
+            assert f"-{prop}" in draw(Character(kind, "happy", "hold", "right", "none", prop, 0), 100, 300, 200).svg
+    # In a meme: the dog of This is Fine wears its bowler unless the cast takes it off, and a prop can be handed over.
+    hatted = _staged("this_is_fine")
+    assert hatted == _staged("this_is_fine", {"calm_one": {"kind": "dog", "accessory": "bowler"}})
+    assert hatted != _staged("this_is_fine", {"calm_one": {"kind": "dog", "accessory": "none"}})
+    assert hatted != _staged("this_is_fine", {"calm_one": {"kind": "dog", "prop": "mug"}})
+    assert _staged("nope_yep") != _staged("nope_yep", {"chooser": {"kind": "person", "accessory": "sunglasses"}})
+
+
+def test_a_restage_changes_one_beat_of_a_role() -> None:
+    from inferno_ghostwriter.images.memes.specs import CastPick
+    from inferno_ghostwriter.images.memes.stagings import BEATS, ROLES, beats_menu, cast_overrides, pin_beats
+
+    # Every classic with a cast lists its beats for the restage prompt; a comic's beats are its panels.
+    for fmt in FORMATS:
+        if fmt.id in STAGINGS and fmt.id in ROLES and fmt.id != "classic_caption":
+            assert BEATS.get(fmt.id), fmt.id
+    assert "1." in beats_menu("right_right") and "`hopeful`" in beats_menu("right_right") and beats_menu("comic_strip_3") == ""
+
+    picks = [
+        CastPick(role="hopeful", kind="person", accessory="bow"),
+        CastPick(role="hopeful", kind="person", expression="worried", prop="phone", beat=4),
+        CastPick(role="confident", kind="dog"),
+    ]
+    cast = cast_overrides(picks)
+    assert cast == {
+        "hopeful": {"kind": "person", "accessory": "bow", "expression@4": "worried", "prop@4": "phone"},
+        "confident": {"kind": "dog"},
+    }
+    # Only the fourth panel changes: the same meme with and without the beat pick differs, and a beat that does not
+    # exist changes nothing.
+    base = _staged("right_right", cast_overrides(picks[:1] + picks[2:]))
+    assert _staged("right_right", cast) != base
+    nowhere = [*picks[:1], CastPick(role="hopeful", kind="person", expression="worried", beat=9), picks[2]]
+    assert _staged("right_right", cast_overrides(nowhere)) == base
+
+    # "Make the dog look worried" arrives as a whole-meme pick; it is pinned to every beat, where a staged role's
+    # expression lives. A pick that repeats the stored one changes nothing.
+    before = [CastPick(role="calm_one", kind="dog", expression="content")]
+    assert pin_beats("this_is_fine_2", before, before) == before
+    pinned = pin_beats("this_is_fine_2", [CastPick(role="calm_one", kind="dog", expression="worried", accessory="glasses")], before)
+    assert [(p.beat, p.expression, p.accessory) for p in pinned] == [(0, "", "glasses"), (1, "worried", ""), (2, "worried", "")]
+    assert _staged("this_is_fine_2", cast_overrides(pinned)) != _staged("this_is_fine_2", cast_overrides(before))
+
+
+async def test_editing_a_staged_meme_restages_the_role_the_author_names() -> None:
+    llm = FakeLLM()
+    maker = MemeMaker(llm, Settings())
+    first = await maker.make("", POST, ART, meme_format="this_is_fine")
+    edited = await maker.edit(first.spec, "Make it look worried and give it a mug", ART)
+    assert "<beats>" in llm.calls[-1]["prompt"] and "`calm_one`" in llm.calls[-1]["prompt"]
+    state = load_state(edited.spec)
+    assert state and state["format"] == "this_is_fine"
+    beat = [c for c in state["build"]["cast"] if c.get("beat") == 1]
+    assert beat and beat[0]["expression"] == "worried" and beat[0]["prop"] == "mug"
+    assert edited.png != first.png
+    # The stored picks keep drawing the same picture: a redraw of the restaged meme does not lose the change.
+    again = await maker.edit(edited.spec, "Now add glasses", ART)
+    kept = [c for c in (load_state(again.spec) or {})["build"]["cast"] if c.get("beat") == 1]
+    assert any(c["expression"] == "worried" for c in kept) and any(c["accessory"] == "glasses" for c in kept)
+
+
 def test_two_buttons_shows_the_sweating_mans_face_and_a_matching_arm() -> None:
     from inferno_ghostwriter.images.kit.props import default_stage
     from inferno_ghostwriter.images.memes.cast import ROLE_LOOKS

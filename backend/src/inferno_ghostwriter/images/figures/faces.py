@@ -18,8 +18,8 @@ MOUTH = "#5b1f2e"
 @dataclass(frozen=True)
 class Expression:
     label: str
-    eyes: str  # dot | open | wide | happy | calm | lidded | tight | focused
-    mouth: str  # smile | flat | frown | grin | smirk | o | grimace | wobble | scream | none
+    eyes: str  # dot | open | wide | happy | calm | lidded | tight | focused | stare | bright | half | glare | up | heart
+    mouth: str  # smile | flat | frown | grin | smirk | o | grimace | wobble | scream | open_smile | teeth_smile | none
     brows: tuple[float, float] | None = (0.0, 0.0)  # (inner, outer) raise; negative = up
     tears: bool = False
     sweat: bool = False
@@ -39,7 +39,26 @@ EXPRESSIONS: dict[str, Expression] = {
     "shocked": Expression("eyes wide, brows up, mouth a small o", "wide", "o", (-4.5, -4.5)),
     "impressed": Expression("brows up, eyes on the prize, an appreciative 'ooh' (the distracted look)", "open", "o", (-3.5, -3.0)),
     "cool": Expression("dark sunglasses and a confident grin", "shades", "smirk", None),
+    "blank_stare": Expression("an empty, unblinking stare: level brows, pupils dead centre, flat mouth", "stare", "flat", (0.0, 0.0)),
+    "frozen_smile": Expression(
+        "still smiling through clenched teeth, but the eyes are wide with dread and the brow sweats",
+        "wide",
+        "teeth_smile",
+        (-4.5, 0.5),
+        sweat=True,
+    ),
+    "glare": Expression("an open-eyed glare: brows slammed down, eyes locked on the target, hard frown", "glare", "frown", (4.6, -2.6)),
+    "hopeful": Expression("bright open eyes, lifted brows, a warm open smile", "bright", "open_smile", (-3.0, -2.6), blush=True),
+    "deadpan": Expression("half-lidded and unimpressed, flat mouth", "half", "flat", (1.2, 1.2)),
+    "unbothered": Expression("wide unblinking eyes and a small fixed smile (the 'this is fine' face)", "stare", "smile", (0.0, 0.0)),
+    "puzzled": Expression("a double-take: eyes fixed on it, one brow up, mouth pulled flat", "open", "flat", (-4.5, 2.5)),
+    "glad": Expression("open eyes and a big friendly grin", "open", "grin", (-2.0, -2.0)),
+    "worried": Expression("brows tilted up, open eyes, a small frown (no sweat yet)", "open", "frown", (-4.0, 1.2)),
+    "thinking": Expression("eyes rolled up in thought, one brow up, mouth flat", "up", "flat", (-3.5, 0.5)),
+    "love": Expression("heart eyes and a dreamy open smile", "heart", "open_smile", (-3.0, -3.0), blush=True),
 }
+# Eyes a dot-eyed style (the bean) reads as plain dots.
+_DOT_WHEN_SIMPLE = ("open", "wide", "focused", "lidded", "stare", "bright", "half", "glare", "up")
 
 
 def _eye(kind: str, x: float, y: float, side: int, f: int, ink: str, white: str, s: float) -> str:
@@ -71,6 +90,51 @@ def _eye(kind: str, x: float, y: float, side: int, f: int, ink: str, white: str,
         tip = x - side * 3.8 * s
         back = x + side * 4.0 * s
         return f'<path d="M{fmt(back)} {fmt(y - 3.4 * s)} L{fmt(tip)} {fmt(y)} L{fmt(back)} {fmt(y + 3.0 * s)}" {stroke}/>'
+    if kind == "stare":
+        return (
+            f'<ellipse cx="{fmt(x)}" cy="{fmt(y)}" rx="{fmt(4.8 * s)}" ry="{fmt(5.2 * s)}" fill="{white}" stroke="{ink}" '
+            f'stroke-width="{fmt(1.8 * s)}"/>'
+            f'<circle cx="{fmt(x)}" cy="{fmt(y + 0.3 * s)}" r="{fmt(1.9 * s)}" fill="{ink}"/>'
+        )
+    if kind == "bright":
+        px = x + f * 1.2 * s
+        return (
+            f'<ellipse cx="{fmt(x)}" cy="{fmt(y)}" rx="{fmt(5.2 * s)}" ry="{fmt(6.0 * s)}" fill="{white}" stroke="{ink}" '
+            f'stroke-width="{fmt(1.8 * s)}"/>'
+            f'<circle cx="{fmt(px)}" cy="{fmt(y + 0.4 * s)}" r="{fmt(3.3 * s)}" fill="{ink}"/>'
+            f'<circle cx="{fmt(px + 1.2 * s)}" cy="{fmt(y - 1.2 * s)}" r="{fmt(1.2 * s)}" fill="#ffffff"/>'
+        )
+    if kind == "up":
+        return (
+            f'<ellipse cx="{fmt(x)}" cy="{fmt(y)}" rx="{fmt(4.6 * s)}" ry="{fmt(5.0 * s)}" fill="{white}" stroke="{ink}" '
+            f'stroke-width="{fmt(1.8 * s)}"/>'
+            f'<circle cx="{fmt(x + f * 1.6 * s)}" cy="{fmt(y - 2.2 * s)}" r="{fmt(2.2 * s)}" fill="{ink}"/>'
+        )
+    if kind == "half":
+        # A half-closed eye: the lower half of the eye under a heavy, level lid.
+        px = x + f * 0.6 * s
+        return (
+            f'<path d="M{fmt(x - 4.8 * s)} {fmt(y)} A{fmt(4.8 * s)} {fmt(4.6 * s)} 0 0 0 {fmt(x + 4.8 * s)} {fmt(y)} Z" fill="{white}" '
+            f'stroke="{ink}" stroke-width="{fmt(1.6 * s)}" stroke-linejoin="round"/>'
+            f'<path d="M{fmt(px - 2.2 * s)} {fmt(y)} A{fmt(2.2 * s)} {fmt(2.4 * s)} 0 0 0 {fmt(px + 2.2 * s)} {fmt(y)} Z" fill="{ink}"/>'
+            f'<path d="M{fmt(x - 5.6 * s)} {fmt(y)} L{fmt(x + 5.6 * s)} {fmt(y)}" {stroke}/>'
+        )
+    if kind == "glare":
+        # Wide open, the pupil hard toward the target, under a heavy lid that slants down to the nose.
+        x_in, x_out = x - side * 5.2 * s, x + side * 5.2 * s
+        return (
+            f'<ellipse cx="{fmt(x)}" cy="{fmt(y + 0.4 * s)}" rx="{fmt(4.8 * s)}" ry="{fmt(4.8 * s)}" fill="{white}" stroke="{ink}" '
+            f'stroke-width="{fmt(1.8 * s)}"/>'
+            f'<circle cx="{fmt(x + f * 2.0 * s)}" cy="{fmt(y + 0.9 * s)}" r="{fmt(2.3 * s)}" fill="{ink}"/>'
+            f'<path d="M{fmt(x_in)} {fmt(y - 1.0 * s)} L{fmt(x_out)} {fmt(y - 4.6 * s)}" {stroke}/>'
+        )
+    if kind == "heart":
+        k = 1.25 * s
+        d = (
+            f"M{fmt(x)} {fmt(y + 4.6 * k)} C{fmt(x - 7 * k)} {fmt(y + 0.4 * k)} {fmt(x - 4.6 * k)} {fmt(y - 5.2 * k)} {fmt(x)} "
+            f"{fmt(y - 1.6 * k)} C{fmt(x + 4.6 * k)} {fmt(y - 5.2 * k)} {fmt(x + 7 * k)} {fmt(y + 0.4 * k)} {fmt(x)} {fmt(y + 4.6 * k)} Z"
+        )
+        return f'<path d="{d}" fill="#e8345a" stroke="{ink}" stroke-width="{fmt(1.2 * s)}" stroke-linejoin="round"/>'
     if kind == "focused":
         return (
             f'<ellipse cx="{fmt(x + f * 0.6 * s)}" cy="{fmt(y + 0.6 * s)}" rx="{fmt(2.8 * s)}" ry="{fmt(2.4 * s)}" fill="{ink}"/>'
@@ -111,6 +175,20 @@ def _mouth(kind: str, x: float, y: float, f: int, ink: str, white: str, s: float
             f'<rect x="{fmt(x - 8.5 * s)}" y="{fmt(y - 3.8 * s)}" width="{fmt(17 * s)}" height="{fmt(7.6 * s)}" rx="{fmt(3 * s)}" '
             f'fill="{white}" {filled}/>'
             f'<path d="M{p(-8, 0)} L{p(8, 0)}" {thin}/>{teeth}'
+        )
+    if kind == "open_smile":
+        return (
+            f'<path d="M{p(-6.5, -1)} Q{p(0, 1)} {p(6.5, -1)} Q{p(5.5, 7)} {p(0, 7.5)} Q{p(-5.5, 7)} {p(-6.5, -1)} Z" fill="{MOUTH}" {filled}/>'  # noqa: E501
+            f'<path d="M{p(-3.4, 5)} Q{p(0, 3)} {p(3.4, 5)} Q{p(0, 7.2)} {p(-3.4, 5)} Z" fill="#f08aa0"/>'
+        )
+    if kind == "teeth_smile":
+        # A smile held too long: clenched teeth in an upturned band.
+        thin = f'fill="none" stroke="{ink}" stroke-width="{fmt(1.2 * s)}" stroke-linecap="round"'
+        gaps = ((-5.0, -1.2), (-2.5, -0.1), (0.0, 0.3), (2.5, -0.1), (5.0, -1.2))
+        teeth = "".join(f'<path d="M{p(dx, top)} L{p(dx, top + 6.2)}" {thin}/>' for dx, top in gaps)
+        return (
+            f'<path d="M{p(-9, -3)} Q{p(0, 2.4)} {p(9, -3)} Q{p(8.6, 5.6)} {p(0, 7.6)} Q{p(-8.6, 5.6)} {p(-9, -3)} Z" fill="{white}" {filled}/>'  # noqa: E501
+            f'<path d="M{p(-8.4, 1.6)} Q{p(0, 5.6)} {p(8.4, 1.6)}" {thin}/>{teeth}'
         )
     if kind == "wobble":
         return f'<path d="M{p(-7, 1)} Q{p(-5.2, -2)} {p(-3.5, 1)} T{p(0, 1)} T{p(3.5, 1)} T{p(7, 1)}" {stroke}/>'
@@ -163,6 +241,8 @@ def face(
     brows: bool = True,
     cheeks: bool = False,
     simple: bool = False,
+    simple_eyes: bool | None = None,
+    look: int | None = None,
 ) -> str:
     """The face for ``expression`` centred on (cx, cy): eyes on the centre line, mouth below."""
     ex = EXPRESSIONS.get(expression, EXPRESSIONS["neutral"])
@@ -184,13 +264,13 @@ def face(
                 f'fill="{cheek}" fill-opacity="0.55"/>'
             )
     eye_kind = ex.eyes
-    if simple and eye_kind in ("open", "wide", "focused", "lidded"):
+    if (simple if simple_eyes is None else simple_eyes) and eye_kind in _DOT_WHEN_SIMPLE:
         eye_kind = "dot"
     if eye_kind == "shades":
         out.append(_shades(cx, cy, spread, s, ink))
     else:
         for side, x in eyes:
-            out.append(_eye(eye_kind, x, cy, side, f, ink, white, s))
+            out.append(_eye(eye_kind, x, cy, side, f if look is None else look, ink, white, s))
     if brows and ex.brows is not None:
         inner, outer = ex.brows
         by = cy - 8.5 * s
@@ -206,7 +286,7 @@ def face(
             f'<path d="M{fmt(nx)} {fmt(cy + 2 * s)} Q{fmt(nx + f * 4 * s)} {fmt(cy + 7 * s)} {fmt(nx)} {fmt(cy + 8 * s)}" '
             f'fill="none" stroke="{ink}" stroke-width="{fmt(1.8 * s)}" stroke-linecap="round"/>'
         )
-    if mouth or (simple and ex.mouth in ("o", "scream", "grin", "frown")) or (not simple and ex.mouth != "smile"):
+    if mouth or (simple and ex.mouth in ("o", "scream", "grin", "frown", "teeth_smile")) or (not simple and ex.mouth != "smile"):
         out.append(_mouth(ex.mouth, cx + f * 1.0 * s, cy + 14 * s, f, ink, white, s))
     if ex.sweat:
         out.append(_sweat(cx - f * 17 * s, cy - 14 * s, s, ink))

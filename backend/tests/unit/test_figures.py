@@ -114,6 +114,125 @@ def test_defs_keep_an_id_that_spells_out_the_default_expression() -> None:
 
 def test_catalog_text_lists_everything() -> None:
     text = fg.catalog_text()
-    for name in [*fg.POSES, *fg.EXPRESSIONS, *fg.OUTFITS, *fg.HAIRS, *fg.STYLES]:
+    for name in [*fg.POSES, *fg.EXPRESSIONS, *fg.OUTFITS, *fg.HAIRS, *fg.STYLES, *fg.ACCESSORIES, *fg.PROPS, *fg.CROPS]:
         assert name in text
     assert "lens" in fg.CATALOG["fig-line-flashlight"]
+    assert "ghost" not in text and "robot" not in text
+
+
+def _pixels(sym: fg.SvgSymbol) -> bytes:
+    return _alone(sym).tobytes()
+
+
+def _top(sym: fg.SvgSymbol) -> int:
+    """The first drawn row of the symbol on a canvas of its own viewBox."""
+    bbox = _alone(sym).getchannel("A").point(lambda a: 255 if a > 10 else 0).getbbox()
+    assert bbox is not None
+    return bbox[1]
+
+
+def test_the_poses_a_meme_needs_are_real_poses() -> None:
+    for pose in ("sitting", "sitting_at_table", "floating", "reaching", "facepalm", "holding", "presenting", "arms_up"):
+        assert pose in fg.POSES
+    for style in fg.STYLES:
+        standing = _pixels(fg.figure(style, "standing"))
+        seen = {standing}
+        for pose in ("sitting", "sitting_at_table", "floating", "reaching", "facepalm", "holding"):
+            seen.add(_pixels(fg.figure(style, pose, expression="neutral")))
+        assert len(seen) == 7, f"{style}: every new pose is its own drawing"
+    # A seated person's head is clearly lower than a standing one's, and the table is where the pose says it is.
+    assert _top(fg.figure("line", "sitting")) > _top(fg.figure("line", "standing")) + 15
+    assert "table" in fg.figure("line", "sitting_at_table").anchors
+    # The dog really sits up at a table: its head is higher than when it stands on four legs.
+    assert _top(fg.figure("dog", "sitting_at_table")) < _top(fg.figure("dog", "standing"))
+
+
+@pytest.mark.parametrize("expression", list(fg.EXPRESSIONS))
+def test_every_expression_draws_on_every_style(expression: str) -> None:
+    for style in fg.STYLES:
+        sym = fg.figure(style, "standing", expression=expression, crop="bust")
+        assert _alone(sym).getchannel("A").getbbox() is not None
+
+
+def test_the_faces_a_meme_needs_are_all_different() -> None:
+    faces = ("neutral", "blank_stare", "frozen_smile", "glare", "hopeful", "deadpan", "unbothered", "puzzled", "worried", "glad")
+    drawn = {e: _pixels(fg.figure("line", "standing", expression=e, crop="bust")) for e in faces}
+    assert len(set(drawn.values())) == len(faces)
+
+
+EXTRAS = [(s, "accessory", a) for s in fg.STYLES for a in fg.ACCESSORIES] + [(s, "prop", p) for s in fg.STYLES for p in fg.PROPS]
+
+
+@pytest.mark.parametrize(("style", "slot", "name"), EXTRAS)
+def test_every_accessory_and_prop_is_drawn(style: str, slot: str, name: str) -> None:
+    plain = fg.figure(style, "holding")
+    extra = fg.figure(style, "holding", **{slot: name})
+    assert extra.id == f"fig-{style}-holding-{name}"
+    assert _pixels(extra) != _pixels(plain), f"{name} changes nothing on {style}"
+    ref = fg.parse_id(extra.id)
+    assert getattr(ref, slot) == name and ref.id == extra.id
+    # Sitting and close-up figures wear and hold the same things.
+    png, _, _ = svg_to_png(_scene(fg.figure(style, "sitting_at_table", crop="waist", **{slot: name})), width=200)
+    assert png.startswith(b"\x89PNG")
+
+
+def _scene(sym: fg.SvgSymbol) -> str:
+    x, y, w, h = sym.view_box
+    use = f'<use href="#{sym.id}" x="{x}" y="{y}" width="{w}" height="{h}"/>'
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}"><defs>{sym.svg}</defs>{use}</svg>'
+
+
+@pytest.mark.parametrize("style", list(fg.STYLES))
+def test_close_ups_frame_the_head_and_shoulders(style: str) -> None:
+    full = fg.figure(style, "standing")
+    bust = fg.figure(style, "standing", crop="bust")
+    waist = fg.figure(style, "standing", crop="waist")
+    assert bust.id.endswith("-bust") and waist.id.endswith("-waist")
+    # Both framings start at the top of the figure (a standing dog's head is a little lower) and stop above the
+    # ground; the bust is the tighter one.
+    assert full.view_box[1] <= bust.view_box[1] == waist.view_box[1] <= full.view_box[1] + 6
+    assert bust.height < waist.height < full.height
+    for sym in (bust, waist):
+        img = _alone(sym)
+        alpha = img.getchannel("A").point(lambda a: 255 if a > 10 else 0)
+        assert alpha.getbbox() is not None
+        # The figure fills its frame down to the bottom edge: the rest of the body hangs below for the panel to clip.
+        assert alpha.getbbox()[3] >= img.height - 2
+    # Mirroring a close-up mirrors its frame too.
+    left = fg.figure(style, "standing", crop="bust", facing="left")
+    assert left.view_box[0] == -(bust.view_box[0] + bust.view_box[2])
+
+
+def test_gaze_view_and_bare_change_the_drawing_and_parse_back() -> None:
+    plain = fg.figure("line", "standing")
+    front = fg.figure("line", "standing", gaze="front")
+    turned = fg.figure("line", "standing", view="three_quarter")
+    assert front.id == "fig-line-standing-front" and turned.id == "fig-line-standing-turned"
+    assert len({_pixels(plain), _pixels(front), _pixels(turned)}) == 3
+    # A bare figure brings no seat, table or ground shadow, so a scene can seat it on its own furniture.
+    for style in fg.STYLES:
+        seat = fg.figure(style, "sitting_at_table")
+        bare = fg.figure(style, "sitting_at_table", bare=True)
+        assert bare.id.endswith("-bare") and _pixels(seat) != _pixels(bare)
+        assert "table" in bare.anchors
+    full = fg.figure_id(
+        "line", "holding", expression="glare", outfit="jacket", hair="bald", accessory="scarf", prop="mug", crop="waist", gaze="front",
+        view="three_quarter", bare=True, facing="left", tag="b",
+    )  # fmt: skip
+    assert full == "fig-line-holding-glare-jacket-bald-scarf-mug-waist-front-turned-bare-left-b"
+    ref = fg.parse_id(full)
+    assert (ref.accessory, ref.prop, ref.crop, ref.gaze, ref.view, ref.bare) == ("scarf", "mug", "waist", "front", "three_quarter", True)
+    assert ref.id == full and f'id="{full}"' in fg.defs_for([full])
+    # A dog wears an outfit as a coat; a bean person has none, and nothing may be worn twice.
+    assert fg.parse_id("fig-dog-sitting-hoodie-bowler").outfit == "hoodie"
+    for bad in (
+        "fig-bean-standing-hoodie",
+        "fig-line-standing-bowler-crown",
+        "fig-line-standing-mug-phone",
+        "fig-line-standing-bust-waist",
+    ):
+        with pytest.raises(ValueError):
+            fg.parse_id(bad)
+    for wrong in ({"accessory": "cape"}, {"prop": "sword"}, {"crop": "feet"}, {"gaze": "up"}, {"view": "back"}):
+        with pytest.raises(ValueError):
+            fg.figure("line", "standing", **wrong)  # type: ignore[arg-type]

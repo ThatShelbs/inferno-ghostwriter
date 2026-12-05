@@ -1026,6 +1026,9 @@ DEMO_MEME_TEXTS: dict[str, dict[str, str]] = {
     "shocked_strip": {"p1": "We skipped the axis labels.", "p2": "Nobody knows what the chart says.", "p3": "?!"},
     "is_this_a": {"person": "Me, building the dashboard", "thing": "A pie chart", "question": "Is this a bar chart?"},
     "classic_caption": {"top": "When the stakeholder asks for a pie chart", "bottom": "with 14 slices"},
+    "this_is_fine_2": {"fire": "14-slice pie in the board deck", "bubble": "This is fine."},
+    "panik_kalm_panik": {"row1": "The board wants a pie chart", "row2": "It only has three slices", "row3": "They want it in 3D"},
+    "running_away_balloon": {"balloon": "A sorted bar chart", "chaser": "Me", "holder": "The CEO's favorite pie"},
     # Formats only GPT paints (images/memes/formats.PAINT_ONLY).
     "blinking": {"top": "When the 3D pie chart has a 14th slice labeled 'Other'"},
     "clown_makeup": {
@@ -1214,17 +1217,26 @@ def body_ideas_payload(prompt: str) -> dict[str, Any]:
 
 
 def meme_staging_edit_payload(prompt: str) -> dict[str, Any]:
-    """A staged meme edit: keeps the words; 'dog' or 'person' in the request recasts the first role."""
+    """A staged meme edit: keeps the words; 'dog' or 'person' in the request recasts the first role, and a mood
+    ('worried', 'shocked', 'calm'), 'mug' or 'glasses' restages its first beat."""
     current = re.search(r"<current>\s*(\{.*?\})\s*</current>", prompt, flags=re.DOTALL)
     state = json.loads(current.group(1)) if current else {"texts": [], "cast": [], "panels": []}
     found = re.search(r"<instruction>\s*(.*?)\s*</instruction>", prompt, flags=re.DOTALL)
     instruction = found.group(1).lower() if found else ""
     kind = next((k for k in ("dog", "person") if k in instruction), "")
     cast = state.get("cast") or []
+    roles = re.search(r"Cast roles: `([a-z_]+)`", prompt)
+    role = cast[0]["role"] if cast else (roles.group(1) if roles else "star")
     if kind:
-        roles = re.search(r"Cast roles: `([a-z_]+)`", prompt)
-        role = cast[0]["role"] if cast else (roles.group(1) if roles else "star")
         cast = [{"role": role, "kind": kind, "expression": "", "accessory": ""}, *cast[1:]]
+    restaged = {
+        "expression": next((e for e in ("worried", "shocked", "calm") if e in instruction), ""),
+        "prop": "mug" if "mug" in instruction else "",
+        "accessory": "glasses" if "glasses" in instruction else "",
+    }
+    if any(restaged.values()):
+        played = kind or (cast[0]["kind"] if cast else "person")
+        cast = [*(cast or [{"role": role, "kind": played}]), {"role": role, "kind": played, "beat": 1, **restaged}]
     return {"texts": state.get("texts", []), "cast": cast, "panels": state.get("panels", []), "note": ""}
 
 

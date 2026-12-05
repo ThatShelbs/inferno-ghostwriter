@@ -33,6 +33,10 @@ class CastPick(BaseModel):
     kind: str = Field(description="Who plays it: person or dog.")
     expression: str = Field("", description="Only for roles whose expression is open (classic caption): an expression id; else ''.")
     accessory: str = Field("", description="Optional accessory id that adds to the joke (e.g. 'glasses', 'crown'); '' for the default.")
+    # Restaging (an edit or a judge's fix): a role's beats can be changed one by one.
+    pose: str = Field("", description="Only when restaging: a pose id that replaces the beat's staged pose; '' keeps it.")
+    prop: str = Field("", description="Only when restaging: a prop id for the front hand, or 'none' to empty it; '' keeps the staging's.")
+    beat: int = Field(0, description="Only when restaging: the beat this entry changes (1 = the first); 0 = the role in every beat.")
 
 
 class PanelCharacter(BaseModel):
@@ -109,9 +113,16 @@ class MemeBuild(BaseModel):
 
 
 class MemeStagingEdit(BaseModel):
-    """An edit to a code-staged meme: new words, recasting and (comics) new panel picks; never drawing."""
+    """An edit to a code-staged meme: new words, recasting, restaged beats (a role's pose, expression, accessory and
+    prop) and, for comics, new panel picks; never freehand drawing."""
 
     texts: list[MemeText] = Field(description="Final words for every text slot (unchanged ones repeated as they are).")
-    cast: list[CastPick] = Field(default_factory=list, description="Who plays each role after the edit.")
+    cast: list[CastPick] = Field(
+        default_factory=list,
+        description=(
+            "Who plays each role after the edit: one entry per role with beat 0, plus one entry per beat you restage "
+            "(same role and kind, that beat's number, and only the pose, expression, accessory or prop that changes)."
+        ),
+    )
     panels: list[PanelPick] = Field(default_factory=list, description="Comic formats: every panel after the edit; empty otherwise.")
     note: str = Field("", description="If the request cannot be done with the kit, one sentence on what was done instead.")
