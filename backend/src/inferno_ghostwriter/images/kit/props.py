@@ -324,6 +324,165 @@ def basement(st: Stage, box: Box) -> str:
     return wash(st, box, "".join(out))
 
 
+def lakeside(st: Stage, box: Box, horizon: float = 0.62) -> str:
+    """The picnic meadow of 'Right? Right?': far blue mountains, a lake, then the sunlit grass."""
+    if (painted := st.settings.get("meadow")) is not None:
+        from inferno_ghostwriter.images.memes.settings import image_svg
+
+        return image_svg(painted, box)
+    x, y, w, h = box
+    hy = y + h * horizon
+    out = [gradient_rect(st, (x, y, w, h * horizon + 4), "#9fd2f7", "#e6f5ff")]
+    far, near = "#8fb3d9", "#6f9fc4"
+    out.append(
+        f'<path d="M{f(x)},{f(hy - h * 0.1)} L{f(x + w * 0.18)},{f(hy - h * 0.34)} L{f(x + w * 0.34)},{f(hy - h * 0.16)} L{f(x + w * 0.5)},{f(hy - h * 0.4)} '
+        f'L{f(x + w * 0.7)},{f(hy - h * 0.15)} L{f(x + w * 0.86)},{f(hy - h * 0.3)} L{f(x + w)},{f(hy - h * 0.12)} V{f(hy)} H{f(x)} Z" fill="{far}"/>'
+    )
+    # A snow cap on the tallest peak.
+    out.append(
+        f'<path d="M{f(x + w * 0.5)},{f(hy - h * 0.4)} l{f(-w * 0.05)},{f(h * 0.075)} l{f(w * 0.03)},{f(-h * 0.02)} l{f(w * 0.03)},{f(h * 0.03)} l{f(w * 0.04)},{f(-h * 0.02)} Z" fill="#ffffff" opacity="0.9"/>'
+    )
+    out.append(
+        f'<path d="M{f(x)},{f(hy - h * 0.04)} Q{f(x + w * 0.2)},{f(hy - h * 0.13)} {f(x + w * 0.42)},{f(hy - h * 0.05)} T{f(x + w)},{f(hy - h * 0.07)} V{f(hy)} H{f(x)} Z" fill="{near}"/>'
+    )
+    out.append(gradient_rect(st, (x, hy - h * 0.05, w, h * 0.07), "#7fc4ee", "#bfe6fb"))
+    grass = ("#9bd86f", "#5fae4e") if st.sch.ramp_id != "viridis" else (st.sch.ramp[7], st.sch.ramp[6])
+    out.append(gradient_rect(st, (x, hy, w, h - (hy - y)), grass[0], grass[1]))
+    rng = random.Random(int(x + y) + 3)
+    for _ in range(int(w / 60)):
+        gx, gy = x + rng.random() * w, hy + 14 + rng.random() * max(1.0, h - (hy - y) - 24)
+        out.append(
+            f'<path d="M{f(gx)},{f(gy)} l-6,-14 M{f(gx)},{f(gy)} l0,-18 M{f(gx)},{f(gy)} l6,-14" stroke="{mix(grass[1], "#000000", 0.2)}" '
+            f'stroke-width="3" stroke-linecap="round"/>'
+        )
+    for _ in range(int(w / 120)):
+        gx, gy = x + rng.random() * w, hy + 20 + rng.random() * max(1.0, h - (hy - y) - 30)
+        petal = rng.choice(("#ffffff", "#ffd1e0", "#fff1a8"))
+        out.append(
+            "".join(
+                f'<circle cx="{f(gx + 6 * math.cos(a))}" cy="{f(gy + 6 * math.sin(a))}" r="5" fill="{petal}"/>' for a in (0, 1.6, 3.2, 4.7)
+            )
+        )
+        out.append(f'<circle cx="{f(gx)}" cy="{f(gy)}" r="4" fill="#f7d13d"/>')
+    return wash(st, box, "".join(out))
+
+
+def tree(x: float, base: float, size: float, leaf: str = "#4f9a4a") -> str:
+    """A round park tree with its trunk's foot at (x, base)."""
+    s = size
+    return (
+        f'<rect x="{f(x - s * 0.06)}" y="{f(base - s * 0.55)}" width="{f(s * 0.12)}" height="{f(s * 0.55)}" fill="#7a5a3a"/>'
+        f'<circle cx="{f(x - s * 0.2)}" cy="{f(base - s * 0.62)}" r="{f(s * 0.26)}" fill="{mix(leaf, "#000000", 0.12)}"/>'
+        f'<circle cx="{f(x + s * 0.2)}" cy="{f(base - s * 0.6)}" r="{f(s * 0.28)}" fill="{leaf}"/>'
+        f'<circle cx="{f(x)}" cy="{f(base - s * 0.82)}" r="{f(s * 0.3)}" fill="{mix(leaf, "#ffffff", 0.12)}"/>'
+    )
+
+
+def campus(st: Stage, box: Box, horizon: float = 0.56) -> str:
+    """A campus lawn on a clear day: a brick hall with rows of windows, park trees, a pale path across the grass (the
+    setting of Change My Mind)."""
+    x, y, w, h = box
+    hy = y + h * horizon
+    out = [gradient_rect(st, (x, y, w, h * horizon + 4), "#a9d8fb", "#eef8ff")]
+    # The hall, left of centre, behind the trees.
+    bx, bw, bh = x + w * 0.04, w * 0.5, h * 0.3
+    brick = "#c58a68"
+    out.append(f'<rect x="{f(bx)}" y="{f(hy - bh)}" width="{f(bw)}" height="{f(bh)}" fill="{brick}"/>')
+    out.append(f'<rect x="{f(bx - 8)}" y="{f(hy - bh - 12)}" width="{f(bw + 16)}" height="14" fill="{mix(brick, "#000000", 0.3)}"/>')
+    cols, rows = 9, 2
+    for r in range(rows):
+        for k in range(cols):
+            wx = bx + bw * (k + 0.5) / cols - bw * 0.03
+            wy = hy - bh + bh * (0.16 + r * 0.42)
+            out.append(
+                f'<rect x="{f(wx)}" y="{f(wy)}" width="{f(bw * 0.06)}" height="{f(bh * 0.26)}" rx="3" fill="#eef4fb" opacity="0.9"/>'
+            )
+    out.append(
+        f'<rect x="{f(bx + bw * 0.46)}" y="{f(hy - bh * 0.34)}" width="{f(bw * 0.08)}" height="{f(bh * 0.34)}" fill="{mix(brick, "#000000", 0.45)}"/>'
+    )
+    for fx, size in ((0.6, 0.42), (0.76, 0.5), (0.93, 0.44), (0.0, 0.4)):
+        out.append(tree(x + w * fx, hy + h * 0.02, h * size))
+    out.append(gradient_rect(st, (x, hy, w, h - (hy - y)), "#9bd86f", "#5fae4e"))
+    out.append(
+        f'<path d="M{f(x + w * 0.52)},{f(hy)} L{f(x + w * 0.6)},{f(hy)} L{f(x + w * 0.98)},{f(y + h)} L{f(x + w * 0.62)},{f(y + h)} Z" fill="#eadfc6" opacity="0.9"/>'
+    )
+    return wash(st, box, "".join(out))
+
+
+def warehouse(st: Stage, box: Box) -> str:
+    """A loading dock at dusk: a brick wall, a blue shutter door, a parked white van and stacked crates under one
+    hanging lamp (where the two identical twins point at each other)."""
+    if (painted := st.settings.get("basement")) is not None:
+        from inferno_ghostwriter.images.memes.settings import image_svg
+
+        return image_svg(painted, box)
+    x, y, w, h = box
+    floor = y + h * 0.8
+    out = [gradient_rect(st, box, "#7a4a58", "#8c4f5c")]
+    # Brick courses.
+    out.append(
+        "".join(
+            f'<line x1="{f(x)}" y1="{f(y + k * h * 0.08)}" x2="{f(x + w)}" y2="{f(y + k * h * 0.08)}" stroke="#5e3644" stroke-width="2" opacity="0.5"/>'
+            for k in range(1, 10)
+        )
+    )
+    # The shutter door, centre.
+    dx, dw = x + w * 0.4, w * 0.2
+    out.append(f'<rect x="{f(dx)}" y="{f(y + h * 0.2)}" width="{f(dw)}" height="{f(floor - y - h * 0.2)}" fill="#3f5f96"/>')
+    out.append(
+        "".join(
+            f'<line x1="{f(dx)}" y1="{f(y + h * 0.2 + k * h * 0.05)}" x2="{f(dx + dw)}" y2="{f(y + h * 0.2 + k * h * 0.05)}" stroke="#2d4675" stroke-width="3"/>'
+            for k in range(1, 12)
+        )
+    )
+    # The van, parked at the left edge, tail toward the door.
+    vx, vy, vw, vh = x - w * 0.06, y + h * 0.3, w * 0.4, h * 0.46
+    out.append(f'<rect x="{f(vx)}" y="{f(vy)}" width="{f(vw)}" height="{f(vh)}" rx="18" fill="#f1f3f8" stroke="#3a3346" stroke-width="5"/>')
+    out.append(f'<rect x="{f(vx)}" y="{f(vy + vh * 0.52)}" width="{f(vw)}" height="{f(vh * 0.1)}" fill="#3f5f96"/>')
+    out.append(
+        f'<rect x="{f(vx + vw * 0.72)}" y="{f(vy + vh * 0.12)}" width="{f(vw * 0.2)}" height="{f(vh * 0.28)}" rx="6" fill="#2a3346"/>'
+    )
+    out.append(f'<circle cx="{f(vx + vw * 0.72)}" cy="{f(vy + vh)}" r="{f(vh * 0.16)}" fill="#1f1a26" stroke="#55506a" stroke-width="6"/>')
+    out.append(f'<rect x="{f(x)}" y="{f(floor)}" width="{f(w)}" height="{f(h - (floor - y))}" fill="#6f6a78"/>')
+    out.append(f'<rect x="{f(x)}" y="{f(floor)}" width="{f(w)}" height="8" fill="#8a8494"/>')
+
+    def crate(cx_: float, base: float, s: float) -> str:
+        return (
+            f'<rect x="{f(cx_ - s / 2)}" y="{f(base - s)}" width="{f(s)}" height="{f(s)}" fill="#a9763f" stroke="#4a3018" stroke-width="5"/>'
+            f'<path d="M{f(cx_ - s / 2)},{f(base - s)} l{f(s)},{f(s)} M{f(cx_ + s / 2)},{f(base - s)} l{f(-s)},{f(s)}" stroke="#4a3018" stroke-width="4"/>'
+            f'<rect x="{f(cx_ - s / 2)}" y="{f(base - s)}" width="{f(s)}" height="{f(s * 0.14)}" fill="#8a5c2c" opacity="0.6"/>'
+        )
+
+    s = h * 0.2
+    out.append(crate(x + w * 0.9, y + h * 0.9, s) + crate(x + w * 0.93, y + h * 0.9 - s, s * 0.82))
+    # The lamp and its cone of light.
+    out.append(
+        f'<path d="M{f(x + w / 2)},{f(y + h * 0.1)} L{f(x + w * 0.2)},{f(y + h)} L{f(x + w * 0.8)},{f(y + h)} Z" fill="#fff6c8" opacity="0.13"/>'
+    )
+    out.append(f'<line x1="{f(x + w / 2)}" y1="{f(y)}" x2="{f(x + w / 2)}" y2="{f(y + h * 0.08)}" stroke="#1c1820" stroke-width="4"/>')
+    out.append(
+        f'<path d="M{f(x + w / 2 - 34)},{f(y + h * 0.11)} L{f(x + w / 2)},{f(y + h * 0.06)} L{f(x + w / 2 + 34)},{f(y + h * 0.11)} Z" fill="#2a2433"/>'
+    )
+    out.append(f'<circle cx="{f(x + w / 2)}" cy="{f(y + h * 0.12)}" r="12" fill="#fff6c8"/>')
+    return wash(st, box, "".join(out))
+
+
+def lair(st: Stage, box: Box) -> str:
+    """A presentation room with a hint of supervillain: a dark steel wall with rivets and a warm floor (Gru's plan)."""
+    x, y, w, h = box
+    out = [gradient_rect(st, box, "#566079", "#3d465c")]
+    out.append(f'<rect x="{f(x)}" y="{f(y + h * 0.8)}" width="{f(w)}" height="{f(h * 0.2)}" fill="#8f6a4a"/>')
+    out.append(f'<rect x="{f(x)}" y="{f(y + h * 0.8)}" width="{f(w)}" height="6" fill="#b08a66"/>')
+    for k in range(1, 4):
+        px = x + w * k / 4
+        out.append(f'<line x1="{f(px)}" y1="{f(y)}" x2="{f(px)}" y2="{f(y + h * 0.8)}" stroke="#2f3749" stroke-width="3" opacity="0.7"/>')
+        for ry in (0.08, 0.72):
+            out.append(
+                f'<circle cx="{f(px - 12)}" cy="{f(y + h * ry)}" r="4" fill="#8a94ad"/><circle cx="{f(px + 12)}" cy="{f(y + h * ry)}" r="4" fill="#8a94ad"/>'
+            )
+    return wash(st, box, "".join(out))
+
+
 BACKDROPS = {
     "plain": plain,
     "meadow": meadow,
@@ -333,6 +492,10 @@ BACKDROPS = {
     "office": office,
     "garden": garden,
     "basement": basement,
+    "lakeside": lakeside,
+    "campus": campus,
+    "warehouse": warehouse,
+    "lair": lair,
 }
 BACKDROP_HINTS = {
     "plain": "the scheme's surface with a soft gradient",
@@ -343,7 +506,70 @@ BACKDROP_HINTS = {
     "office": "an office wall with a window",
     "garden": "a soft garden at dusk",
     "basement": "a dim basement with crates",
+    "lakeside": "a picnic meadow by a lake under blue mountains",
+    "campus": "a campus lawn with a brick hall and trees",
+    "warehouse": "a loading dock with a van and crates under one lamp",
+    "lair": "a steel-walled presentation room",
 }
+
+
+def armchair(st: Stage, cx: float, seat: float, width: float, color: str = "#b5713a") -> str:
+    """A plump armchair seen from the front-left with its seat cushion's top at ``seat`` (the This is Fine chair)."""
+    p = st.p
+    s = width / 300
+    dark, lite = mix(color, "#000000", 0.25), mix(color, "#ffffff", 0.12)
+    return (
+        p.shape(
+            f'<rect x="{f(cx - 118 * s)}" y="{f(seat - 250 * s)}" width="{f(236 * s)}" height="{f(300 * s)}" rx="{f(44 * s)}"', lite, color
+        )
+        + p.shape(
+            f'<rect x="{f(cx - 150 * s)}" y="{f(seat - 70 * s)}" width="{f(62 * s)}" height="{f(190 * s)}" rx="{f(26 * s)}"', color, dark
+        )
+        + p.shape(
+            f'<rect x="{f(cx + 88 * s)}" y="{f(seat - 70 * s)}" width="{f(62 * s)}" height="{f(190 * s)}" rx="{f(26 * s)}"', color, dark
+        )
+        + p.shape(f'<rect x="{f(cx - 100 * s)}" y="{f(seat)}" width="{f(200 * s)}" height="{f(74 * s)}" rx="{f(22 * s)}"', lite, color)
+        + p.shape(
+            f'<rect x="{f(cx - 104 * s)}" y="{f(seat + 66 * s)}" width="{f(208 * s)}" height="{f(56 * s)}" rx="{f(12 * s)}"', color, dark
+        )
+    )
+
+
+def round_table(st: Stage, cx: float, top: float, width: float, height: float, color: str = "#b9783f") -> str:
+    """A small round side table: an oval top on one turned leg."""
+    p = st.p
+    dark = mix(color, "#000000", 0.25)
+    return (
+        p.shape(f'<rect x="{f(cx - width * 0.05)}" y="{f(top + 10)}" width="{f(width * 0.1)}" height="{f(height - 10)}"', dark, dark)
+        + p.shape(f'<ellipse cx="{f(cx)}" cy="{f(top + height)}" rx="{f(width * 0.3)}" ry="{f(width * 0.06)}"', dark, dark)
+        + p.shape(f'<ellipse cx="{f(cx)}" cy="{f(top + width * 0.08)}" rx="{f(width / 2)}" ry="{f(width * 0.13)}"', dark, dark)
+        + p.shape(f'<ellipse cx="{f(cx)}" cy="{f(top)}" rx="{f(width / 2)}" ry="{f(width * 0.13)}"', mix(color, "#ffffff", 0.15), color)
+    )
+
+
+def earth(st: Stage, cx: float, cy: float, r: float) -> str:
+    """Earth from orbit: blue oceans, green land, white cloud bands and a thin glowing atmosphere, lit from the upper
+    left (the planet in Always Has Been)."""
+    ocean = "#2f6fb0" if st.sch.ramp_id != "viridis" else st.sch.ramp[3]
+    land = "#5fae4e" if st.sch.ramp_id != "viridis" else st.sch.ramp[7]
+    gid = f"{st.prefix}-earth{int(cx)}"
+    st.p.defs.append(f'<clipPath id="{gid}"><circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}"/></clipPath>')
+    lands = "".join(
+        f'<path d="M{f(cx + dx * r)},{f(cy + dy * r)} c{f(r * 0.22 * k)},{f(-r * 0.2 * k)} {f(r * 0.5 * k)},{f(-r * 0.06 * k)} {f(r * 0.42 * k)},{f(r * 0.2 * k)} '
+        f'c{f(r * 0.1 * k)},{f(r * 0.2 * k)} {f(-r * 0.12 * k)},{f(r * 0.36 * k)} {f(-r * 0.3 * k)},{f(r * 0.3 * k)} c{f(-r * 0.2 * k)},{f(-r * 0.04 * k)} {f(-r * 0.3 * k)},{f(-r * 0.3 * k)} {f(-r * 0.12 * k)},{f(-r * 0.5 * k)} Z" fill="{land}"/>'
+        for dx, dy, k in ((-0.62, -0.5, 1.0), (0.05, -0.72, 0.9), (-0.25, 0.0, 0.8), (0.4, -0.15, 1.1), (-0.85, 0.2, 0.7))
+    )
+    clouds = "".join(
+        f'<path d="M{f(cx + dx * r)},{f(cy + dy * r)} q{f(r * 0.2)},{f(-r * 0.07)} {f(r * 0.42)},0 t{f(r * 0.4)},{f(r * 0.02)}" fill="none" stroke="#ffffff" '
+        f'stroke-width="{f(r * 0.05)}" stroke-linecap="round" opacity="0.75"/>'
+        for dx, dy in ((-0.8, -0.3), (-0.3, -0.62), (-0.1, 0.1), (-0.7, 0.45), (0.1, -0.35))
+    )
+    return (
+        f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r * 1.06)}" fill="#8fd0ff" opacity="0.28"/>'
+        f'<g clip-path="url(#{gid})"><circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="{ocean}"/>{lands}{clouds}'
+        f'<circle cx="{f(cx + r * 0.42)}" cy="{f(cy + r * 0.42)}" r="{f(r * 1.05)}" fill="#000010" opacity="0.3"/></g>'
+        f'<circle cx="{f(cx)}" cy="{f(cy)}" r="{f(r)}" fill="none" stroke="#bfe6ff" stroke-width="{f(max(3.0, r * 0.012))}" opacity="0.8"/>'
+    )
 
 
 # -- furniture and objects -----------------------------------------------------------------------------------------------

@@ -272,7 +272,10 @@ def validate(fmt: MemeFormat, build: MemeBuild) -> tuple[list[str], list[str]]:
 
 
 def cast_dict(cast: list[CastPick]) -> dict[str, dict[str, str]]:
-    return {c.role: {"kind": c.kind, "expression": c.expression, "accessory": c.accessory} for c in cast if c.role}
+    """The cast as the stagings read it: who plays each role, plus any restaged beats (``expression@2``)."""
+    from inferno_ghostwriter.images.memes.stagings import cast_overrides
+
+    return cast_overrides(cast)
 
 
 def scheme_of(state: dict[str, Any] | None, palette: tuple[str, ...]) -> Scheme:
@@ -1229,7 +1232,10 @@ class MemeMaker:
         *,
         sch: Scheme | None = None,
     ) -> Built | None:
-        """Change a code-drawn meme: Claude changes the words, the casting or the comic panels; code redraws it."""
+        """Change a code-drawn meme: Claude changes the words, the casting, a role's beats (pose, expression, accessory,
+        prop) or the comic panels; code redraws it."""
+        from inferno_ghostwriter.images.memes.stagings import beats_menu, pin_beats
+
         snapshot = {
             "texts": [t.model_dump() for t in current.texts],
             "cast": [c.model_dump() for c in current.cast],
@@ -1239,6 +1245,7 @@ class MemeMaker:
             "meme_restage",
             instruction=instruction.strip(),
             spec=build_spec(fmt),
+            beats=beats_menu(fmt.id) or "(a comic: its beats are its panels, change them in `panels`)",
             current=json.dumps(snapshot, indent=1),
             kit=KIT_IN_SYSTEM,
         )
@@ -1258,7 +1265,7 @@ class MemeMaker:
         build = current.model_copy(
             update={
                 "texts": edit.texts or current.texts,
-                "cast": edit.cast or current.cast,
+                "cast": pin_beats(fmt.id, edit.cast, current.cast) if edit.cast else current.cast,
                 "panels": edit.panels if fmt.family == "comic" and edit.panels else current.panels,
             }
         )

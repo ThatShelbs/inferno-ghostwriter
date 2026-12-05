@@ -1,7 +1,8 @@
 """The ``line`` style: clean line-art people with expressive faces, for meme re-creations.
 
 About four heads tall, a 2.8-unit ink outline on every shape, flat fills. The figure faces right in a 200 x 205 box
-with its feet on y = 0.
+with its feet on y = 0. Seated poses bring their own stool (and table), a floating pose leaves the ground, and a
+figure can wear an accessory and hold a prop (``images/figures/extras.py``).
 """
 
 from __future__ import annotations
@@ -23,7 +24,9 @@ from inferno_ghostwriter.images.figures.base import (
     shadow,
     towel,
 )
+from inferno_ghostwriter.images.figures.extras import SUIT, SUIT_SHADE, HeadFrame, held, wear
 from inferno_ghostwriter.images.figures.faces import face
+from inferno_ghostwriter.images.figures.poses import SEATED
 
 VIEW_BOX = (-100.0, -205.0, 200.0, 205.0)
 OUTFITS = ("tee", "plaid", "dress", "hoodie", "jacket")
@@ -54,10 +57,37 @@ ARMS: dict[str, tuple[Arm | None, Arm]] = {
     "nope": (Arm((-28, -70), elbow=(-27, -96)), Arm((46, -140), hand="palm", hand_rot=-95, elbow=(40, -106))),
     "yep": (Arm((-28, -70), elbow=(-27, -96)), Arm((60, -150), 1, "point", -40)),
     "walking": (Arm((-39, -76), elbow=(-27, -97)), Arm((37, -75), elbow=(27, -97))),
+    # Seated: the hands rest on the knees (the upper body is drawn SEAT_DROP lower, see `draw`).
+    "sitting": (Arm((6, -85), elbow=(-27, -97)), Arm((37, -85), elbow=(26, -97))),
+    # Both forearms on the table top; the far hand shows past the body.
+    "sitting_at_table": (Arm((39, -101), elbow=(-16, -98)), Arm((50, -101), elbow=(27, -97))),
+    "floating": (Arm((-54, -108), -1, "palm", -160), Arm((54, -132), 1, "palm", -35)),
+    "reaching": (Arm((-40, -86), elbow=(-31, -101)), Arm((62, -162), 1, "palm", -48)),
+    # The palm covers the eyes, fingers up, elbow out to the side.
+    "facepalm": (Arm((-28, -70), elbow=(-27, -96)), Arm((9, -161), hand="palm", hand_rot=-104, elbow=(40, -128))),
+    "holding": (Arm((-28, -70), elbow=(-27, -96)), Arm((48, -104), hand_rot=0, elbow=(25, -95))),
+    "presenting": (Arm((-28, -70), elbow=(-27, -96)), Arm((67, -110), 1, "palm", -16)),
+    "arms_up": (
+        Arm((-43, -170), hand="palm", hand_rot=-112, elbow=(-41, -137)),
+        Arm((43, -170), hand="palm", hand_rot=-68, elbow=(41, -137)),
+    ),
 }
 
-STRIDE = {"walking"}
+STRIDE = {"walking", "reaching"}
 CROSSED = {"arms_crossed"}
+SEAT_DROP = 22.0  # how much lower a seated figure's upper body is
+WOOD = "#8a6a48"
+TABLE: Point = (60.0, -70.0)  # the centre of the table top a seated figure brings (the `table` anchor)
+OWN_PROP = ("flashlight", "towel")  # hands a pose already fills
+FLOAT = "translate(0 -6) rotate(-8 0 -100)"  # a weightless figure: lifted and tipped back
+
+# Head-and-shoulders and waist-up framings: (x, y, width, height) of the part shown, for a standing figure.
+CROP_BOXES = {"bust": (-51.0, -205.0, 102.0, 102.0), "waist": (-70.0, -205.0, 140.0, 140.0)}
+
+
+def crop_box(pose: str, crop: str) -> tuple[float, float, float, float]:
+    x, y, w, h = CROP_BOXES[crop]
+    return (x, y + (SEAT_DROP if pose in SEATED else 0.0), w, h)
 
 
 def _sleeve(outfit: str) -> float:
@@ -82,9 +112,10 @@ def _defs(c: FigureColors, outfit: str, sid: str) -> str:
     )
 
 
-def _hand(kind: str, at: Point, rot: float, c: FigureColors) -> str:
-    sk = f'fill="{c.skin}" stroke="{c.ink}" stroke-width="{fmt(W)}" stroke-linejoin="round"'
-    thin = f'fill="{c.skin}" stroke="{c.ink}" stroke-width="{fmt(W * 0.7)}" stroke-linejoin="round"'
+def _hand(kind: str, at: Point, rot: float, c: FigureColors, skin: str | None = None) -> str:
+    skin = skin or c.skin
+    sk = f'fill="{skin}" stroke="{c.ink}" stroke-width="{fmt(W)}" stroke-linejoin="round"'
+    thin = f'fill="{skin}" stroke="{c.ink}" stroke-width="{fmt(W * 0.7)}" stroke-linejoin="round"'
     fist = f'<ellipse cx="2" cy="0" rx="7.6" ry="7" {sk}/>'
     if kind == "point":
         body = f'<rect x="2" y="-6" width="18" height="6.4" rx="3.2" {sk}/>{fist}'
@@ -103,7 +134,9 @@ def _hand(kind: str, at: Point, rot: float, c: FigureColors) -> str:
     return place(at, rot, body)
 
 
-def _arm(shoulder: Point, arm: Arm, c: FigureColors, outfit: str, sid: str) -> tuple[str, Point, Point]:
+def _arm(
+    shoulder: Point, arm: Arm, c: FigureColors, outfit: str, sid: str, *, prop: str | None = None, glove: str | None = None
+) -> tuple[str, Point, Point]:
     if arm.elbow is not None:
         hand, elbow = arm.to, arm.elbow
     else:
@@ -123,41 +156,88 @@ def _arm(shoulder: Point, arm: Arm, c: FigureColors, outfit: str, sid: str) -> t
             parts.append(limb([shoulder, end], ARM_W + 3, cloth, c.ink, W))
         else:
             parts.append(limb([shoulder, elbow, hand], ARM_W + 1, cloth, c.ink, W))
-    hand_kind = "fist" if arm.hand in ("flashlight", "towel") else arm.hand
-    parts.append(_hand(hand_kind, hand, rot if arm.hand != "flashlight" else -8, c))
+    under, over = held(prop, c, W * 0.85) if prop and arm.hand not in OWN_PROP else ("", "")
+    if under:
+        parts.append(place(hand, 0, under))
+    hand_kind = "fist" if arm.hand in OWN_PROP or under or over else arm.hand
+    parts.append(_hand(hand_kind, hand, rot if arm.hand != "flashlight" else -8, c, glove))
     if arm.hand == "towel":
         parts.append(place(hand, rot, towel(c, W * 0.85)))
+    if over:
+        parts.append(place(hand, rot, over))
     lens = local_to_world(hand, -8, LENS, 1.3) if arm.hand == "flashlight" else hand
     return "".join(parts), hand, lens
 
 
 def _legs(pose: str, c: FigureColors, outfit: str) -> str:
-    stride = pose in STRIDE
-    if stride:
+    seated = pose in SEATED
+    if seated:
+        # Side-on: thighs forward along the seat, shins down to the floor.
+        back = [(-6.0, -51.0), (27.0, -52.0), (28.0, -9.0)]
+        front = [(6.0, -49.0), (35.0, -50.0), (36.0, -9.0)]
+    elif pose == "floating":
+        back = [(-8.0, -72.0), (-22.0, -48.0), (-13.0, -24.0)]
+        front = [(8.0, -72.0), (20.0, -46.0), (33.0, -29.0)]
+    elif pose in STRIDE:
         back = [(-7.0, -72.0), (-13.0, -40.0), (-24.0, -9.0)]
         front = [(7.0, -72.0), (16.0, -42.0), (21.0, -9.0)]
     else:
         back = [(-10.0, -72.0), (-12.0, -9.0)]
         front = [(10.0, -72.0), (12.0, -9.0)]
+    pelvis_y = -62.0 if seated else -84.0
     if outfit == "dress":
-        back[0] = (back[0][0], -52.0)
-        front[0] = (front[0][0], -52.0)
-        legs = limb(back, 10, c.skin, c.ink, W) + limb(front, 10, c.skin, c.ink, W)
+        if seated:
+            # The skirt lies over the thighs; the shins show below the knee.
+            legs = limb([(28.0, -44.0), (28.0, -9.0)], 10, c.skin, c.ink, W) + limb([(36.0, -42.0), (36.0, -9.0)], 10, c.skin, c.ink, W)
+            legs += (
+                f'<path d="M-22 -64 L20 -64 L43 -56 Q46 -46 42 -38 L-20 -38 Q-24 -50 -22 -64 Z" fill="{c.shirt}" stroke="{c.ink}" '
+                f'stroke-width="{fmt(W)}" stroke-linejoin="round"/>'
+            )
+        else:
+            back[0] = (back[0][0], -52.0)
+            front[0] = (front[0][0], -52.0)
+            legs = limb(back, 10, c.skin, c.ink, W) + limb(front, 10, c.skin, c.ink, W)
     else:
         legs = limb(back, 17, c.pants, c.ink, W, radius=10) + limb(front, 17, c.pants, c.ink, W, radius=10)
-    shoes = "".join(_shoe(p[-1][0], c) for p in (back, front))
+    if pose == "floating":
+        shoes = _shoe(back[-1][0], c, back[-1][1] + 9, 38) + _shoe(front[-1][0], c, front[-1][1] + 9, -32)
+    else:
+        shoes = "".join(_shoe(p[-1][0], c) for p in (back, front))
     pelvis = ""
     if outfit != "dress":
-        pelvis = f'<rect x="-22" y="-84" width="44" height="22" rx="8" fill="{c.pants}" stroke="{c.ink}" stroke-width="{fmt(W)}"/>'
+        pelvis = (
+            f'<rect x="-22" y="{fmt(pelvis_y)}" width="44" height="22" rx="8" fill="{c.pants}" stroke="{c.ink}" stroke-width="{fmt(W)}"/>'
+        )
     return legs + pelvis + shoes
 
 
-def _shoe(x: float, c: FigureColors) -> str:
-    y = -W / 2
+def _shoe(x: float, c: FigureColors, y: float = 0.0, rot: float = 0.0) -> str:
+    """A shoe with its sole on (x, y); ``rot`` turns it about the ankle (a dangling foot)."""
+    b = -W / 2
+    spin = f" rotate({fmt(rot)} 0 -9)" if rot else ""
     return (
-        f'<path d="M{fmt(x - 8)} {fmt(y)} L{fmt(x + 12)} {fmt(y)} Q{fmt(x + 14)} {fmt(y - 8)} {fmt(x + 4)} {fmt(y - 10)} '
-        f'L{fmt(x - 6)} {fmt(y - 10)} Q{fmt(x - 9)} {fmt(y - 9)} {fmt(x - 8)} {fmt(y)} Z" fill="{c.shoes}" stroke="{c.ink}" '
+        f'<path transform="translate({fmt(x)} {fmt(y)}){spin}" d="M-8 {fmt(b)} L12 {fmt(b)} Q14 {fmt(b - 8)} 4 {fmt(b - 10)} '
+        f'L-6 {fmt(b - 10)} Q-9 {fmt(b - 9)} -8 {fmt(b)} Z" fill="{c.shoes}" stroke="{c.ink}" '
         f'stroke-width="{fmt(W)}" stroke-linejoin="round"/>'
+    )
+
+
+def _stool(c: FigureColors) -> str:
+    st = f'stroke="{c.ink}" stroke-width="{fmt(W)}" stroke-linejoin="round"'
+    return (
+        f'<rect x="-22" y="-37" width="5.5" height="37" fill="{WOOD}" {st}/><rect x="10" y="-37" width="5.5" height="37" fill="{WOOD}" {st}/>'  # noqa: E501
+        f'<path d="M-19 -16 H13" stroke="{c.ink}" stroke-width="{fmt(W)}"/>'
+        f'<rect x="-27" y="-41" width="47" height="8" rx="3.5" fill="{WOOD}" {st}/>'
+    )
+
+
+def _table(c: FigureColors) -> str:
+    st = f'stroke="{c.ink}" stroke-width="{fmt(W)}" stroke-linejoin="round"'
+    tx, ty = TABLE
+    return (
+        f'<rect x="{fmt(tx - 3.5)}" y="{fmt(ty + 6)}" width="7" height="{fmt(-ty - 9)}" fill="{WOOD}" {st}/>'
+        f'<rect x="{fmt(tx - 17)}" y="-5" width="34" height="5" rx="2.5" fill="{WOOD}" {st}/>'
+        f'<rect x="{fmt(tx - 35)}" y="{fmt(ty)}" width="70" height="7.5" rx="3.5" fill="#a97b4f" {st}/>'
     )
 
 
@@ -195,6 +275,15 @@ def _torso(c: FigureColors, outfit: str, sid: str) -> str:
             f'<path d="M-13 -138 Q0 -128 13 -138 L15 -128 Q0 -118 -15 -128 Z" fill="{cloth}" {st}/>'
         )
     return body
+
+
+def _dress_torso_seated(c: FigureColors, sid: str) -> str:
+    """A dress's bodice only (the skirt lies over a seated figure's thighs, see ``_legs``)."""
+    st = f'stroke="{c.ink}" stroke-width="{fmt(W)}" stroke-linejoin="round"'
+    return (
+        f'<path d="M-9 -134 C-17 -133 -21 -128 -20 -118 L-17 -92 Q-17 -88 -19 -84 L19 -84 Q17 -88 17 -92 L20 -118 '
+        f'C21 -128 17 -133 9 -134 Q0 -126 -9 -134 Z" fill="{c.shirt}" {st}/>'
+    )
 
 
 def _hair_back(hair: str, c: FigureColors) -> str:
@@ -247,49 +336,131 @@ def _hood(c: FigureColors, sid: str, front: bool) -> str:
     )
 
 
-def _head(c: FigureColors, f: int, hair: str, outfit: str, expression: str, sid: str) -> str:
-    hood = outfit == "hoodie"
+def _head(
+    c: FigureColors,
+    f: int,
+    hair: str,
+    outfit: str,
+    expression: str,
+    sid: str,
+    *,
+    accessory: str | None = None,
+    gaze: str = "ahead",
+    turn: float = 5.0,
+) -> str:
+    """The head and face. ``gaze`` ``front`` looks at the camera (both ears, the face centred) instead of the way
+    the head is turned; ``turn`` is how far the face sits toward the side it looks."""
+    hood = outfit == "hoodie" or accessory == "hood"
+    front = gaze == "front"
     head = (
         f'<path d="M0 -185 C14 -185 22 -175 22 -160 C22 -145 13 -135 1 -135 C-12 -135 -22 -145 -22 -160 C-22 -175 -14 -185 0 -185 Z" '
         f'fill="{c.skin}" stroke="{c.ink}" stroke-width="{fmt(W)}"/>'
     )
     ear = f'<ellipse cx="-20" cy="-157" rx="5.2" ry="6.6" fill="{c.skin}" stroke="{c.ink}" stroke-width="{fmt(W)}"/>'
+    if front:
+        ear += f'<ellipse cx="20" cy="-157" rx="5.2" ry="6.6" fill="{c.skin}" stroke="{c.ink}" stroke-width="{fmt(W)}"/>'
     back = _hood(c, sid, False) if hood else _hair_back(hair, c)
     top = _hood(c, sid, True) if hood else _hair_front(hair, c)
     mirror = ' transform="scale(-1 1)"' if f < 0 else ""
-    feats = face(expression, cx=f * 5.0, cy=-156.5, s=1.0, f=f, ink=c.ink, cheek=c.cheek, spread=8.2, nose=True)
-    return f"<g{mirror}>{back}{ear if not hood else ''}{head}{top}</g>{feats}"
+    off = 0.0 if front else turn
+    frame = HeadFrame(HEAD, 24.0, f, eyes=(off, 3.5), spread=8.2, neck=(1.0, 24.0), outline=W)
+    under, mid, over = wear(None if accessory == "hood" else accessory, frame, c)
+    feats = face(expression, cx=f * off, cy=-156.5, s=1.0, f=f, ink=c.ink, cheek=c.cheek, spread=8.2, nose=True, look=0 if front else None)
+    return f"{under}<g{mirror}>{back}{ear if not hood else ''}{head}{top}</g>{mid}{feats}{over}"
+
+
+def _backpack(c: FigureColors) -> str:
+    st = f'stroke="{c.ink}" stroke-width="{fmt(W)}" stroke-linejoin="round"'
+    return f'<rect x="-37" y="-134" width="20" height="50" rx="6" fill="{SUIT_SHADE}" {st}/>'
+
+
+def _chest_panel(c: FigureColors) -> str:
+    st = f'stroke="{c.ink}" stroke-width="1.8" stroke-linejoin="round"'
+    return (
+        f'<rect x="-11" y="-112" width="22" height="14" rx="3" fill="{SUIT_SHADE}" {st}/>'
+        f'<circle cx="-5" cy="-105" r="2.4" fill="{c.accent}"/><circle cx="2" cy="-105" r="2.4" fill="#5fd16a"/>'
+        '<rect x="6" y="-107.5" width="3.4" height="5" fill="#3a86c8"/>'
+    )
 
 
 def draw(
-    pose: str, c: FigureColors, expression: str, sid: str, *, outfit: str = "tee", hair: str = "short", f_head: int = 1
+    pose: str,
+    c: FigureColors,
+    expression: str,
+    sid: str,
+    *,
+    outfit: str = "tee",
+    hair: str = "short",
+    f_head: int = 1,
+    accessory: str | None = None,
+    prop: str | None = None,
+    gaze: str = "ahead",
+    view: str = "front",
+    bare: bool = False,
 ) -> tuple[str, dict[str, Point]]:
+    """One line-art person. ``view`` ``three_quarter`` turns the body toward the side it faces (a narrower torso, the
+    face further round), for close-ups."""
+    suit = accessory == "space_suit"
+    glove: str | None = None
+    if suit:
+        c = c.with_(shirt=SUIT, pants="#e3e7ef", shoes="#8f97a8")
+        outfit, glove = "jacket", "#e3e7ef"
     back_arm, front_arm = ARMS[pose]
-    sb: Point = (-SHOULDER_X, SHOULDER_Y)
-    sf: Point = (SHOULDER_X, SHOULDER_Y)
+    seated = pose in SEATED
+    drop = SEAT_DROP if seated else 0.0
+    narrow = view == "three_quarter"
+    sb: Point = (-(SHOULDER_X - 3.0 if narrow else SHOULDER_X), SHOULDER_Y)
+    sf: Point = (SHOULDER_X - 2.5 if narrow else SHOULDER_X, SHOULDER_Y)
     anchors: dict[str, Point] = {"head": HEAD, "top": (0.0, -190.0)}
-    out = [_defs(c, outfit, sid), shadow(34, c.ink)]
-    prop = ""
+    desk = ""
     if pose == "laptop":
-        prop, kb = desk_laptop(c, 28, -98, 64, W)
+        desk, kb = desk_laptop(c, 28, -98, 64, W)
         front_arm = Arm(kb, front_arm.bend, front_arm.hand, front_arm.hand_rot)
         anchors["screen"] = (78.0, -120.0)
     back_markup = ""
     if back_arm is not None:
-        back_markup, bh, _ = _arm(sb, back_arm, c, outfit, sid)
+        back_markup, bh, _ = _arm(sb, back_arm, c, outfit, sid, glove=glove)
         anchors["back_hand"] = bh
-    front_markup, fh, lens = _arm(sf, front_arm, c, outfit, sid)
+    front_markup, fh, lens = _arm(sf, front_arm, c, outfit, sid, prop=prop, glove=glove)
     anchors["hand"] = fh
     if front_arm.hand == "flashlight":
         anchors["lens"] = lens
-    out.append(_legs(pose, c, outfit))
+    if prop == "sign" and front_arm.hand not in OWN_PROP:
+        anchors["sign"] = (fh[0], fh[1] - 51.0)
+    torso = _dress_torso_seated(c, sid) if outfit == "dress" and seated else _torso(c, outfit, sid)
+    if suit:
+        torso += _chest_panel(c)
+    if narrow:
+        torso = f'<g transform="translate(-1.5 0) scale(0.88 1)">{torso}</g>'
+    upper = [_backpack(c) if suit else ""]
     if pose not in CROSSED:
-        out.append(back_markup)
-    out.append(f'<rect x="-6" y="-142" width="12" height="13" fill="{c.skin}" stroke="{c.ink}" stroke-width="{fmt(W)}"/>')
-    out.append(_torso(c, outfit, sid))
-    out.append(_head(c, f_head, hair, outfit, expression, sid))
+        upper.append(back_markup)
+    upper.append(f'<rect x="-6" y="-142" width="12" height="13" fill="{c.skin}" stroke="{c.ink}" stroke-width="{fmt(W)}"/>')
+    upper.append(torso)
+    upper.append(_head(c, f_head, hair, outfit, expression, sid, accessory=accessory, gaze=gaze, turn=8.0 if narrow else 5.0))
     if pose in CROSSED:
-        out.append(back_markup)
-    out.append(prop)
-    out.append(front_markup)
+        upper.append(back_markup)
+    upper.append(desk)
+    upper.append(front_markup)
+    body = "".join(upper)
+    if drop:
+        body = f'<g transform="translate(0 {fmt(drop)})">{body}</g>'
+        anchors = {k: (x, y + drop) for k, (x, y) in anchors.items()}
+    # ``bare`` leaves out the seat, the table and the ground shadow, for a scene that has its own furniture.
+    out = [_defs(c, outfit, sid), "" if bare else shadow(34, c.ink)]
+    if seated and not bare:
+        out.append(_stool(c))
+    figure = _legs(pose, c, outfit)
+    if pose == "sitting_at_table":
+        figure += "" if bare else _table(c)
+        anchors["table"] = (TABLE[0] + 8.0, TABLE[1])
+    figure += body
+    if pose == "floating":
+        figure = f'<g transform="{FLOAT}">{figure}</g>'
+        turned = {k: local_to_world((0.0, -100.0), -8, (x, y + 100.0)) for k, (x, y) in anchors.items()}
+        anchors = {k: (x, y - 6.0) for k, (x, y) in turned.items()}
+    elif pose == "reaching":
+        figure = f'<g transform="rotate(5 0 0)">{figure}</g>'
+        anchors = {k: local_to_world((0.0, 0.0), 5, v) for k, v in anchors.items()}
+    out.append(figure)
     return "".join(out), anchors

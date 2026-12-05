@@ -64,6 +64,8 @@ PAINT_SETTINGS: dict[str, str] = {
     "hide_the_pain": "desk_window",
 }
 
+SETTING_BLUR = 1.1  # pixels, on the 4x enlargement: enough to hide resampling, not enough to lose the place
+
 _root: Path | None = None
 
 
@@ -96,10 +98,11 @@ def _setting_uri(name: str, root: str) -> str:
             tile = img.convert("RGB").crop(SETTINGS[name])
     except OSError:
         return ""
-    # Enlarged paintings look soft, so lean into it: a gentle blur and a touch less contrast reads as depth of field,
-    # which keeps the eye on the crisp cast and the words in front.
-    tile = tile.resize((tile.width * 4, tile.height * 4), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(3))
-    tile = ImageEnhance.Contrast(tile).enhance(0.92)
+    # The setting is half of what makes a meme recognizable, so it has to read as a place: the chair, the mug, the
+    # crates. Enlarging softens a small tile already; a light blur only hides the resampling, and a touch more color
+    # keeps it from going grey behind the crisp cast and the words in front.
+    tile = tile.resize((tile.width * 4, tile.height * 4), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(SETTING_BLUR))
+    tile = ImageEnhance.Color(tile).enhance(1.06)
     buf = io.BytesIO()
     tile.save(buf, format="PNG", optimize=True)
     return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()
@@ -128,7 +131,9 @@ def _setting_png(name: str, root: str) -> bytes | None:
     return buf.getvalue()
 
 
-def image_svg(uri: str, box: tuple[float, float, float, float]) -> str:
-    """The painted setting filling ``box`` (cropped to cover it, never stretched)."""
+def image_svg(uri: str, box: tuple[float, float, float, float], *, flip: bool = False) -> str:
+    """The painted setting filling ``box`` (cropped to cover it, never stretched); ``flip`` mirrors it left to right
+    when the staging needs the furniture on the other side."""
     x, y, w, h = box
-    return f'<image href="{uri}" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" preserveAspectRatio="xMidYMid slice"/>'
+    image = f'<image href="{uri}" x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" preserveAspectRatio="xMidYMid slice"/>'
+    return f'<g transform="translate({2 * x + w:.1f} 0) scale(-1 1)">{image}</g>' if flip else image
