@@ -76,11 +76,11 @@ def diagram_quality(provider: str, spec: str) -> dict[str, Any]:
         data = json.loads(spec)
     except ValueError:
         return {}
-    items = next((data[k] for k in ("items", "options", "steps", "layers", "spokes", "quadrants", "events", "sets") if k in data), [])
+    items = next((data[k] for k in ("items", "options", "steps", "layers", "spokes", "quadrants", "events", "sets", "stages", "rows", "branches") if k in data), [])
     return {
         "template": data.get("template"),
         "items": len(items),
-        "notes": sum(1 for item in items if str(item.get("note") or "").strip()),
+        "notes": sum(1 for item in items if isinstance(item, dict) and str(item.get("note") or "").strip()),
         "highlight": data.get("highlight", data.get("winner")) is not None,
         "takeaway": str(data.get("takeaway") or ""),
         "edge_labels": len([e for e in data.get("edge_labels") or [] if e]),
