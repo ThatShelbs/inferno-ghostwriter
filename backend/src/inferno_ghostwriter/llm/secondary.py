@@ -11,6 +11,9 @@ import subprocess
 import tempfile
 import time
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -81,8 +84,29 @@ from them.
 Do not write code or files. When the image is made, reply only with the word done."""
 
 
+# The author's own prompt (Source: edit the paint prompt) is painted as written, with no art-direction pass.
+PAINT_VERBATIM = """Make exactly one image with your image generation tool from the prompt below. Use the prompt exactly as
+written: do not rewrite, shorten, extend or art-direct it, and add nothing it does not ask for.
+
+Do not write code or files. When the image is made, reply only with the word done."""
+_verbatim: ContextVar[bool] = ContextVar("paint_verbatim", default=False)
+
+
+@contextmanager
+def paint_verbatim() -> Iterator[None]:
+    """Paintings asked for inside this block are painted from the prompt as written (see ``paint_request``)."""
+    token = _verbatim.set(True)
+    try:
+        yield
+    finally:
+        _verbatim.reset(token)
+
+
 def paint_request(brief: str) -> str:
-    """What Codex is asked for one painting: art-direct the brief (the way ChatGPT does in chat), then paint it."""
+    """What Codex is asked for one painting: art-direct the brief (the way ChatGPT does in chat), then paint it. An
+    author's own prompt (``paint_verbatim``) is painted as written instead."""
+    if _verbatim.get():
+        return f"{PAINT_VERBATIM}\n\n<prompt>\n{brief.strip()}\n</prompt>"
     return f"{PAINT_DIRECTIONS}\n\n<brief>\n{brief.strip()}\n</brief>"
 
 

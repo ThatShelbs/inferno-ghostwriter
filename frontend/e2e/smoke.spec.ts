@@ -139,6 +139,37 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(opening.getByRole('status')).toHaveCount(0, { timeout: 30_000 })
   await expect(opening.getByRole('button', { name: 'Redraw', exact: true })).toBeEnabled()
 
+  // Source: what made the diagram, as a form and as JSON. A changed label is drawn again at once and kept as a version
+  const diagram = page.locator('figure').filter({ has: page.getByLabel('Actions for Diagram') })
+  const versions = diagram.getByRole('button', { name: /^Versions \(\d+\)$/ })
+  const versionsBefore = Number(((await versions.textContent()) ?? '').replace(/\D/g, ''))
+  await diagram.getByRole('button', { name: 'More', exact: true }).click()
+  await diagram.getByRole('menuitem', { name: /^Source/ }).click()
+  const sourceDialog = page.getByRole('dialog', { name: 'Source: Diagram' })
+  await expect(sourceDialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+  await sourceDialog.getByLabel('steps 1 · label').fill('Evaluate')
+  await sourceDialog.getByRole('tab', { name: 'Source' }).click()
+  await expect(sourceDialog.getByLabel('Diagram', { exact: true })).toHaveValue(/"label": "Evaluate"/)
+  await sourceDialog.getByRole('button', { name: 'Apply' }).click()
+  await expect(sourceDialog).toHaveCount(0, { timeout: 30_000 })
+  await expect(diagram.getByRole('button', { name: `Versions (${versionsBefore + 1})` })).toBeVisible()
+  await expect(diagram.getByText('New version on show.')).toBeVisible()
+  // The new label is in the source the next time it is opened
+  await diagram.getByRole('button', { name: 'More', exact: true }).click()
+  await diagram.getByRole('menuitem', { name: /^Source/ }).click()
+  await expect(sourceDialog.getByLabel('steps 1 · label')).toHaveValue('Evaluate')
+  await page.keyboard.press('Escape')
+  await expect(sourceDialog).toHaveCount(0)
+  // If the label is named in the text, the text is matched in a job; wait for it before editing more text
+  await expect(diagram.getByRole('status')).toHaveCount(0, { timeout: 30_000 })
+  // Redraw options offers Freeform (house style rules off for this image) and the image's own colors
+  await diagram.getByRole('button', { name: 'Redraw options' }).click()
+  const redrawOptions = page.getByRole('dialog', { name: 'Redraw options' })
+  await expect(redrawOptions.getByRole('switch', { name: 'Freeform' })).toHaveAttribute('aria-checked', 'false')
+  await expect(redrawOptions.getByLabel('Colors for this image (optional)')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(redrawOptions).toHaveCount(0)
+
   // References: five sources, quotes and resources worked into the post, each one redrawable
   await expect(page.getByRole('heading', { name: 'References' })).toBeVisible()
   await expect(page.getByText('5 of 5 in the post')).toBeVisible()

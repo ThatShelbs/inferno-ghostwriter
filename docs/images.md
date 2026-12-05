@@ -30,7 +30,7 @@ The judge is one model setting (`image_judge`, `model:effort`, default `opus:med
 
 ### On every card
 
-Every image has the same calm action bar (`ImageCard.tsx`) and the same ideas board (`ImageRoomDialog.tsx`). The primary row is **Ideas**, **Redraw** (with the *Redraw options* caret), **Edit** and **Versions (N)** (once there is more than one picture); everything else lives in the **More** menu (`Menu` in `components/ui.tsx`: arrow keys, Home/End, Esc returns focus to the button, theme tokens only), so the row never wraps on a phone. More holds *Next idea*, *Words*, the chart-data switch, *Rerun code* (hands-on), *Replace*, *Builds on*, *Caption*, *View full size* (a lightbox), *Download PNG*, *Download SVG* (only when the image has an SVG source: Claude SVG, a diagram template or an SVG opener; `GET /api/images/{id}/svg`, `ImageOut.has_svg`), *Move up* / *Move down* and *Remove image*. Every item carries its hint as visible text, so nothing important is tooltip-only on touch screens. The notes under the picture (why the judge picked it, what the last redraw tried, the style reference, the shape, sources) are folded into an **About this image** disclosure.
+Every image has the same calm action bar (`ImageCard.tsx`) and the same ideas board (`ImageRoomDialog.tsx`). The primary row is **Ideas**, **Redraw** (with the *Redraw options* caret), **Edit** and **Versions (N)** (once there is more than one picture); everything else lives in the **More** menu (`Menu` in `components/ui.tsx`: arrow keys, Home/End, Esc returns focus to the button, theme tokens only), so the row never wraps on a phone. More holds *Next idea*, *Words*, **Source** (see and edit what made the picture: [Source, Freeform and your own colours](#source-freeform-and-your-own-colours)), the chart-data switch, *Rerun code* (hands-on), *Replace*, *Builds on*, *Caption*, *View full size* (a lightbox), *Download PNG*, *Download SVG* (only when the image has an SVG source: Claude SVG, a diagram template, an SVG opener or an SVG you uploaded; `GET /api/images/{id}/svg`, `ImageOut.has_svg`), *Download chart spec* (a chart's Vega-Lite spec with its colours and fonts, `GET /api/images/{id}/source/file`), *Move up* / *Move down* and *Remove image*. Every item carries its hint as visible text, so nothing important is tooltip-only on touch screens. The notes under the picture (why the judge picked it, what the last redraw tried, the style reference, the shape, Freeform, its own colours, the colours you asked to keep, sources) are folded into an **About this image** disclosure.
 
 - **Remove image** (`DELETE /api/images/{id}`) takes the placeholder out of the text as an `image` revision and drops the slot; the revision keeps the image's row and slot (`removed_image`), and its files stay, so the card's Undo (or restoring that revision) brings it back exactly. The opening image and the closing meme cannot be removed. Later images that built on it stop building on it.
 - **Move up / Move down** (`POST /api/images/{id}/move`, `{direction}`) moves the placeholder to the previous or next safe break (`writer/add_image.move_placeholder`: never right after a heading, another image, a lead-in or a code block that has its own picture, and never past the opening image or the meme) as an `image` revision, so Undo works. A hands-on data viz stays under its code.
@@ -43,7 +43,7 @@ Every image has the same calm action bar (`ImageCard.tsx`) and the same ideas bo
   - The board **stays open** while a round or a format runs: a spinner says what is running and the new pitches appear on the same board. Every pick and round says what it costs (a picked meme: no model call; a picked idea: one design call; a new round: a pitch call, the candidates and the judge).
   - New rounds are **added** to the board (`images/board.py`, `batch`), never swapped in, so an index you see keeps its idea. The board holds 18; when full, the oldest ideas nobody drew make room.
 - **Finalists** swap the picture with no call to Claude.
-- **Redraw** is one click: the same idea, drawn better ([Redraw that improves](#redraw-that-improves)). The caret beside it opens **Redraw options**: quick steers, your own note, *Experiment with…* (pin colours, cast, staging, medium), *Critique first*, *Who makes it*, **Compare models** and the **style reference** (*make it like this*: `POST`/`DELETE /api/images/{id}/reference`, `ProjectImage.reference`, `ImageOut.reference_url`; the designer and the judge see it on every later draw; it steers the look, never the content). Remix is folded into Redraw options.
+- **Redraw** is one click: the same idea, drawn better ([Redraw that improves](#redraw-that-improves)). The caret beside it opens **Redraw options**: quick steers, your own note, *Experiment with…* (pin colours, cast, staging, medium), *Critique first*, *Who makes it*, **Compare models** and the **style reference** (*make it like this*: `POST`/`DELETE /api/images/{id}/reference`, `ProjectImage.reference`, `ImageOut.reference_url`; the designer and the judge see it on every later draw; it steers the look, never the content), **Freeform** and **Colors for this image** ([below](#source-freeform-and-your-own-colours)). Remix is folded into Redraw options. A steer or an edit instruction can be up to 2,000 characters.
 - **Undo** appears after any new version (a redraw, edit, pick, finalist swap, restore, upload or words change) and brings back the version that was on show before (`revert`, no model call). There is one restore path: *Versions* marks the version on show (`ImageHistoryOut.current`) and every restore offers the same Undo.
 - **Edit** changes the picture on show by instruction ("make the arrows orange"); the rest stays, and so do earlier edits (an edit of an edit never goes back to the original).
 - **Words** retypes the text of a code-drawn image (memes, opening templates; `PUT /api/images/{id}/words`) with no call to Claude. Numbers and sources cannot be changed this way.
@@ -346,11 +346,18 @@ One failed image never fails the post: it shows its error and a **Redraw** butto
 ## Redraw, new idea, replace, versions
 
 - **Edit**: the model gets the current design (SVG, chart spec, filled template, data-art settings or meme staging) and changes only what you describe (`POST /api/images/{id}/edit`, `prompts/image_edit.md`). Your edits are remembered (`ProjectImage.edits`) and **chain**: a second edit starts from the first one's picture, and a painting's edit tells GPT that the attached picture (not the original brief) is the starting point and lists the earlier changes that must stay (`raster.change_request(kept=)`, fed from `ProjectImage.edits` via `ArtDirection.edits`). A **Redraw steer** ("bolder") sticks the same way: it is added to `edits`, so the next redraw or edit builds on that picture instead of the original idea. A later **Redraw** builds on the edited picture and applies only the new look. Picking another idea, style or format, *Draw next idea*, a new round, or an upload starts over.
+  - **An edit keeps the image's colours.** The edit is designed in the scheme the picture was drawn in (`_edit` passes `scheme`), so an edited chart or diagram does not fall back to another ramp.
+  - **Colours you ask for are kept.** A hex colour named in an edit ("make the arrows #ff7700"), or one the edit adds that is not in the palette, is stored in `ProjectImage.kept_colors` (`houserules.named_in`, `ImageService._kept_after_edit`, at most 24). The palette snap leaves those colours alone in every later redraw (`houserules.allowed`), and the designer is told they stay. During an edit nothing is snapped at all (`houserules.editing()`), so the colour you asked for is the colour you get. Rethinking the idea or picking another one clears them; the card lists them under *About this image*.
+  - **Each finalist has its own edits.** Picking a finalist no longer wipes what you asked for: an edit is stored with the finalist it changed (`_refreshed_finalists`, `FINALIST_FIELDS` plus `edits` and `kept_colors`), and picking a finalist brings back that finalist's own chain.
+  - **A painting you edited is redrawn from the picture.** A Redraw of an edited painting attaches the picture on show (`raster.starting_from`) and tells GPT it is the starting point and which changes stay, instead of painting the original brief again.
+  - A redraw's steer reaches every drawing prompt, the opening image's drawn styles included.
 - **Redraw**: makes the image better, not just different. See below.
 - **Draw next idea**: the next untried pitch, or a new round once all are used.
 - **Builds on**: draw this image from an earlier one (a drawn image or your upload) so both share data, colours and shapes. See *Images that build on each other*.
 - **Replace**: upload your own image (PNG, JPEG, WebP, ...; converted to PNG). It is on show at once; a job then reads it (one vision call, `ImageService.describe_upload`, `prompts/image_describe.md`, `ImageDescription`) so its alt text fits and the text around it can follow (see *Text that follows the image*). The upload clears the old finalists and twist; the board keeps its pitches (none is "on show") and has no *Words*. Your picture stays fully usable (`ImageService._adopt`, one call):
-  - **Edit** and **Redraw** recreate it from the picture itself. With ChatGPT signed in, an illustration, icon, opening image or meme is changed directly by GPT image generation (shown the upload). Otherwise Claude redraws it as SVG, or a chart as Vega-Lite with the values read off the picture (`prompts/image_adopt.md`), in the post's colours. From then on it is a normal drawn image.
+  - **An SVG you upload stays an SVG.** Its sanitized source is kept beside the PNG (`ProjectImage.upload_svg`, in `HISTORY_FIELDS`), so *Source* shows and edits it, *Download SVG* gives it back, and **Edit** changes that SVG (one design call) instead of redrawing the picture from its pixels; the result is a normal `claude-svg` drawing.
+  - **Edit** on any other upload changes the pixels when ChatGPT may paint (signed in, painting not ruled out): GPT is shown your picture and told this is an edit of it, not a new picture, whatever the image's kind. Without ChatGPT, Claude recreates it with the change as SVG, or a chart as Vega-Lite with the values read off the picture (`prompts/image_adopt.md`), in the post's colours.
+  - **Redraw** recreates it from the picture itself in this post's style: GPT paints an illustration, icon, opening image or meme (shown the upload); otherwise Claude redraws it as above. From then on it is a normal drawn image.
   - **Builds on** may use it as the base: the later image is shown your picture.
 - **Versions** (a button on the card): every picture the image has had, newest first, each saying how it was made (`ImageHistoryOut.how`, e.g. "Edit: bolder arrows · ChatGPT", "Idea: …", "Runner-up: …"). Nothing is ever lost: the finalists of a run that were not put on show are kept as **runner-ups** (`runner_up`; `ImageService._new_versions`, which also never stores one file twice), and when the post is written again each slot keeps the versions drawn for its earlier drafts (`earlier_draft`; `writer/pipeline._create_image_rows`, up to `MAX_EARLIER_VERSIONS`). Click one to put it back on show; *Undo* goes back.
 
@@ -359,6 +366,54 @@ One failed image never fails the post: it shows its error and a **Redraw** butto
 Every image dialog (Ideas, Redraw options, Edit, Image studio) has the same **Who makes it** choice (`lib/makers.ts`), which lists every way to make the picture and greys out the ones that need a model you have not signed in to (with *Sign in under Settings → Optional models*): *Auto* (Settings → Image work decide), *Claude designs, code draws*, *ChatGPT paints it*, *ChatGPT designs, code draws*, *Gemini designs, code draws* and *Gemini pitches, ChatGPT paints*. Painting is only offered for kinds GPT can paint (opening image, meme, illustration, icon). Each choice is two fields on the request: `model` (who pitches and designs; `auto|claude|codex|gemini`) and `medium` (`auto|paint|draw`; `config.ImageMedium`, set with `llm.router.image_model(model, medium)`, read by `raster.use_native` and `router.painting_refused`). The judge stays as set in Settings, so no model grades its own work alone.
 
 **Compare models** (Redraw options): tick two or more choices and the same idea is drawn once with each, from the same starting picture, with no critique and no twist (`RedrawIn.compare`, `ImageService.compare`). The results sit side by side under the image as finalists labelled by who made them (`choice_label`), and each is also a version.
+
+## Source, Freeform and your own colours
+
+Three tools for the moment the app's choices are not yours. They work on every image and each can be undone.
+
+### Source: see and edit what made the picture
+
+**More → Source** opens what the picture on show was made from, the brief, and what the judge said (`SourceDialog.tsx`, `lib/source.ts`, `GET /api/images/{id}/source` → `ImageSourceOut`; `ImageOut.source` says what kind it is, `service.source_of` is the only place that decides).
+
+| The picture | Its source | What Apply does |
+| --- | --- | --- |
+| Claude drawing (illustration, icon, screenshot, visual-metaphor or receipt opener, freehand diagram), an SVG you uploaded | the SVG (`svg`) | sanitized and rendered exactly as written: no colour snap, no lint, words allowed |
+| Chart | the Vega-Lite spec (`vega`) | the same preparation as a designed chart: inline data only, the post's colours and fonts, the Illustrative-data label |
+| Diagram template | the filled `DiagramDesign` (`diagram`) | validated and laid out by code |
+| Data-art opener | the `DataArtSpec` dials (`art`) | validated and drawn by the engine |
+| Template opener (big number, versus, framework, data chart, cheat sheet) | the `OpeningBuild` (`template`) | validated, laid out by code, numbers fact-checked as always |
+| Code-drawn meme | words, cast and panel picks (`meme`) | validated against the format and drawn by code |
+| GPT painting | the prompt it was painted from (`paint_prompt`) | painted from your words **verbatim**: no art direction pass, no style sheets (`llm.secondary.paint_verbatim`), in a job |
+
+A Real-data chart has no Source: its source is the code in the post (*Edit code*, *Rerun code*).
+
+- **No model call** for anything code draws: `PUT /api/images/{id}/source` (`ImageSourceIn`: `text`, `palette`) validates, draws and answers with the new image at once. A source that is not valid is a 422 whose message says where and why (*pipeline.steps: List should have at least 3 items*); it is shown beside the editor, what you typed stays, and nothing is changed. A chart with no inline rows, a missing `mark`, or data loaded from a URL is refused the same way.
+- **A form for diagrams and charts.** The dialog opens on *Form* (every label, note and number of a diagram; a chart's titles and its data table) with *Source* beside it for the JSON; both edit the same text. Drawings, memes, layouts and prompts open on the text itself. A minified SVG is shown one element per line (`service._readable_svg` adds line breaks between tags, never inside text).
+- **A version like any other.** The picture you had stays in *Versions* (the new one is labelled *Edited source*) and the card's **Undo** brings it back. When what the picture shows changed, the text around it follows ([Text that follows the image](#text-that-follows-the-image)). The request is refused (409) while the image is being drawn.
+- **A hand edit sticks.** It joins the image's edits (`service.HAND_EDIT`), so a later Redraw builds on the design you edited, and colours you put into an SVG by hand are kept (`kept_colors`). A painting's new prompt replaces the brief, so earlier edits end there.
+- **The brief** (`ImageOut.prompt`, `PATCH /api/images/{id}`) is editable in the same dialog with its own *Save brief*: new pitches are made from it, and saving it changes no picture. The **judge's score**, what it read the picture as, and the fix it asked for (which the next Redraw applies) sit on top.
+- **Download** (`GET /api/images/{id}/source/file`): the SVG, the chart as a themed `.vl.json` that opens in any Vega editor, a diagram, layout or meme as JSON, a painting's prompt as text.
+
+### Freeform: the house style rules off for one image
+
+A switch in **Redraw options** and **Edit** (`FreeformSwitch` in `ImageRules.tsx`; `RedrawIn.freeform`, `ImageEditIn.freeform`, stored as `ProjectImage.freeform`, which stays on for that image until you turn it off). The rules live in one place, `images/houserules.py` (a context variable set per image in `ImageService.create`), and everything that enforces a house rule asks it:
+
+| House rule | With Freeform |
+| --- | --- |
+| Model SVG is snapped to the palette (`snap_svg`) | no snap: any colour |
+| A shape budget per kind (`lint`) | 1,500 shapes (`FREEFORM_SHAPES`) |
+| No words in a drawing; text only in the centre band | words allowed, anywhere |
+| Characters only from the figure library; people or dogs only | any character, drawn freehand |
+| A diagram is one of the code templates | an Edit may redraw it freehand as SVG |
+| The opening image is 16:9 | a drawn (SVG) opener may take 3:2, 1:1 or 4:5 (*Shape*) |
+| The judge marks down what breaks the house style | the judge is told the rules are off (`FREEFORM_JUDGE`) and judges only whether the picture makes its point |
+| A painting's brief carries the house look and rules | it carries `raster.FREEFORM_RULES` instead |
+
+Every pitching room is told the same in one line (`FREEFORM_PITCH`). What Freeform never turns off, because it is not style: SVG sanitizing, never running model code, the fact check on a data opener's numbers, and the Illustrative-data label on a chart of made-up values. Freeform is kept with each version, so Undo brings back the rules the earlier picture was drawn under.
+
+### Colors for this image
+
+A field in **Redraw options** and in **Source**: three to eight hex colours (`RedrawIn.palette`, `ImageSourceIn.palette`, `ProjectImage.palette`, validated by `houserules.normalize`; a bad list is a 422). The image is drawn in them from then on, with or without Freeform, over the post's brand kit (`ImageService._kit`); an empty list goes back to the post's colours. Where code colours the picture (a chart, a diagram, data art, an opening layout, a code-drawn meme) *Source → Apply* redraws it in them at once with no model call (a version labelled *New colors*); a drawing or painting takes them at its next Redraw or Edit. The colours belong to the version: restoring an earlier version restores the colours it had.
 
 ## Image studio: steer every image in one place
 
@@ -479,7 +534,7 @@ Each run writes a contact sheet with the finalists, the judge's readings, scores
 uv run python scripts/usage_report.py --actions   # free: every card action once on a demo post, through the real API
 ```
 
-It prints the model calls each card action makes (Redraw, Redraw options, each Ideas action, Edit, Words, finalist pick, Replace, editing and redrawing an upload, Builds on, Undo). Run it before and after a change that touches the image flow. `tests/api/test_image_actions.py` pins the budgets that matter:
+It prints the model calls each card action makes (Redraw, Redraw options, each Ideas action, Edit, Words, Source, a Freeform redraw, finalist pick, Replace, editing and redrawing an upload, Builds on, Undo). Run it before and after a change that touches the image flow. `tests/api/test_image_actions.py` pins the budgets that matter:
 
 - a picked meme idea makes no drawing call, and a picked in-body idea makes one
 - a plain Redraw makes no text call
@@ -487,6 +542,8 @@ It prints the model calls each card action makes (Redraw, Redraw options, each I
 - editing or redrawing an upload takes one call
 - every room ranks its pitches (one text call) and judges what it draws, even a single picture (one vision call); a refined winner costs one more small vision call
 - Replace reads the picture once (one vision call) and checks the text at most once
+
+`tests/api/test_image_source.py` pins the rest: applying a hand-edited source or new colours to a code-drawn picture makes no model call (only the text check when what it shows changed), a painting's prompt is painted once as written, and an Edit of an uploaded SVG or photo takes one call.
 
 ## The kind table
 

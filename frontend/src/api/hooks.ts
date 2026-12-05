@@ -41,6 +41,7 @@ import type {
   ImageOut,
   ImagePrioritiesIn,
   ImagePrioritiesOut,
+  ImageSourceOut,
   RedrawAllIn,
   InterviewAnswer,
   InterviewQuestionOut,
@@ -100,6 +101,7 @@ export const keys = {
   project: (id: number) => ['projects', id] as const,
   imageJobs: (projectId: number) => ['projects', projectId, 'image-jobs'] as const,
   imageFormats: (room: string, kind: string) => ['image-formats', room, kind] as const,
+  imageSource: (imageId: number, shown: string) => ['images', imageId, 'source', shown] as const,
   remixOptions: ['remix-options'] as const,
   imagePriorities: (projectId: number) => ['image-priorities', projectId] as const,
   openingStyles: ['opening-styles'] as const,
@@ -763,6 +765,23 @@ export interface RedrawPicks {
   conceptEdit?: { hook?: string; concept?: string; words?: string[] }
   /** The shape of an in-body image ('' = its kind's own); left out, it keeps the shape it has. */
   aspect?: NonNullable<RedrawIn['aspect']>
+  /** Freeform: turn the house style rules off (or back on) for this image from now on; left out, it keeps what it has. */
+  freeform?: boolean
+  /** This image's own colors from now on (3-8 hex; empty = the post's); left out, it keeps what it has. */
+  palette?: string[]
+}
+
+/**
+ * What made the picture on show (its SVG, chart spec, diagram, meme words or painting prompt), with the brief and the
+ * judge's notes. `shown` is the picture's URL: a new version has a new source.
+ */
+export function useImageSource(imageId: number, shown: string, enabled = true) {
+  return useQuery({
+    queryKey: keys.imageSource(imageId, shown),
+    queryFn: () => api.get<ImageSourceOut>(`/api/images/${imageId}/source`),
+    enabled,
+    staleTime: 0,
+  })
 }
 
 /**
@@ -811,7 +830,21 @@ export function useImageMutations(projectId: number) {
           pitch_hook: picks.pitchHook ?? null,
           concept_edit: picks.conceptEdit ?? null,
           aspect: picks.aspect ?? null,
+          freeform: picks.freeform ?? null,
+          palette: picks.palette ?? null,
         }),
+    }),
+    /**
+     * Change a picture by hand: its source, its own colors, or both. Code-drawn pictures come back redrawn at once (no
+     * model call); a painting's prompt starts a job (`job_id`). A refused source is an error that says what is wrong.
+     */
+    source: useMutation({
+      mutationFn: ({ id, text, palette }: { id: number; text: string | null; palette: string[] | null }) =>
+        api.put<ImageOut>(`/api/images/${id}/source`, { text, palette }),
+      onSuccess: () => {
+        void refresh()
+        void watchJobs()
+      },
     }),
     /** Take an in-body image out of the post (one undo point in the text history; restoring it brings the image back). */
     remove: useMutation({
@@ -859,8 +892,8 @@ export function useImageMutations(projectId: number) {
     }),
     /** Change an image as described ("make the arrows orange"), keeping the rest of it. */
     edit: useMutation({
-      mutationFn: ({ id, instruction, model }: { id: number; instruction: string; model?: Maker }) =>
-        api.post<JobOut>(`/api/images/${id}/edit`, { instruction, ...makerRequest(model ?? 'auto') }),
+      mutationFn: ({ id, instruction, model, freeform }: { id: number; instruction: string; model?: Maker; freeform?: boolean }) =>
+        api.post<JobOut>(`/api/images/${id}/edit`, { instruction, ...makerRequest(model ?? 'auto'), freeform: freeform ?? null }),
     }),
     /** Attach a style reference ("make it like this"); the designer and the judge see it on every draw of this image. */
     setReference: useMutation({
@@ -885,7 +918,8 @@ export function useImageMutations(projectId: number) {
       onSuccess: refresh,
     }),
     update: useMutation({
-      mutationFn: ({ id, ...body }: { id: number; caption?: string; alt?: string; credit?: string }) => api.patch<ImageOut>(`/api/images/${id}`, body),
+      mutationFn: ({ id, ...body }: { id: number; caption?: string; alt?: string; credit?: string; prompt?: string }) =>
+        api.patch<ImageOut>(`/api/images/${id}`, body),
       onSuccess: refresh,
     }),
   }

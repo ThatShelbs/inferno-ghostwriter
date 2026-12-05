@@ -169,7 +169,7 @@ export function roundRequest(ask: RoundAsk): { note: string; format: string | nu
   if (ask.formats.length > 1) parts.push(`Pitch only in these formats: ${ask.formats.map((f) => f.label).join(', ')}`)
   parts.push(...ask.steers)
   if (ask.text.trim()) parts.push(ask.text.trim())
-  return { note: parts.join('; ').slice(0, 500), format: ask.formats.length === 1 ? ask.formats[0].id : null }
+  return { note: parts.join('; ').slice(0, 2000), format: ask.formats.length === 1 ? ask.formats[0].id : null }
 }
 
 /** What the room will consider, in one line under the button. */

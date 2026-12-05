@@ -158,7 +158,7 @@ export function ImageStudio({
                       <Textarea
                         id="studio-note"
                         rows={2}
-                        maxLength={500}
+                        maxLength={2000}
                         value={note}
                         onChange={(e) => setNote(e.target.value)}
                         placeholder="More like a subway map, fewer words…"
@@ -514,7 +514,7 @@ function SlotRow({
           ))}
           <div className="sm:col-span-3">
             <Field label="A note for this image only" htmlFor={`${id}-note`} hint="Replaces the feedback above for this image.">
-              <Input id={`${id}-note`} maxLength={500} value={draft.note} onChange={(e) => onChange({ note: e.target.value })} />
+              <Input id={`${id}-note`} maxLength={2000} value={draft.note} onChange={(e) => onChange({ note: e.target.value })} />
             </Field>
           </div>
         </div>

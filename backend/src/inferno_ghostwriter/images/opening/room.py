@@ -32,7 +32,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from inferno_ghostwriter.config import Settings, fanout
-from inferno_ghostwriter.images import board, casting, medium, paint_refs, raster
+from inferno_ghostwriter.images import board, casting, houserules, medium, paint_refs, raster
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -446,6 +446,8 @@ class OpeningRoom:
                 tried_now = set(state.get("tried_parallel", []))
                 order = [i for i in order if i not in tried and i not in tried_now]
         plan = await self.paint_plan(ctx) if order else set()
+        # A redraw's steer in the author's words reaches the drawing itself (it used to reach only pitches and paintings).
+        steer = f"\nThe author asked for this in the redraw: {art.note.strip()}\n" if redraw and art.note.strip() else ""
         for attempt, i in enumerate(order[:MAX_BUILDS]):
             concept = load_concepts(state)[i]
             tried.add(i)
@@ -458,7 +460,7 @@ class OpeningRoom:
                 redraw=redraw and attempt == 0,
                 usage=usage,
                 meme_format=meme_format if attempt == 0 else None,
-                fix=self._edited_note(state, concept, art) if redraw and attempt == 0 and i == state.get("chosen") else "",
+                fix=(self._edited_note(state, concept, art) if redraw and attempt == 0 and i == state.get("chosen") else "") + steer,
                 keep_research=bool(art.edits),
                 paint=concept.style in plan,
             )
@@ -796,18 +798,7 @@ class OpeningRoom:
         if template is None:
             raise ImageProviderError("This opening image has no words to retype.")
         build = templates.apply_words(OpeningBuild.model_validate(state["build"]), words)
-        if BY_ID[template.style].needs_data:
-            research = state.get("research") or {}
-            problems = facts.check(
-                build,
-                research=str(research.get("text", "")),
-                citations=[Citation(**c) for c in research.get("citations", [])],
-                post=str(state.get("post_numbers", "")),
-                steps=template.id == "waterfall",
-                percent=build.unit.strip() == "%",
-            )
-            if problems:
-                raise ImageProviderError("New words cannot add numbers that were not researched: " + " ".join(problems[:2]))
+        self._check_numbers(state, template, build, "New words")
         sch = scheme_of(state, art.palette)
         if state.get("medium") == "raster" and template.style == "cheat_sheet":
             note = "Replace the words with the ones quoted above, each in its place; keep the picture otherwise exactly as it is."
@@ -820,10 +811,40 @@ class OpeningRoom:
                     "GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let code draw it."
                 )
             return self._finish(state, painted)
-        png, width, height = templates.draw(template, build, art.palette, sch)
+        return self._drawn_build(state, template, build, art)
+
+    @staticmethod
+    def _check_numbers(state: dict[str, Any], template: templates.Template, build: OpeningBuild, what: str) -> None:
+        """A data opener never prints a number that was not researched, however its words were changed."""
+        if not BY_ID[template.style].needs_data:
+            return
+        research = state.get("research") or {}
+        problems = facts.check(
+            build,
+            research=str(research.get("text", "")),
+            citations=[Citation(**c) for c in research.get("citations", [])],
+            post=str(state.get("post_numbers", "")),
+            steps=template.id == "waterfall",
+            percent=build.unit.strip() == "%",
+        )
+        if problems:
+            raise ImageProviderError(f"{what} cannot add numbers that were not researched: " + " ".join(problems[:2]))
+
+    def _drawn_build(self, state: dict[str, Any], template: templates.Template, build: OpeningBuild, art: ArtDirection) -> OpeningResult:
+        png, width, height = templates.draw(template, build, art.palette, scheme_of(state, art.palette))
         state["build"] = build.model_dump()
         caption = self._caption(build.caption, build)
         return OpeningResult(png, width, height, "claude-opening", json.dumps(state), build.alt, caption)
+
+    def redraw_build(self, spec: str, build: OpeningBuild, art: ArtDirection) -> OpeningResult:
+        """Draw a code-drawn opening image again from a build the author edited by hand (Source): no model call, and
+        the same fact check as retyped words."""
+        state = load_state(spec)
+        template = templates.get_template(str((state or {}).get("template", "")))
+        if state is None or template is None:
+            raise ImageProviderError("This opening image has no layout to edit.")
+        self._check_numbers(state, template, build, "An edited layout")
+        return self._drawn_build(state, template, build, art)
 
     def with_meme(self, spec: str, meme: MemeResult) -> OpeningResult:
         """Store a changed opening meme (retyped words, another pitch) back into the opening state."""
@@ -1308,15 +1329,15 @@ class OpeningRoom:
 
         def draw(made: SvgSpec, last: bool) -> tuple[bytes, int, int]:
             # Free checks first (stray marks, dead references, text out of the crop band), and colors snapped to the scheme.
-            report = lint(
-                made.svg, size=(1600, 900), allowed_colors=sch.allowed, safe_band=(SAFE_TOP, SAFE_BOTTOM), what="the opening image"
-            )
+            # (The author's kept colors pass the snap; Freeform and an edit being drawn are not snapped: houserules.)
+            colors = houserules.allowed(sch.allowed)
+            report = lint(made.svg, size=(1600, 900), allowed_colors=colors, safe_band=(SAFE_TOP, SAFE_BOTTOM), what="the opening image")
             if report.problems and not last:
                 raise ImageProviderError("\n".join(report.problems))
             # Library figures are added after the color snap, so skin and hair keep their natural tones.
             made.svg = inject_figures(report.svg, FigureColors.from_scheme(sch))
             png, width, height = svg_to_png(made.svg, width=1600)
-            if not _png_aspect_ok(width, height):
+            if not _png_aspect_ok(width, height) and not houserules.freeform():  # Freeform lifts the 16:9 lock
                 raise ImageProviderError("Use viewBox `0 0 1600 900`: the opening image must be 16:9.")
             return png, width, height
 

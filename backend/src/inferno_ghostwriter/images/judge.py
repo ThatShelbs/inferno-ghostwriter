@@ -30,6 +30,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
+from inferno_ghostwriter.images import houserules
 from inferno_ghostwriter.images.base import feed_strip, thumbnail_png
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, T, UsageSink
@@ -78,7 +79,11 @@ def painted_kinds(kinds: Sequence[str], painted: Sequence[bool]) -> list[str]:
 
 
 def criteria_for(kinds: Sequence[str]) -> str:
-    """The kind-specific criteria for the kinds on the sheet ('' when none has any)."""
+    """The kind-specific criteria for the kinds on the sheet ('' when none has any). A Freeform image (the author
+    turned the house style rules off) is judged without them, except the checks on GPT's lettering and artifacts."""
+    if houserules.freeform():
+        painted = f"- {KIND_CRITERIA['painted']}\n" if "painted" in kinds else ""
+        return f"{houserules.FREEFORM_JUDGE}\n{painted}"
     lines = list(dict.fromkeys(KIND_CRITERIA[k] for k in kinds if k in KIND_CRITERIA))
     if not lines:
         return ""

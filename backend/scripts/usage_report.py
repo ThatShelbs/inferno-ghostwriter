@@ -255,6 +255,22 @@ def run_actions() -> list[dict[str, Any]]:
             if len(finalists) > 1:
                 act("Finalist pick", "POST", f"/api/images/{image('hero')['id']}/pick", json={"index": 1})
             act("Words (meme)", "PUT", f"/api/images/{meme['id']}/words", json={"words": {"top": "Retyped"}})
+            chart = next((i for i in client.get(f"/api/projects/{project_id}").json()["images"] if i["kind"] == "chart"), None)
+            if chart is not None:
+                spec = json.loads(client.get(f"/api/images/{chart['id']}/source").json()["text"])
+                act(
+                    "Source: apply an edited chart",
+                    "PUT",
+                    f"/api/images/{chart['id']}/source",
+                    json={"text": json.dumps({**spec, "title": "Retitled"})},
+                )
+                act(
+                    "Source: its own colors",
+                    "PUT",
+                    f"/api/images/{chart['id']}/source",
+                    json={"palette": ["#0b3954", "#087e8b", "#bfd7ea"]},
+                )
+                act("Redraw with Freeform", "POST", f"/api/images/{chart['id']}/redraw", json={"freeform": True})
             act("Replace (upload)", "POST", f"/api/images/{body['id']}/upload", files={"file": ("mine.png", png_bytes(), "image/png")})
             act("Edit an upload", "POST", f"/api/images/{body['id']}/edit", json={"instruction": "Make it cleaner"})
             act("Redraw an upload", "POST", f"/api/images/{body['id']}/upload", files={"file": ("mine.png", png_bytes(), "image/png")})
