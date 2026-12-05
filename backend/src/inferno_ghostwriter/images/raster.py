@@ -38,7 +38,7 @@ from inferno_ghostwriter.images.palettes import DARK_SURFACES, LIGHT_SURFACES, S
 from inferno_ghostwriter.images.palettes import scheme as make_scheme
 from inferno_ghostwriter.llm import LLM, LLMError
 from inferno_ghostwriter.llm.base import UsageSink
-from inferno_ghostwriter.llm.router import can_paint, chosen_image_model
+from inferno_ghostwriter.llm.router import can_paint, chosen_image_model, chosen_medium
 
 PROVIDER = "gpt-image"
 TOOL_LABEL = "GPT image generation (ChatGPT)"
@@ -212,13 +212,15 @@ def _roll(seed: str) -> float:
 async def use_native(llm: LLM, settings: Settings, seed: str, kind: PaintKind = "illustration") -> bool:
     """Whether this slot is generated natively by GPT instead of drawn by code. Never both for one candidate.
 
-    False without a signed-in GPT (Claude-only behaves as always). An author's per-image choice of ChatGPT forces
-    it; Claude or Gemini (``can_paint`` is then off) force a drawing. Otherwise the kind's share (``share_for``) of
+    False without a signed-in GPT (Claude-only behaves as always). An author's per-image choice of "painted" (or of
+    ChatGPT with no medium chosen) forces it; "drawn", or Claude or Gemini with no medium chosen (``can_paint`` is
+    then off), force a drawing. Otherwise the kind's share (``share_for``) of
     the eligible slots are native, picked by a stable hash of ``seed`` and the redraw round (``paint_round``).
     """
     if not await can_paint(llm):
         return False
-    if chosen_image_model() == "codex":
+    medium = chosen_medium()
+    if medium == "paint" or (chosen_image_model() == "codex" and medium in (None, "auto")):
         return True
     share = share_for(settings, kind)
     attempt = _round.get()
@@ -331,17 +333,28 @@ def change_request(
     current: bytes | None = None,
     reference: bytes | None = None,
     library: Sequence[Attachment] = (),
+    kept: Sequence[str] = (),
 ) -> tuple[str, list[Attachment]]:
     """The brief to send and the pictures to show for one painting.
 
     With ``note`` and ``current`` (an edit, the judge's fix, new words) GPT changes the current picture and keeps the
     rest: it sees that picture first, then the author's style reference if any (never the library: the picture already
     carries the style). Otherwise ``note`` (a redraw's twist) is added to the brief and GPT sees the author's reference,
-    then the library's style sheets."""
+    then the library's style sheets.
+
+    ``kept`` are the author's earlier changes (an edit of an edit): the current picture already shows them, so the
+    brief (which describes the picture before them) must not undo them."""
     note = note.strip()
     author = [Attachment(reference, "author_style", "author reference")] if reference is not None else []
     if note and current is not None:
-        text = f"{base}\nChange: change the current picture as follows and keep everything else exactly as it is: {note}"
+        earlier = [k.strip() for k in kept if k.strip() and k.strip() != note]
+        already = (
+            "\nThe attached current picture is the starting point, not the brief above: it already includes these earlier "
+            "changes, and every one of them stays: " + "; ".join(earlier) + "."
+            if earlier
+            else "\nThe attached current picture is the starting point: where it differs from the brief above, the picture wins."
+        )
+        text = f"{base}{already}\nChange: change the current picture as follows and keep everything else exactly as it is: {note}"
         return text, [Attachment(current, "current", "current picture"), *author][:MAX_ATTACHED]
     text = f"{base}\nRedraw note: {note}" if note else base
     return text, [*author, *library][:MAX_ATTACHED]

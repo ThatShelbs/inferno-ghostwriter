@@ -1157,7 +1157,7 @@ class OpeningRoom:
         brief, look, kind, seed = self._paint_brief(concept, ctx, art, sch, build)
         base = prompt or brief
         library = paint_refs.for_painting(self.settings, look, cast_kind=kind, seed=seed)
-        text, shown = raster.change_request(base, note=note, current=current, reference=art.reference, library=library)
+        text, shown = raster.change_request(base, note=note, current=current, reference=art.reference, library=library, kept=art.edits)
         painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
         if painted is None:
             return None

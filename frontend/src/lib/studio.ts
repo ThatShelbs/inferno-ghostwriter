@@ -1,4 +1,4 @@
-import type { ImageRoute } from '../api/hooks'
+import { type Maker, makerRequest } from './makers'
 import type { ImageFormatOut, ImageOut, PriorityTagOut, RedrawAllIn, SlotPlanIn } from '../api/types.gen'
 import { kindLabel } from './imageRoom'
 
@@ -11,7 +11,7 @@ export interface SlotDraft {
   /** Look pins by remix dimension (palette, medium, cast, staging); 'auto' or missing = chosen for you. */
   look: Record<string, string>
   /** '' = the run's model. */
-  model: ImageRoute | ''
+  model: Maker | ''
   /** This slot's own steer; '' = the run's note. */
   note: string
 }
@@ -47,7 +47,7 @@ export function hasOwnChoice(draft: SlotDraft): boolean {
  */
 export function buildRequest(
   drafts: Record<number, SlotDraft>,
-  run: { fresh: boolean; note: string; model: ImageRoute; improve: boolean },
+  run: { fresh: boolean; note: string; model: Maker; improve: boolean },
   only?: number,
 ): RedrawAllIn {
   const slots: SlotPlanIn[] = []
@@ -65,11 +65,12 @@ export function buildRequest(
       next: draft.concept === NEXT,
       format: draft.concept !== KEEP && draft.concept !== NEXT ? draft.concept : null,
       tweaks: Object.keys(tweaks).length ? tweaks : null,
-      model: draft.model || null,
+      model: draft.model ? makerRequest(draft.model).model : null,
+      medium: draft.model ? makerRequest(draft.model).medium : null,
       note: draft.note.trim() || null,
     })
   }
-  return { fresh: run.fresh, note: run.note.trim(), model: run.model, improve: run.improve, slots, image_ids: ids }
+  return { fresh: run.fresh, note: run.note.trim(), ...makerRequest(run.model), improve: run.improve, slots, image_ids: ids }
 }
 
 /** How many images a run would draw, for the button label. */

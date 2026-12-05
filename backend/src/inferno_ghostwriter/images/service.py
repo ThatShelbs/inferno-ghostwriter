@@ -13,7 +13,7 @@ import logging
 import random
 import re
 import traceback
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextvars import ContextVar
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -57,7 +57,7 @@ from inferno_ghostwriter.images.signals import ProgressSink, opening_note
 from inferno_ghostwriter.images.specs import ImageDescription, SvgMemeSpec
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, UsageSink
-from inferno_ghostwriter.llm.router import lead_provider
+from inferno_ghostwriter.llm.router import chosen_image_model, chosen_medium, image_model, lead_provider
 from inferno_ghostwriter.llm.secondary import LABELS, MODEL_IDS
 from inferno_ghostwriter.prompts import render
 from inferno_ghostwriter.sandbox import Sandbox
@@ -270,6 +270,55 @@ def shown_idea(image: ProjectImage) -> str:
     return str(entry.get(key) or entry.get("concept") or "").strip()
 
 
+MODEL_LABELS = {"claude": "Claude", "codex": "ChatGPT", "gemini": "Gemini"}
+MEDIUM_LABELS = {"paint": "painted by ChatGPT", "draw": "drawn by code"}
+
+
+def version_label(
+    *,
+    first: bool = False,
+    instruction: str = "",
+    hands_on: bool = False,
+    concept_hook: str = "",
+    format: str | None = None,
+    rethink: bool = False,
+    pitch: bool = False,
+    note: str = "",
+) -> str:
+    """How a version was made, in the author's words, for Versions ("Edit: bolder arrows · ChatGPT")."""
+
+    def clip(text: str) -> str:
+        text = " ".join(text.split())
+        return text if len(text) <= 80 else text[:79] + "…"
+
+    if instruction.strip():
+        what = f"{'Code edit' if hands_on else 'Edit'}: {clip(instruction)}"
+    elif first:
+        what = "First draft"
+    elif concept_hook:
+        what = f"Idea: {clip(concept_hook)}"
+    elif format:
+        what = f"Format: {format.replace('_', ' ')}"
+    elif pitch or (rethink and note.strip()):
+        what = "New round of ideas" + (f" ({clip(note)})" if note.strip() else "")
+    elif rethink:
+        what = "Next idea"
+    else:
+        what = f"Redraw: {clip(note)}" if note.strip() else "Redraw"
+    model, medium = chosen_image_model(), chosen_medium()
+    who = [MODEL_LABELS[model]] if model in MODEL_LABELS else []
+    if medium in MEDIUM_LABELS:
+        who.append(MEDIUM_LABELS[medium])
+    return " · ".join([what, *who])
+
+
+def choice_label(model: str, medium: str) -> str:
+    """One compared way of making a picture, as the finalist strip names it ("ChatGPT · painted")."""
+    who = MODEL_LABELS.get(model, "Auto")
+    how = {"paint": "painted", "draw": "drawn by code"}.get(medium, "")
+    return f"{who} · {how}" if how else who
+
+
 class ImageService:
     def __init__(
         self, *, engine: Engine, llm: LLM, settings: Settings, storage: Storage, sandbox: Callable[[], Sandbox | None] | None = None
@@ -377,6 +426,16 @@ class ImageService:
                     updates["finalists"] = self._refreshed_finalists(image, updates)
                 updates["status"] = "ready"
                 updates["error"] = None
+                updates["_how"] = version_label(
+                    first=not redraw,
+                    instruction=instruction,
+                    hands_on=image.kind == "hands_on_viz",
+                    concept_hook=self._hook_of(image, concept),
+                    format=format,
+                    rethink=rethink,
+                    pitch=pitch,
+                    note=note,
+                )
             except (ImageProviderError, LLMError) as exc:
                 updates = {"status": "error", "error": str(exc)}
             except Exception as exc:
@@ -396,6 +455,65 @@ class ImageService:
         ):
             self._refresh_montage(saved.project_id, persona)
         return saved
+
+    async def compare(
+        self,
+        image_id: int,
+        choices: Sequence[tuple[str, str]],
+        *,
+        persona: Persona,
+        title: str,
+        markdown: str,
+        voice_profile: str,
+        brand_kit: dict[str, Any] | None = None,
+        concept: int | None = None,
+        concept_edit: dict[str, Any] | None = None,
+        note: str = "",
+        usage: UsageSink | None = None,
+        progress: Callable[[int], ProgressSink] | None = None,
+    ) -> ProjectImage:
+        """Draw the same idea once per ``(model, medium)`` choice, each from the same starting picture, and offer the
+        results side by side as finalists labelled by who made them (each is also a version). No critique, no twist:
+        only the model changes. Returns the image with the last result on show, or in error when none could be drawn."""
+        start_image = self._get(image_id)
+        start = {k: getattr(start_image, k) for k in (*HISTORY_FIELDS, "ideas", "remix", "finalists")}
+        results: list[dict[str, Any]] = []
+        saved = start_image
+        errors: list[str] = []
+        for n, (model, medium) in enumerate(choices):
+            if n:  # every model starts from the picture the author compared from
+                self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
+            with image_model(model, medium):  # type: ignore[arg-type]
+                saved = await self.create(
+                    image_id,
+                    persona=persona,
+                    title=title,
+                    markdown=markdown,
+                    voice_profile=voice_profile,
+                    redraw=True,
+                    brand_kit=brand_kit,
+                    concept=concept,
+                    concept_edit=concept_edit,
+                    note=note,
+                    improve=False,
+                    remix=False,
+                    usage=usage,
+                    progress=progress(n) if progress else None,
+                )
+            if saved.status == "ready" and saved.file_name:
+                entry = {
+                    k: getattr(saved, k)
+                    for k in ("file_name", "provider", "spec", "alt", "caption", "width", "height", "credit", "data_origin")
+                }
+                if saved.ideas:
+                    entry["ideas"] = saved.ideas
+                results.append({**entry, "label": choice_label(model, medium), "score": None, "reads_as": "", "fix": ""})
+            else:
+                errors.append(f"{choice_label(model, medium)}: {saved.error or 'failed'}")
+        if not results:
+            self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
+            return self._save(image_id, {"status": "error", "error": " ".join(errors) or "No model could draw this image."}, record=False)
+        return self._save(image_id, {"finalists": results, "status": "ready", "error": None}, record=False)
 
     async def _hands_on(
         self, image: ProjectImage, *, persona: Persona, markdown: str, instruction: str, usage: UsageSink | None
@@ -750,7 +868,12 @@ class ImageService:
             updates["remix"] = {**remixed, **pending}
         elif pending or (image.remix or {}).get("pending_fix"):
             updates["remix"] = {**{k: v for k, v in (image.remix or {}).items() if k != "pending_fix"}, **pending}
-        if image.edits and not keep_edits:
+        # A redraw's steer ("bolder") sticks like an edit: the next redraw or edit starts from this picture, not the
+        # original idea. Another idea, a new round or a format starts over.
+        steer = note if redraw and not fresh_ideas and image.provider not in ("upload", "placeholder") else ""
+        if steer:
+            updates["edits"] = [*(image.edits if keep_edits else []), steer][-MAX_EDIT_NOTES:]
+        elif image.edits and not keep_edits:
             updates["edits"] = []
         return updates
 
@@ -1124,8 +1247,10 @@ class ImageService:
             raise ImageProviderError("This image has nothing to edit yet. Redraw or upload it first.")
         if image.provider == raster.PROVIDER and raster.load(image.spec):
             current = self._current_png(image)
-            return self._result(image, await self.body.repaint(image.spec, instruction, current, usage), persona)
-        art = self._art_direction(brand_kit, persona, "")
+            kept = tuple(image.edits or ())
+            return self._result(image, await self.body.repaint(image.spec, instruction, current, usage, kept=kept), persona)
+        # The earlier edits travel with this one: the picture on show already has them, and an edit never undoes them.
+        art = replace(self._art_direction(brand_kit, persona, ""), edits=tuple(image.edits or ()))
         if image.kind == "meme" and load_state(image.spec):
             meme = await self.memes.edit(image.spec, instruction, art, usage=usage, current_png=self._current_png(image))
             return self._result(image, meme, persona)
@@ -1232,6 +1357,21 @@ class ImageService:
             kind, prompt, task=f"{kind} image design", palette=palette, scheme=sch, reference=thumbnail_png(current, 1200), usage=usage
         )
         return self._result(image, drawn, persona)
+
+    @staticmethod
+    def _hook_of(image: ProjectImage, concept: int | None) -> str:
+        """The hook of the stored idea ``concept`` (what the author picked on the ideas board), or ""."""
+        if concept is None:
+            return ""
+        if image.kind == "hero" and (state := load_opening_state(image.spec)) is not None:
+            entries, key = state.get("concepts") or [], "hook"
+        elif is_meme(image) and (state := load_state(meme_spec(image))) is not None:
+            entries, key = state.get("concepts") or [], "premise"
+        else:
+            entries, key = (image.ideas or {}).get("concepts") or [], "hook"
+        if not 0 <= concept < len(entries) or not isinstance(entries[concept], dict):
+            return ""
+        return str(entries[concept].get(key) or entries[concept].get("concept") or "")
 
     def _current_png(self, image: ProjectImage) -> bytes | None:
         """The picture on show, as stored (None when there is none)."""
@@ -1522,7 +1662,35 @@ class ImageService:
         (self.storage.image_dir(project_id) / name).write_bytes(png)
         return name
 
+    @staticmethod
+    def _new_versions(image: ProjectImage, updates: dict[str, Any], how: str) -> list[dict[str, Any]]:
+        """The Versions entries a save adds: the picture now on show (with how it was made) and the run's other
+        finalists, so every picture the author was ever shown can be brought back. A file already in Versions is not
+        added twice (picking a finalist that is already there)."""
+        now = datetime.now(UTC).isoformat()
+        entry = {k: getattr(image, k) for k in HISTORY_FIELDS}
+        # Which idea this version drew, so the ideas board can show its picture (and restore it for free).
+        entry.update(created_at=now, idea=shown_idea(image), how=how)
+        entries = [entry]
+        for finalist in updates.get("finalists") or []:
+            if not finalist.get("file_name") or finalist["file_name"] == image.file_name:
+                continue
+            label = str(finalist.get("label") or "").strip()
+            runner_up = {k: finalist.get(k, entry[k]) for k in HISTORY_FIELDS}
+            runner_up.update(edits=[], description="", created_at=now, idea=entry["idea"], runner_up=True)
+            runner_up["how"] = f"Runner-up: {label}" if label else "Runner-up"
+            entries.append(runner_up)
+        seen = {e.get("file_name") for e in image.history or []}
+        fresh: list[dict[str, Any]] = []
+        for e in entries:
+            if e.get("file_name") not in seen:
+                seen.add(e.get("file_name"))
+                fresh.append(e)
+        return fresh
+
     def _save(self, image_id: int, updates: dict[str, Any], *, record: bool = True) -> ProjectImage:
+        # How this version was made ("Edit: bolder arrows"), shown in Versions; not a column.
+        how = str(updates.pop("_how", "") or "")
         with Session(self.engine) as session:
             image = session.get(ProjectImage, image_id)
             if image is None:
@@ -1530,11 +1698,7 @@ class ImageService:
             for key, value in updates.items():
                 setattr(image, key, value)
             if record and updates.get("file_name"):
-                entry = {k: getattr(image, k) for k in HISTORY_FIELDS}
-                entry["created_at"] = datetime.now(UTC).isoformat()
-                # Which idea this version drew, so the ideas board can show its picture (and restore it for free).
-                entry["idea"] = shown_idea(image)
-                image.history = [*image.history, entry]
+                image.history = [*image.history, *self._new_versions(image, updates, how)]
             session.add(image)
             session.commit()
             session.refresh(image)

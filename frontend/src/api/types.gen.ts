@@ -604,6 +604,7 @@ export interface IdeaWriteIn {
 export interface ImageEditIn {
   instruction: string;
   model?: "auto" | "claude" | "codex" | "gemini";
+  medium?: "auto" | "paint" | "draw";
 }
 
 export interface ImageFormatOut {
@@ -622,6 +623,9 @@ export interface ImageHistoryOut {
   created_at: string;
   data_origin?: string;
   current?: boolean;
+  how?: string;
+  runner_up?: boolean;
+  earlier_draft?: boolean;
 }
 
 export interface ImageJobOut {
@@ -833,6 +837,11 @@ export interface LinkedInPostOut {
   text: string;
   characters: number;
   written_by: "claude" | "template";
+}
+
+export interface ModelChoiceIn {
+  model?: "auto" | "claude" | "codex" | "gemini";
+  medium?: "auto" | "paint" | "draw";
 }
 
 export interface MoveImageIn {
@@ -1122,6 +1131,7 @@ export interface RedrawAllIn {
   fresh?: boolean;
   note?: string;
   model?: "auto" | "claude" | "codex" | "gemini";
+  medium?: "auto" | "paint" | "draw";
   improve?: boolean;
   slots?: SlotPlanIn[];
   image_ids?: number[];
@@ -1138,6 +1148,8 @@ export interface RedrawIn {
   tweaks?: Record<string, string> | null;
   improve?: boolean;
   model?: "auto" | "claude" | "codex" | "gemini";
+  medium?: "auto" | "paint" | "draw";
+  compare?: ModelChoiceIn[];
   aspect?: "" | "16:9" | "3:2" | "1:1" | "4:5" | null;
 }
 
@@ -1357,6 +1369,7 @@ export interface SlotPlanIn {
   note?: string | null;
   tweaks?: Record<string, string> | null;
   model?: "auto" | "claude" | "codex" | "gemini" | null;
+  medium?: "auto" | "paint" | "draw" | null;
 }
 
 export interface SourceFileOut {

@@ -199,7 +199,7 @@ def test_blend_takes_parts_of_the_other_post_and_a_note(
     assert {s["slot_id"] for s in after["plan"]["image_slots"]} == set(images)
     # The winner's remaining images were redrawn in the other post's style.
     kept = [i for i in after["images"] if i["id"] in {v["id"] for v in mine.values()}]
-    assert kept and all(len(i["history"]) == 2 for i in kept)
+    assert kept and all(len([h for h in i["history"] if not h["runner_up"]]) == 2 for i in kept)
     assert after["brand_kit"]["style"] and after["edit_rate"] == 0 and after["revisions"] == []
 
     # The note ran as a tweak that could see the other post, and taught the persona nothing.

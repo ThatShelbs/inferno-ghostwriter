@@ -6,6 +6,9 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Added
 
+- **Compare models and pick who makes each picture.** Every image dialog now has one *Who makes it* choice that lists every way to make the picture (Claude designs, ChatGPT paints, ChatGPT or Gemini designs with code drawing, and more), with the ones you have not signed in to greyed out instead of hidden. *Redraw options → Compare models* draws the same idea once with each model you tick and shows them side by side under the image. See `docs/images.md#choosing-who-makes-a-picture`.
+- **No picture is lost.** *Versions* is now a button on every card and lists every picture newest first, each saying how it was made ("Edit: bolder arrows · ChatGPT"). The finalists you were not shown are kept as runner-ups, and writing the post again keeps each image's earlier pictures.
+
 - **Images that look like your favourite ChatGPT pictures.** With ChatGPT signed in, GPT now paints first (about nine in ten illustrations, icons, openers and memes; code draws charts, diagrams and anything GPT cannot make). Each painting gets a full brief in a house look modeled on the pictures in your reference library: a bold inked comic for scenes with people, glowing abstract data art on a dark ground, a crisp infographic cheat sheet, a rich editorial illustration. ChatGPT first expands the brief into an art-directed prompt, the way it does in chat, and is shown your own style sheets (your character kit, data art and cheat sheet) when you have them. The rooms know before pitching that the picture will be painted and add art direction to their ideas. Turn style sheets off, or change any share, under Settings → Optional models. See `docs/images.md#painting-with-chatgpt`.
 - **Painted cheat sheets.** A cheat-sheet opener can now be painted by ChatGPT from exact words; the judge checks the spelling, and the code-drawn cheat sheet with the same words takes over if the lettering is still wrong. *Words* repaints it.
 - **Eight new meme formats, painted by ChatGPT**: the double-take blink, putting on the clown makeup, they don't know, smiling through the pain, waiting alone, shocked by the obvious, yelling at the cat and putting on the clown mask. They are offered only while ChatGPT is signed in.
@@ -21,6 +24,8 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Fixed
 
+- **Editing an edited image no longer goes back to the original.** A second edit starts from the picture on show and keeps the first edit, also for pictures ChatGPT painted, and a Redraw steer ("bolder") now sticks so the next redraw or edit builds on it.
+
 - **Painted openers come back in the right shape.** They asked for 16:9, which GPT does not paint; they now ask for 3:2 like every other wide painting.
 - **Redraws of paintings no longer see raw JSON.** An edited painting's redraw is told the author's edits in words.
 - **Meme paintings no longer name the original meme or its character.**
@@ -29,6 +34,8 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 - **Pasting into Medium no longer fails on images ("Uh oh").** The *Copy* export embedded each full-size PNG; it now shrinks images to at most 1400 px wide (PNG or JPEG, whichever is smaller). The zip keeps the originals.
 
 ### Changed
+
+- **A simpler Ideas board.** It now has two clear halves: *Pick an idea* (draw one as it is, or adjust it first) and *Ask for new ideas*, where you tick everything the room should consider (ideas to riff on, directions, formats, your own words) and nothing runs until *Pitch new ideas*. Format chips no longer start a job when clicked.
 
 - **The Ideas board does what it says.** *Use this one* draws that idea exactly as pitched, with no random colour or cast twist and no rewording of a meme's chosen words; a picked meme costs no model call. **Adjust** lets you change an idea (and a meme's words) before it is drawn. **More like this** pitches a new round seeded by one idea. New rounds are added to the board instead of replacing it, ideas you already drew show their picture (click it to bring that version back for free), ruled-out ideas are folded away, and formats are chips with a *Suggested* row. *Draw next idea* and *Pitch new ideas* are now two clear buttons.
 - **One Redraw.** Remix is folded into **Redraw options** (the caret beside Redraw): quick steers (*Simpler*, *Bolder*, *Fewer words*…), your own note, pinned experiments, the critique switch, the model and the style reference. **Undo** appears after every new version.

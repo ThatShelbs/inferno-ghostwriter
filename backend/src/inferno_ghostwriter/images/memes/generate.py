@@ -606,7 +606,7 @@ class MemeMaker:
         kind = cast_kind or paint_cast(fmt, concept.premise if concept else build.alt, art)
         base = prompt or paint_prompt(fmt, build, title=title, sch=sch, art=art, concept=concept, cast_kind=kind)
         library = paint_refs.for_painting(self.settings, "meme", cast_kind=kind, meme_format=fmt.id)
-        text, shown = raster.change_request(base, note=note, current=current, reference=art.reference, library=library)
+        text, shown = raster.change_request(base, note=note, current=current, reference=art.reference, library=library, kept=art.edits)
         painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
         if painted is None:
             return None

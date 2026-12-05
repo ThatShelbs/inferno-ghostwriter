@@ -140,8 +140,45 @@ export function roundCost(room: string): string {
     : 'Pitches a new round, draws the best few candidates and the judge picks one.'
 }
 
-/** The steer for "More like this": that idea as the seed of a new round, plus the author's own steer. */
-export function moreLikeThis(pitch: Pick<PitchOut, 'hook' | 'concept'>, note: string): string {
-  const seed = `More ideas like this one, each a different take: "${pitch.hook}"${pitch.concept ? ` (${pitch.concept})` : ''}`
-  return [seed, note.trim()].filter(Boolean).join('; ').slice(0, 500)
+/** What the author asks the room for in a new round: everything ticked is something the room should consider. */
+export interface RoundAsk {
+  /** Ideas on the board to riff on ("Inspire the next round"). */
+  seeds: Pick<PitchOut, 'hook' | 'concept'>[]
+  /** Quick steers (STEER_CHIPS). */
+  steers: string[]
+  /** Formats to pitch in (none = the room chooses). */
+  formats: Pick<ImageFormatOut, 'id' | 'label'>[]
+  /** The author's own words. */
+  text: string
+}
+
+export const emptyAsk = (): RoundAsk => ({ seeds: [], steers: [], formats: [], text: '' })
+
+const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n - 1)}…` : text)
+
+/**
+ * The request for a new round: one format is sent as the round's format (the room pitches only in it); several are
+ * named in the note, with the seeds, the steers and the author's words. The note fits the server's 500 characters.
+ */
+export function roundRequest(ask: RoundAsk): { note: string; format: string | null } {
+  const parts: string[] = []
+  if (ask.seeds.length) {
+    const seeds = ask.seeds.map((s) => `"${clip(s.hook, 120)}"${s.concept ? ` (${clip(s.concept, 100)})` : ''}`)
+    parts.push(`More ideas like ${seeds.length === 1 ? 'this one' : 'these'}, each a different take: ${seeds.join('; ')}`)
+  }
+  if (ask.formats.length > 1) parts.push(`Pitch only in these formats: ${ask.formats.map((f) => f.label).join(', ')}`)
+  parts.push(...ask.steers)
+  if (ask.text.trim()) parts.push(ask.text.trim())
+  return { note: parts.join('; ').slice(0, 500), format: ask.formats.length === 1 ? ask.formats[0].id : null }
+}
+
+/** What the room will consider, in one line under the button. */
+export function roundSummary(ask: RoundAsk): string {
+  const items = [
+    ...ask.seeds.map((s) => `ideas like “${clip(s.hook, 40)}”`),
+    ...ask.formats.map((f) => f.label),
+    ...ask.steers.map((s) => s.toLowerCase()),
+    ...(ask.text.trim() ? ['your note'] : []),
+  ]
+  return items.length ? `The room will consider: ${items.join(' · ')}.` : 'Nothing ticked: the room pitches fresh ideas from your post.'
 }

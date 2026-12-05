@@ -19,6 +19,7 @@ from pydantic import BaseModel
 
 from inferno_ghostwriter import demo_showcase as showcase
 from inferno_ghostwriter.llm.base import Citation, OnDelta, OnReset, ResearchResult, SystemBlock, UsageSink
+from inferno_ghostwriter.llm.router import painting_refused
 
 VOICE_PROFILE = """# Voice Profile: Test Persona
 
@@ -210,7 +211,8 @@ class FakeLLM:
         return text
 
     async def can_paint(self) -> bool:
-        return self.painter
+        # The author's per-job choice ("drawn by code") rules painting out here too, as in the real router.
+        return self.painter and not painting_refused()
 
     async def paint(self, prompt: str, *, images: list[bytes] | None = None, usage: UsageSink | None = None) -> bytes:
         """A flat stand-in picture in the first colour the prompt names."""

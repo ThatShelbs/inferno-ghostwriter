@@ -1,13 +1,14 @@
 import { ChevronDown, Dices, ImagePlus, X } from 'lucide-react'
 import { useRef, useState } from 'react'
 
-import type { ImageRoute } from '../../api/hooks'
+import type { Maker } from '../../api/hooks'
 import type { ImageOut, RedrawIn, RemixDimensionOut } from '../../api/types.gen'
 import { Button, Dialog, Field, Select, Switch, Textarea } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { ASPECT_LABEL, STEER_CHIPS, toggleSteer } from '../../lib/imageRoom'
 import { remixSummary } from '../../lib/remix'
-import { ImageModelPicker } from './ImageModelPicker'
+import { readyMakers } from '../../lib/makers'
+import { ImageModelPicker, MakerChecklist } from './ImageModelPicker'
 
 const SURPRISE = 'auto'
 
@@ -53,7 +54,7 @@ export function RedrawDialog({
   image,
   dimensions,
   onRedraw,
-  models = [],
+  online = [],
   referenceUrl,
   onReference,
   onClearReference,
@@ -63,10 +64,10 @@ export function RedrawDialog({
   image: ImageOut
   /** The whole catalog; only the dimensions this image can vary are shown */
   dimensions: RemixDimensionOut[]
-  /** `aspect` is undefined when the shape is left as it is. */
-  onRedraw: (tweaks: Record<string, string>, improve: boolean, note: string, model: ImageRoute, aspect?: ImageAspect) => void
-  /** The models the author may choose from (empty: no optional model is signed in, so no choice is shown). */
-  models?: ImageRoute[]
+  /** `aspect` is undefined when the shape is left as it is; `compare` (two or more) draws it once with each. */
+  onRedraw: (tweaks: Record<string, string>, improve: boolean, note: string, maker: Maker, aspect?: ImageAspect, compare?: Maker[]) => void
+  /** `useImageModels()`: the optional models signed in now. */
+  online?: readonly string[]
   /** The author's style reference for this image, if any, and how to set or clear it. */
   referenceUrl?: string | null
   onReference?: (file: File) => void
@@ -75,7 +76,10 @@ export function RedrawDialog({
   const [picks, setPicks] = useState<Record<string, string>>({})
   const [improve, setImprove] = useState(true)
   const [note, setNote] = useState('')
-  const [model, setModel] = useState<ImageRoute>('auto')
+  const [model, setModel] = useState<Maker>('auto')
+  const [comparing, setComparing] = useState(false)
+  const [compare, setCompare] = useState<Maker[]>([])
+  const canCompare = readyMakers(online, image).filter((m) => m.id !== 'auto').length >= 2
   const [experiments, setExperiments] = useState(false)
   const [aspect, setAspect] = useState<ImageAspect>((image.aspect ?? '') as ImageAspect)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -91,7 +95,9 @@ export function RedrawDialog({
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault()
-          onRedraw(pinned, improve, note.trim(), model, aspect !== (image.aspect ?? '') ? aspect : undefined)
+          const shape = aspect !== (image.aspect ?? '') ? aspect : undefined
+          if (comparing && compare.length >= 2) onRedraw({}, false, note.trim(), 'auto', shape, compare)
+          else onRedraw(pinned, improve, note.trim(), model, shape)
         }}
       >
         <p className="text-sm text-muted">
@@ -204,15 +210,35 @@ export function RedrawDialog({
           </div>
         )}
 
-        <ImageModelPicker id={`remix-model-${image.id}`} value={model} onChange={setModel} models={models} />
+        {!comparing && <ImageModelPicker id={`remix-model-${image.id}`} value={model} onChange={setModel} online={online} image={image} />}
         {!upload && (
+          <div className="space-y-2 rounded-xl border border-line p-3">
+            <div className="flex items-center gap-3">
+              <Switch checked={comparing} onChange={setComparing} label="Compare models" />
+              <span className="text-sm">
+                <span className="font-semibold">Compare models:</span> draw this idea once with each model you tick and pick from them side by side.
+              </span>
+            </div>
+            {comparing && (
+              <>
+                <MakerChecklist value={compare} onChange={setCompare} online={online} image={image} />
+                <p className="text-xs text-muted">
+                  {canCompare
+                    ? 'Each result is also kept in Versions. Steers apply to every model; pins and the critique are skipped so only the model changes.'
+                    : 'Only Claude is signed in. Sign in to ChatGPT or Gemini under Settings to compare.'}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+        {!upload && !comparing && (
           <div className="flex items-center gap-3">
             <Switch checked={improve} onChange={setImprove} label="Critique first" />
             <span className="text-sm">Let Claude critique the current picture first and fix its weakest point</span>
           </div>
         )}
-        <Button type="submit" icon={<Dices className="size-4" />}>
-          Redraw
+        <Button type="submit" icon={<Dices className="size-4" />} disabled={comparing && compare.length < 2}>
+          {comparing ? `Draw with ${compare.length} models` : 'Redraw'}
         </Button>
       </form>
     </Dialog>

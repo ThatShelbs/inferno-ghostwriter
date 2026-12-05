@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from inferno_ghostwriter.config import Connection, ImageRoute, SecondaryProvider, SecondarySettings
+from inferno_ghostwriter.config import Connection, ImageMedium, ImageRoute, SecondaryProvider, SecondarySettings
 from inferno_ghostwriter.experiments.models import DEFAULT_MODEL as DEFAULT_EXPERIMENT_MODEL
 from inferno_ghostwriter.experiments.models import MAX_SCENARIOS, Experiment
 from inferno_ghostwriter.writer.dials import Dials, HandsOnCharts, IncludeCode, Platform, ReferenceKind
@@ -682,6 +682,12 @@ class ImageHistoryOut(BaseModel):
     data_origin: str = ""
     # The version on show now.
     current: bool = False
+    # How it was made, in the author's words ("Edit: bolder arrows · ChatGPT"); "" for versions older than labels.
+    how: str = ""
+    # A finalist of a run that was not put on show (kept so no picture the author saw is lost).
+    runner_up: bool = False
+    # Drawn for an earlier draft of the post (before the post was written again).
+    earlier_draft: bool = False
 
 
 class RemixTweakOut(BaseModel):
@@ -888,6 +894,13 @@ class ConceptEditIn(BaseModel):
     words: list[str] | None = Field(default=None, max_length=12)
 
 
+class ModelChoiceIn(BaseModel):
+    """One way to make a picture: who designs it and how it is made (see ``RedrawIn.model``/``medium``)."""
+
+    model: ImageRoute = "auto"
+    medium: ImageMedium = "auto"
+
+
 class RedrawIn(BaseModel):
     rethink: bool = False
     # Pitch a new round of ideas (added to the board, which keeps the earlier ones) and draw the best of them.
@@ -911,6 +924,12 @@ class RedrawIn(BaseModel):
     # Who does this job's image work: "auto" follows Settings -> Image work; "claude", "codex" (ChatGPT) or "gemini"
     # sends the pitches and designs to that model (an optional model only while it is signed in). The judge is unchanged.
     model: ImageRoute = "auto"
+    # How the pictures are made: "paint" (GPT image generation, whoever pitched), "draw" (code draws the design, no
+    # painting) or "auto" (ChatGPT paints, Claude and Gemini draw, Settings decide when no model is chosen).
+    medium: ImageMedium = "auto"
+    # Compare models: draw the same idea once with each of these (two or more) and offer the results side by side as
+    # finalists; each is also a version. ``model`` and ``medium`` are then ignored.
+    compare: list[ModelChoiceIn] = Field(default_factory=list, max_length=5)
     # The shape of an in-body image ("" = its kind's own; see ``ImageOut.aspects``); None keeps the shape it has.
     aspect: Literal["", "16:9", "3:2", "1:1", "4:5"] | None = None
 
@@ -934,6 +953,7 @@ class SlotPlanIn(BaseModel):
     note: str | None = Field(default=None, max_length=500)
     tweaks: dict[str, str] | None = None
     model: ImageRoute | None = None
+    medium: ImageMedium | None = None
 
 
 class RedrawAllIn(BaseModel):
@@ -945,6 +965,8 @@ class RedrawAllIn(BaseModel):
     note: str = Field("", max_length=500)
     # Who does the image work for slots with no model of their own (see ``RedrawIn.model``).
     model: ImageRoute = "auto"
+    # How the pictures are made for slots with no medium of their own (see ``RedrawIn.medium``).
+    medium: ImageMedium = "auto"
     # Critique the current picture first when slots are redrawn as they are (``fresh`` off).
     improve: bool = True
     # Only these slots (all drawn images when empty). A slot listed here may carry its own settings.
@@ -1001,6 +1023,8 @@ class ImageEditIn(BaseModel):
     # Who does this job's image work: "auto" follows Settings -> Image work; "claude", "codex" (ChatGPT) or "gemini"
     # sends the pitches and designs to that model (an optional model only while it is signed in). The judge is unchanged.
     model: ImageRoute = "auto"
+    # How the changed picture is made (see ``RedrawIn.medium``); a painting is always changed by GPT.
+    medium: ImageMedium = "auto"
 
 
 class RevertIn(BaseModel):

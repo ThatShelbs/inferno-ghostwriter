@@ -2,7 +2,7 @@ import { Layers, Trash2, Wand2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { errorText } from '../../api/client'
-import type { ImageRoute, useImageMutations } from '../../api/hooks'
+import type { Maker, useImageMutations } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import { Badge, Button, Dialog, Field, Input, Notice, Select, Textarea } from '../../components/ui'
 import { cx } from '../../lib/cx'
@@ -32,17 +32,17 @@ export function EditDialog({
   mutations,
   onClose,
   onJob,
-  models = [],
+  online = [],
 }: {
   image: ImageOut
   mutations: Mutations
   onClose: () => void
   onJob: (id: string) => void
-  /** The models the author may choose from (empty: no optional model is signed in, so no choice is shown). */
-  models?: ImageRoute[]
+  /** `useImageModels()`: the optional models signed in now. */
+  online?: readonly string[]
 }) {
   const [instruction, setInstruction] = useState('')
-  const [model, setModel] = useState<ImageRoute>('auto')
+  const [model, setModel] = useState<Maker>('auto')
   // Only GPT can change a painting, so a painting's edit offers no choice.
   const painted = image.provider === 'gpt-image'
   // A hands-on picture is the output of the code above it, so editing it edits that code (and the post) and runs it again.
@@ -71,7 +71,7 @@ export function EditDialog({
               ? 'Claude changes the code in your post as you describe, runs it again and keeps the new chart. The current picture stays in Versions and the old code in the post history.'
               : image.provider === 'upload'
                 ? 'Change only this: your picture is recreated with this change (same content, words and layout). From then on it edits, redraws and builds on like any image. The original stays in Versions.'
-                : 'Change only this: Claude keeps the idea and layout and changes only what you describe. To try the idea again instead, use Redraw. The current version stays in Versions.'
+                : 'Change only this: the picture on show is changed (earlier edits stay) and the rest is kept. To try the idea again instead, use Redraw. The current version stays in Versions.'
           }
           htmlFor={`instruct-${image.id}`}
         >
@@ -84,7 +84,8 @@ export function EditDialog({
             onChange={(e) => setInstruction(e.target.value)}
           />
         </Field>
-        {!painted && !code && <ImageModelPicker id={`edit-model-${image.id}`} value={model} onChange={setModel} models={models} />}
+        {painted && !code && <p className="text-xs text-muted">ChatGPT painted this picture, so ChatGPT changes it (it sees the picture on show).</p>}
+        {!painted && !code && <ImageModelPicker id={`edit-model-${image.id}`} value={model} onChange={setModel} online={online} image={image} />}
         {mutations.edit.error && <Notice tone="error">{errorText(mutations.edit.error)}</Notice>}
         <Button type="submit" icon={<Wand2 className="size-4" />} loading={mutations.edit.isPending} disabled={instruction.trim().length < 3}>
           {code ? 'Edit code' : 'Edit image'}
@@ -129,8 +130,10 @@ export function CaptionDialog({ image, mutations, onClose }: { image: ImageOut; 
 }
 
 /**
- * Every version of the image, the one on show marked; clicking another brings it back through the card, so the card
- * offers Undo afterwards (the same restore path as the ideas board's "Bring it back" and the finalists).
+ * Every picture this image has had, newest first, each saying how it was made ("Edit: bolder arrows · ChatGPT"):
+ * redraws, edits, picked ideas, uploads, the runners-up of each run and the versions drawn for earlier drafts of the
+ * post. Clicking one brings it back through the card, so the card offers Undo afterwards (the same restore path as
+ * the ideas board's "Bring it back" and the finalists).
  */
 export function VersionsDialog({
   image,
@@ -144,11 +147,32 @@ export function VersionsDialog({
   onClose: () => void
 }) {
   const shown = currentVersion(image)
+  const [filter, setFilter] = useState<'all' | 'kept'>('all')
+  const entries = [...image.history].reverse().filter((e) => filter === 'all' || e.current || !e.runner_up)
+  const runnersUp = image.history.filter((e) => e.runner_up).length
   return (
-    <Dialog open onClose={onClose} title="Image versions" wide>
-      <p className="mb-3 text-sm text-muted">Click a version to bring it back. Nothing is redrawn and nothing is lost; Undo on the card goes back.</p>
+    <Dialog open onClose={onClose} title={`Image versions (${image.history.length})`} wide>
+      <p className="mb-3 text-sm text-muted">
+        Every picture this image has had, newest first: redraws, edits, picked ideas, the runners-up of each run and pictures from earlier drafts of the post.
+        Click one to put it back on show. Nothing is redrawn and nothing is lost; Undo on the card goes back.
+      </p>
+      {runnersUp > 0 && (
+        <div className="mb-3 flex gap-1.5 text-xs" role="group" aria-label="Which versions">
+          {(['all', 'kept'] as const).map((f) => (
+            <button
+              key={f}
+              type="button"
+              aria-pressed={filter === f}
+              onClick={() => setFilter(f)}
+              className={cx('rounded-full border px-2.5 py-0.5', filter === f ? 'border-accent bg-accent-soft font-semibold' : 'border-line')}
+            >
+              {f === 'all' ? `All (${image.history.length})` : `Shown on the post only (${image.history.length - runnersUp})`}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
-        {image.history.map((entry) => {
+        {entries.map((entry) => {
           const current = entry.index === shown
           return (
             <button
@@ -163,8 +187,11 @@ export function VersionsDialog({
               onClick={() => onRestore(entry.index)}
             >
               <img src={entry.url} alt={`Version ${entry.index + 1}`} className="w-full rounded-lg" />
-              <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
-                {current && <Badge tone="accent">On show</Badge>}v{entry.index + 1} · {PROVIDER_LABEL[entry.provider] ?? entry.provider}
+              <p className="mt-1 text-sm font-medium">{entry.how || (entry.index === 0 ? 'First draft' : `Version ${entry.index + 1}`)}</p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+                {current && <Badge tone="accent">On show</Badge>}
+                {entry.runner_up && <Badge>Runner-up</Badge>}
+                {entry.earlier_draft && <Badge>Earlier draft</Badge>}v{entry.index + 1} · {PROVIDER_LABEL[entry.provider] ?? entry.provider}
                 {dataBadge(entry) ? ` · ${dataBadge(entry)?.label}` : ''} {entry.created_at ? `· ${new Date(entry.created_at).toLocaleString()}` : ''}
               </p>
             </button>

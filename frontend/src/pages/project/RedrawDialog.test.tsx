@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -66,7 +66,7 @@ describe('RedrawDialog', () => {
     expect(onRemix).toHaveBeenCalledWith({ cast: 'dogs' }, true, '', 'auto', undefined)
 
     await userEvent.selectOptions(screen.getByLabelText('Colors'), 'viridis')
-    await userEvent.click(screen.getByRole('switch'))
+    await userEvent.click(screen.getByRole('switch', { name: 'Critique first' }))
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
     expect(onRemix).toHaveBeenLastCalledWith({ cast: 'dogs', palette: 'viridis' }, false, '', 'auto', undefined)
     // No optional model is signed in, so there is no model choice.
@@ -86,13 +86,29 @@ describe('RedrawDialog', () => {
     expect(onRemix).toHaveBeenLastCalledWith({}, true, 'Fewer words', 'auto', undefined)
   })
 
-  it('lets the author hand the remix to a signed-in optional model', async () => {
+  it('lists every model, enables the signed-in ones and sends who designs and how it is made', async () => {
     const onRemix = vi.fn()
-    render(<RedrawDialog open onClose={() => {}} image={image('img2', 1)} dimensions={DIMENSIONS} onRedraw={onRemix} models={['auto', 'claude', 'codex']} />)
-    expect(screen.queryByRole('option', { name: 'Gemini' })).not.toBeInTheDocument()
-    await userEvent.selectOptions(screen.getByLabelText('Model'), 'codex')
+    render(
+      <RedrawDialog open onClose={() => {}} image={image('img2', 1, { kind: 'illustration' })} dimensions={DIMENSIONS} onRedraw={onRemix} online={['codex']} />,
+    )
+    // Gemini is listed (so the author knows it exists) but cannot be picked until it is signed in.
+    expect(screen.getByRole('option', { name: /Gemini designs, code draws \(Sign in to Gemini/ })).toBeDisabled()
+    await userEvent.selectOptions(screen.getByLabelText('Who makes it'), 'codex-paint')
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
-    expect(onRemix).toHaveBeenCalledWith({}, true, '', 'codex', undefined)
+    expect(onRemix).toHaveBeenCalledWith({}, true, '', 'codex-paint', undefined)
+  })
+
+  it('compares models: the same idea once per ticked model', async () => {
+    const onRemix = vi.fn()
+    render(
+      <RedrawDialog open onClose={() => {}} image={image('img2', 1, { kind: 'illustration' })} dimensions={DIMENSIONS} onRedraw={onRemix} online={['codex']} />,
+    )
+    await userEvent.click(screen.getByRole('switch', { name: 'Compare models' }))
+    const models = screen.getByRole('group', { name: 'Models to compare' })
+    await userEvent.click(within(models).getByRole('button', { name: 'Claude designs, code draws' }))
+    await userEvent.click(within(models).getByRole('button', { name: 'ChatGPT paints it' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Draw with 2 models' }))
+    expect(onRemix).toHaveBeenCalledWith({}, false, '', 'auto', undefined, ['claude', 'codex-paint'])
   })
 
   it('offers a shape only where the image can take one, and sends it only when changed', async () => {

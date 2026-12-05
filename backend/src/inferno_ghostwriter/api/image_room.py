@@ -58,6 +58,9 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
             created_at=str(entry.get("created_at", "")),
             data_origin=str(entry.get("data_origin", "")) if entry.get("provider") != "upload" else "",
             current=bool(image.file_name) and entry.get("file_name") == image.file_name,
+            how=str(entry.get("how") or ""),
+            runner_up=bool(entry.get("runner_up")),
+            earlier_draft=bool(entry.get("earlier_draft")),
         )
         for i, entry in enumerate(image.history)
     ]

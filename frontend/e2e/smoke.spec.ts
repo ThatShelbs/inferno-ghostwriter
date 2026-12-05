@@ -111,10 +111,10 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   const pitches = ideas.getByRole('list', { name: 'Pitched ideas' }).getByRole('listitem')
   await expect(pitches).toHaveCount(4)
   await expect(ideas.getByText('Showing now').last()).toBeVisible()
-  await expect(ideas.getByRole('button', { name: 'Use this one' }).first()).toBeVisible()
-  await expect(ideas.getByLabel('Steer the next round (optional)')).toBeVisible()
-  await expect(ideas.getByRole('button', { name: /^(Pitch new ideas|Next best idea)$/ })).toBeVisible()
-  await expect(ideas.getByLabel('Try another format')).toBeVisible()
+  await expect(ideas.getByRole('button', { name: 'Draw this idea' }).first()).toBeVisible()
+  await expect(ideas.getByLabel('Anything else? (optional)')).toBeVisible()
+  await expect(ideas.getByRole('button', { name: 'Pitch new ideas' })).toBeVisible()
+  await expect(ideas.getByRole('group', { name: 'Formats to consider' })).toBeVisible()
   await ideas.getByRole('button', { name: 'Close', exact: true }).click()
   await expect(ideas).toHaveCount(0)
 
@@ -207,9 +207,10 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await closing.getByRole('button', { name: 'Ideas' }).click()
   const memeIdeas = page.getByRole('dialog', { name: 'Meme ideas' })
   await expect(memeIdeas.getByRole('list', { name: 'Pitched ideas' }).getByRole('listitem')).toHaveCount(6)
-  // Formats are chips now; picking one that is not the current format remakes the meme in it.
-  const formatChips = memeIdeas.getByLabel('Try another format')
+  // Formats are things the room considers: tick one that is not the current format, then pitch a round in it.
+  const formatChips = memeIdeas.getByRole('group', { name: 'Formats to consider' })
   await formatChips.getByRole('button', { name: 'Venn diagram', exact: true }).first().click()
+  await memeIdeas.getByRole('button', { name: 'Pitch new ideas' }).click()
   // The board stays open while the new format is drawn, then the author closes it.
   await expect(closing.getByText('Text updated to match')).toBeVisible({ timeout: 60_000 })
   await expect(memeIdeas).toBeVisible()

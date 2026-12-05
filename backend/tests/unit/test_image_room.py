@@ -26,6 +26,7 @@ from inferno_ghostwriter.images.specs import SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, moments
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError
+from inferno_ghostwriter.llm.router import image_model
 
 POST = MemeContext(title="Pie Charts Are Lame", markdown="# Pie Charts Are Lame\n\nUse bars.", voice_profile="", brief="Closing laugh")
 ART = ArtDirection(visual_style="flat vector")
@@ -391,6 +392,36 @@ async def test_native_generation_replaces_drawing_for_a_slot_and_never_adds_a_ri
     room = BodyRoom(llm, with_share(1))
     drawn, _ = await room.run(await room.pitch(ctx, [], None), ctx, None)
     assert drawn.provider != "gpt-image" and "illustration image design" in llm.tasks()
+
+
+async def test_an_edit_of_an_edit_keeps_the_first_change() -> None:
+    """GPT is shown the edited picture with the original brief: the brief must not pull it back to the original."""
+    llm = FakeLLM()
+    llm.painter = True
+    room = BodyRoom(llm, with_share(1))
+    ctx = body_context(kind="illustration")
+    drawn, _ = await room.run(await room.pitch(ctx, [], None), ctx, None)
+    first = await room.repaint(drawn.spec, "make it night", drawn.png, None)
+    await room.repaint(first.spec, "add a moon", first.png, None, kept=("make it night",))
+    prompt = llm.calls[-1]["prompt"]
+    assert "add a moon" in prompt and "make it night" in prompt and "every one of them stays" in prompt
+    text, shown = raster.change_request("Subject: a cat.", note="add a hat", current=b"png")
+    assert "the picture wins" in text and [a.role for a in shown] == ["current"]
+
+
+async def test_the_author_chooses_painted_or_drawn_per_job() -> None:
+    llm = FakeLLM()
+    llm.painter = True
+    settings = with_share(0)
+    assert not await raster.use_native(llm, settings, "img1")
+    with image_model("claude", "paint"):  # Claude pitches, ChatGPT paints
+        assert await raster.use_native(llm, settings, "img1")
+    with image_model("codex", "draw"):  # ChatGPT designs, code draws
+        assert not await raster.use_native(llm, with_share(1), "img1")
+    with image_model("codex"):  # ChatGPT with no medium chosen paints, as before
+        assert await raster.use_native(llm, settings, "img1")
+    with image_model("gemini"):  # Gemini cannot paint, so it draws
+        assert not await raster.use_native(llm, with_share(1), "img1")
 
 
 async def test_an_opener_is_native_or_drawn_never_both() -> None:

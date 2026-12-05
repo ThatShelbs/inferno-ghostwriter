@@ -40,7 +40,7 @@ describe('which slots the studio steers', () => {
 
 describe('the request', () => {
   it('sends slots that follow the run as plain ids', () => {
-    expect(buildRequest(drafts(), RUN)).toEqual({ fresh: true, note: 'steer', model: 'auto', improve: true, slots: [], image_ids: [1, 2, 3] })
+    expect(buildRequest(drafts(), RUN)).toEqual({ fresh: true, note: 'steer', model: 'auto', medium: 'auto', improve: true, slots: [], image_ids: [1, 2, 3] })
   })
 
   it('maps slot two to a meme with the inferno palette and leaves the others to the run', () => {
@@ -48,13 +48,15 @@ describe('the request', () => {
     d[2] = { ...d[2], concept: 'exploding_brain', look: { palette: 'inferno', cast: 'auto' } }
     const request = buildRequest(d, RUN)
     expect(request.image_ids).toEqual([1, 3])
-    expect(request.slots).toEqual([{ image_id: 2, next: false, format: 'exploding_brain', tweaks: { palette: 'inferno' }, model: null, note: null }])
+    expect(request.slots).toEqual([
+      { image_id: 2, next: false, format: 'exploding_brain', tweaks: { palette: 'inferno' }, model: null, medium: null, note: null },
+    ])
   })
 
   it('takes the next idea for one slot and carries its own model and note', () => {
     const d = drafts()
-    d[3] = { ...d[3], concept: NEXT, model: 'codex', note: ' only here ' }
-    expect(buildRequest(d, RUN).slots).toEqual([{ image_id: 3, next: true, format: null, tweaks: null, model: 'codex', note: 'only here' }])
+    d[3] = { ...d[3], concept: NEXT, model: 'codex-paint', note: ' only here ' }
+    expect(buildRequest(d, RUN).slots).toEqual([{ image_id: 3, next: true, format: null, tweaks: null, model: 'codex', medium: 'paint', note: 'only here' }])
   })
 
   it('leaves out slots that are not included, and runs one slot alone on request', () => {

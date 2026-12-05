@@ -152,7 +152,10 @@ def test_full_post_flow(client: TestClient, sample_docx: bytes, fake_llm: FakeLL
     refused = client.post(f"/api/images/{hero['id']}/redraw", json={"model": "codex"})
     assert refused.status_code == 422 and "not signed in" in refused.json()["detail"]
     uploaded = client.post(f"/api/images/{hero['id']}/upload", files={"file": ("shot.png", png_bytes(), "image/png")}).json()
-    assert uploaded["provider"] == "upload" and len(uploaded["history"]) == 4
+    # Versions keeps every picture once: the first draft, its two runners-up (one was picked, so it is not stored
+    # again), the redraw and the upload.
+    assert uploaded["provider"] == "upload" and len(uploaded["history"]) == 5
+    assert any(h["runner_up"] and h["how"].startswith("Runner-up") for h in uploaded["history"])
     reverted = client.post(f"/api/images/{hero['id']}/revert", json={"index": 0}).json()
     # The first version is the picture the room chose (finalists may be other styles, so compare with that one).
     assert reverted["provider"] == original_provider
@@ -589,7 +592,9 @@ def test_brand_kit_and_edit_image(client: TestClient, sample_docx: bytes, fake_l
     call = next(c for c in fake_llm.calls if c["task"] == "diagram design")
     assert "Make the box orange" in call["prompt"] and '"template":"pipeline"' in call["prompt"]
     edited = next(i for i in client.get(f"/api/projects/{project['id']}").json()["images"] if i["id"] == diagram["id"])
-    assert len(edited["history"]) == 2 and edited["url"] != diagram["url"]
+    shown = [h for h in edited["history"] if not h["runner_up"]]
+    assert len(shown) == 2 and edited["url"] != diagram["url"]
+    assert shown[-1]["how"] == "Edit: Make the box orange" and shown[-1]["current"]
 
 
 def test_redraw_all_images_uses_the_new_brand_kit(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
@@ -606,7 +611,7 @@ def test_redraw_all_images_uses_the_new_brand_kit(client: TestClient, sample_doc
     # The diagram is a code template filled again (its colors come from the brand palette); the rest are redesigned.
     assert len(designs) == 2 and all("risograph print" in c["prompt"] for c in designs) and "diagram design" in tasks
     after = client.get(url).json()["images"]
-    assert all(len(i["history"]) == 2 for i in after)
+    assert all(len([h for h in i["history"] if not h["runner_up"]]) == 2 for i in after)
 
 
 def test_meme_formats_new_ideas_and_edits(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:

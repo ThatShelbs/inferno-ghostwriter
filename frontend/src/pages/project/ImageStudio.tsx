@@ -3,11 +3,12 @@ import { Link } from 'react-router'
 import { useMemo, useState } from 'react'
 
 import { errorText } from '../../api/client'
-import { useImageFormats, useImageModels, useImageMutations, useRemixOptions, useSettings, useSlotFormats, type ImageRoute } from '../../api/hooks'
+import { useImageFormats, useImageModels, useImageMutations, useRemixOptions, useSettings, useSlotFormats, type Maker } from '../../api/hooks'
 import type { ImageFormatOut, ImageOut, ProjectOut, RemixDimensionOut } from '../../api/types.gen'
 import { Button, Dialog, Field, Input, Notice, Select, Spinner, Switch, Textarea } from '../../components/ui'
 import { Tabs } from '../../components/tabs'
 import { cx } from '../../lib/cx'
+import { makerChoices } from '../../lib/makers'
 import { forPainter, isSwitchableChart } from '../../lib/imageRoom'
 import { panelDomId } from '../../lib/tabs'
 import {
@@ -35,8 +36,6 @@ type StudioTab = 'slots' | 'priorities'
 const HOUSE_PALETTES = ['inferno', 'magma', 'viridis']
 const WAYS = 'Ways to draw it'
 const OPENING = 'Opening styles'
-
-const MODEL_LABEL: Record<ImageRoute, string> = { auto: 'Auto', claude: 'Claude', codex: 'ChatGPT', gemini: 'Gemini' }
 
 const isMeme = (format: ImageFormatOut) => format.group !== WAYS && format.group !== OPENING
 
@@ -76,7 +75,7 @@ export function ImageStudio({
   const drafts = useMemo(() => ({ ...initialDrafts(images), ...edits }), [images, edits])
   const [fresh, setFresh] = useState(true)
   const [note, setNote] = useState('')
-  const [model, setModel] = useState<ImageRoute>('auto')
+  const [model, setModel] = useState<Maker>('auto')
   const [improve, setImprove] = useState(true)
   // Unsaved priority chips live here, so switching tabs keeps them (null: nothing changed yet).
   const [priorityDraft, setPriorityDraft] = useState<Record<string, string> | null>(null)
@@ -148,18 +147,10 @@ export function ImageStudio({
                         Critique each picture first
                       </span>
                     )}
-                    {models.length > 0 && (
-                      <label className="flex items-center gap-2 text-sm">
-                        <span className="font-semibold">Model</span>
-                        <Select className="w-40" aria-label="Model for the whole run" value={model} onChange={(e) => setModel(e.target.value as ImageRoute)}>
-                          {models.map((m) => (
-                            <option key={m} value={m}>
-                              {MODEL_LABEL[m]}
-                            </option>
-                          ))}
-                        </Select>
-                      </label>
-                    )}
+                    <label className="flex items-center gap-2 text-sm">
+                      <span className="font-semibold">Who makes them</span>
+                      <ModelSelect id="studio-run-model" online={models} value={model} onChange={(m) => setModel(m || 'auto')} aria="Model for the whole run" />
+                    </label>
                   </div>
                   <Field label="Feedback for every image (optional)" hint="Say what to change in your own words, or tap a quick steer." htmlFor="studio-note">
                     <div className="space-y-2">
@@ -304,26 +295,30 @@ function PaletteSelect({
   )
 }
 
+/** Who makes the images: every way is listed; one that needs a model not signed in is shown, but cannot be picked. */
 function ModelSelect({
   id,
-  models,
+  online,
   value,
   onChange,
   unset,
+  aria = 'Model',
 }: {
   id: string
-  models: ImageRoute[]
-  value: ImageRoute | ''
-  onChange: (m: ImageRoute | '') => void
-  unset: string
+  online: readonly string[]
+  value: Maker | ''
+  onChange: (m: Maker | '') => void
+  /** The label of "no choice of its own" ('' cannot be picked when left out). */
+  unset?: string
+  aria?: string
 }) {
-  if (models.length === 0) return null
   return (
-    <Select id={id} aria-label="Model" value={value} onChange={(e) => onChange(e.target.value as ImageRoute | '')}>
-      <option value="">{unset}</option>
-      {models.map((m) => (
-        <option key={m} value={m}>
-          {MODEL_LABEL[m]}
+    <Select id={id} aria-label={aria} value={value} onChange={(e) => onChange(e.target.value as Maker | '')}>
+      {unset && <option value="">{unset}</option>}
+      {makerChoices(online).map((m) => (
+        <option key={m.id} value={m.id} disabled={!!m.unavailable} title={m.unavailable || m.hint}>
+          {m.label}
+          {m.unavailable ? ` (${m.unavailable})` : ''}
         </option>
       ))}
     </Select>
@@ -340,13 +335,13 @@ function AllSlotsRow({
 }: {
   dimensions: RemixDimensionOut[]
   memeBank: ImageFormatOut[]
-  models: ImageRoute[]
+  models: readonly string[]
   fresh: boolean
   onChange: (change: Partial<Pick<SlotDraft, 'concept' | 'model' | 'note'>> & { look?: { dimension: string; id: string } }) => void
 }) {
   const [palette, setPalette] = useState(AUTO)
   const [concept, setConcept] = useState(KEEP)
-  const [model, setModel] = useState<ImageRoute | ''>('')
+  const [model, setModel] = useState<Maker | ''>('')
   return (
     <section aria-label="All images" className="space-y-2 rounded-xl border border-dashed border-line p-3">
       <h3 className="text-sm font-bold">All images at once</h3>
@@ -383,7 +378,7 @@ function AllSlotsRow({
         />
         <ModelSelect
           id="studio-all-model"
-          models={models}
+          online={models}
           value={model}
           unset="Model: the run’s"
           onChange={(m) => {
@@ -415,7 +410,7 @@ function SlotRow({
   image: ImageOut
   draft: SlotDraft
   dimensions: RemixDimensionOut[]
-  models: ImageRoute[]
+  models: readonly string[]
   fresh: boolean
   busy: boolean
   /** This image is being drawn on its own right now. */
@@ -497,7 +492,7 @@ function SlotRow({
           value={draft.look.palette ?? AUTO}
           onChange={(value) => onChange({ look: { ...draft.look, palette: value } })}
         />
-        <ModelSelect id={`${id}-model`} models={models} value={draft.model} unset="Model: the run’s" onChange={(m) => onChange({ model: m })} />
+        <ModelSelect id={`${id}-model`} online={models} value={draft.model} unset="Model: the run’s" onChange={(m) => onChange({ model: m })} />
       </div>
       {more && (
         <div className="mt-2 grid gap-2 border-t border-line pt-2 sm:grid-cols-3">

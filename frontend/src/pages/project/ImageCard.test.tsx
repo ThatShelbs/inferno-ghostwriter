@@ -172,16 +172,30 @@ describe('ImageCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Show 1 ruled out' }))
     expect(within(screen.getByLabelText('Pitched ideas')).getAllByRole('listitem')[2]).toHaveTextContent('Ruled out')
     expect(cards[0]).toHaveTextContent('Riffs on: “compare lengths”')
-    await userEvent.type(screen.getByLabelText(/Steer the next round/), 'more like the original')
+    await userEvent.type(screen.getByLabelText(/Anything else/), 'more like the original')
+    await userEvent.click(within(screen.getByRole('group', { name: 'Directions' })).getByRole('button', { name: 'Bolder' }))
+    expect(screen.getByText(/The room will consider: bolder · your note/)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Pitch new ideas' }))
-    await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ rethink: true, pitch: true, note: 'more like the original' }))
+    await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ rethink: true, pitch: true, note: 'Bolder; more like the original' }))
+  })
+
+  it('riffs on ticked ideas in one new round, without drawing anything until asked', async () => {
+    const { sent } = setup()
+    await userEvent.click(screen.getByRole('button', { name: 'Ideas' }))
+    const venn = within(screen.getByLabelText('Pitched ideas')).getAllByRole('listitem')[1]
+    await userEvent.click(within(venn).getByRole('button', { name: 'Riff on this' }))
+    expect(within(venn).getByRole('button', { name: 'Riff on this' })).toHaveAttribute('aria-pressed', 'true')
+    expect(sent('/api/images/7/redraw')).toBeUndefined()
+    expect(within(screen.getByRole('group', { name: 'Ideas to riff on' })).getByRole('button', { name: /The overlap nobody wanted/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Pitch new ideas' }))
+    await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ pitch: true, note: expect.stringContaining('The overlap nobody wanted') }))
   })
 
   it('draws a picked idea as it is, and an adjusted one with the changes', async () => {
     const { sent } = setup()
     await userEvent.click(screen.getByRole('button', { name: 'Ideas' }))
     const venn = within(screen.getByLabelText('Pitched ideas')).getAllByRole('listitem')[1]
-    await userEvent.click(within(venn).getByRole('button', { name: 'Use this one' }))
+    await userEvent.click(within(venn).getByRole('button', { name: 'Draw this idea' }))
     await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ concept: 1, pitch_hook: 'The overlap nobody wanted', concept_edit: null }))
   })
 
@@ -193,7 +207,7 @@ describe('ImageCard', () => {
     const hook = within(venn).getByLabelText('The idea in a line')
     await userEvent.clear(hook)
     await userEvent.type(hook, 'Overlap, sharper')
-    await userEvent.click(within(venn).getByRole('button', { name: 'Draw this' }))
+    await userEvent.click(within(venn).getByRole('button', { name: 'Draw it with my changes' }))
     await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ concept: 1, concept_edit: { hook: 'Overlap, sharper' } }))
   })
 
@@ -251,9 +265,8 @@ describe('ImageCard', () => {
   it('marks the version on show and offers Undo after bringing another back', async () => {
     const history = [0, 1].map((index) => ({ index, url: `/h${index}.png`, provider: 'claude-meme', caption: '', created_at: '', current: index === 1 }))
     const { sent } = setup(meme({ history }))
-    await userEvent.click(screen.getByRole('button', { name: 'More' }))
-    await userEvent.click(screen.getByRole('menuitem', { name: /Versions/ }))
-    const dialog = within(screen.getByRole('dialog', { name: 'Image versions' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Versions (2)' }))
+    const dialog = within(screen.getByRole('dialog', { name: 'Image versions (2)' }))
     expect(dialog.getByRole('button', { name: /Version 2/ })).toBeDisabled()
     expect(dialog.getByText('On show')).toBeInTheDocument()
     await userEvent.click(dialog.getByRole('button', { name: /Version 1/ }))
