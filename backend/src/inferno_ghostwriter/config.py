@@ -182,6 +182,8 @@ class Settings(BaseSettings):
     effort_image_improve: Effort = "medium"
     # Matching the text to a redrawn image is a short find/replace list: a light call.
     effort_image_text_sync: Effort = "low"
+    # Reading what each in-body image must deliver from the written post (images/briefs.py): one short batched call.
+    effort_image_briefs: Effort = "low"
     # The meme writers' room: pitching and judging five jokes is worth more thought than drawing one.
     effort_meme_ideas: Effort = "high"
     # The opening image is the thumbnail: pitching across styles is worth the most thought.

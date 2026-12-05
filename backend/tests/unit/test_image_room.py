@@ -271,9 +271,12 @@ async def test_an_in_body_image_gets_ideas_candidates_and_finalists() -> None:
     ideas = await room.pitch(body_context(), [], None)
     assert len(ideas["concepts"]) == 4 and all(c["kind"] == "diagram" for c in ideas["concepts"])
     drawn, index = await room.run(ideas, body_context(), None)
-    assert index == 0 and len(drawn.finalists) == 2 and ideas["tried"] == [0, 1]
-    # The first idea fills a code diagram template; the second is drawn freehand.
+    assert index == 0 and ideas["tried"] == [0, 1]
+    # The first idea fills a code diagram template; the second is drawn freehand. Code also draws the filled pipeline
+    # as a list (no call), so the judge compares three pictures from two design calls.
     assert llm.tasks().count("diagram image design") == 1 and llm.tasks().count("diagram design") == 1
+    assert [f.layout for f in drawn.finalists] == ["Pipeline, in a row", "Pipeline, as a list", ""]
+    assert next(c for c in llm.calls if c["task"] == "image sheet judge")["images"] == 3
     assert drawn.provider == "claude-diagram" and "image sheet judge" in llm.tasks()
     # Every room ranks its pitches, and the shipped alt text is what the judge saw in the picture.
     assert llm.tasks()[:2] == ["diagram image ideas", "image pitch judge"]

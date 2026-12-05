@@ -103,9 +103,11 @@ def test_full_post_flow(client: TestClient, sample_docx: bytes, fake_llm: FakeLL
     assert meme["provider"] in ("claude-meme", "vega-lite")
     assert meme["room"]["room"] == "meme" and meme["room"]["format"] and len(meme["room"]["pitches"]) == 6
     assert meme["room"]["ideas_left"] == 3 and len(meme["finalists"]) == 3 and meme["finalists"][0]["current"]
-    # Every image has the same room: the in-body diagram has ideas and finalists too.
+    # Every image has the same room: the in-body diagram has ideas and finalists too. Two templates were filled, and
+    # the first is also drawn in its second layout by code, so three pictures came from two design calls.
     diagram = project["images"][1]
-    assert diagram["room"]["room"] == "body" and len(diagram["room"]["pitches"]) == 4 and len(diagram["finalists"]) == 2
+    assert diagram["room"]["room"] == "body" and len(diagram["room"]["pitches"]) == 4 and len(diagram["finalists"]) == 3
+    assert fake_llm.tasks().count("diagram design") == 2 and "diagram image design" not in fake_llm.tasks()
     assert "(illustrative data)" in project["images"][2]["caption"]
     # AI-generation detection ran (scan + judge) and the editor saw the scan's findings.
     report = project["authenticity"]
@@ -358,7 +360,8 @@ def test_a_broken_image_does_not_fail_the_post(client: TestClient, sample_docx: 
     original = fake_llm.structured
 
     async def flaky(**kwargs):  # type: ignore[no-untyped-def]
-        if kwargs["task"] == "diagram image design":
+        # Every way a diagram is designed: a template fill and a freehand drawing.
+        if kwargs["task"] in ("diagram design", "diagram image design"):
             raise ValueError("Streaming is required for operations that may take longer than 10 minutes.")
         return await original(**kwargs)
 
@@ -704,6 +707,9 @@ def test_an_image_that_cannot_be_drawn_gets_one_more_try(client: TestClient, sam
     broken = {"diagram image design": True}
 
     async def flaky(**kwargs):  # type: ignore[no-untyped-def]
+        if kwargs["task"] == "image briefs":
+            # With no relation read for the slot, an idea that names no template stays a freehand drawing.
+            raise ValueError("No briefs this time.")
         result = await original(**kwargs)
         if broken.pop(kwargs["task"], False):
             return result.model_copy(update={"svg": "<html>not a drawing</html>"})

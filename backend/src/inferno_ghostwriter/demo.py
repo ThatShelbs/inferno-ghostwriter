@@ -593,7 +593,15 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return pitch_ranking_payload(prompt)
     if name == "SheetVerdict":
         return sheet_verdict_payload(prompt)
+    if name == "ImageBriefs":
+        return image_briefs_payload(prompt)
     if name == "DiagramDesign":
+        asked = re.search(r"(?:Fill the|Edit this) `([a-z0-9_]+)` diagram", prompt)
+        if asked and asked.group(1) != "pipeline":
+            from inferno_ghostwriter.images.diagrams.samples import SAMPLES
+
+            if asked.group(1) in SAMPLES:
+                return {"diagram": SAMPLES[asked.group(1)], "caption": "The idea at a glance"}
         return {
             "diagram": {
                 "template": "pipeline",
@@ -824,6 +832,9 @@ def _image_placement(prompt: str) -> dict[str, Any]:
         "kind": "diagram",
         "purpose": "Show the idea the highlighted passage describes",
         "brief": "A flow diagram of: " + selection[:200],
+        "claim": "The highlighted passage is a sequence of steps, and the order matters.",
+        "parts": ["First step", "Second step", "Third step"],
+        "relation": "sequence",
         "anchor_text": paragraph,
         "edits": [{"find": paragraph, "replace": paragraph + DEMO_PLACEMENT_EDIT}] if paragraph else [],
         "summary": "Added a diagram after that paragraph and pointed to it.",
@@ -1179,11 +1190,33 @@ def sheet_verdict_payload(prompt: str) -> dict[str, Any]:
                 "reads_as": "A clear, friendly picture of the post's point.",
                 "score": max(5, 8 - i),
                 "fidelity": 0,
+                # Asked only when the sheet has a claim; the same for every candidate, so the order stays by score.
+                "concept_fit": 8 if "`concept_fit` 1-10" in prompt else 0,
                 "fix": "",
             }
             for i in range(max(1, _candidate_count(prompt)))
         ],
         "why": "The clearest picture at a glance.",
+    }
+
+
+_BRIEF_RELATIONS = {"diagram": "sequence", "chart": "quantity"}
+
+
+def image_briefs_payload(prompt: str) -> dict[str, Any]:
+    """What each in-body image must deliver: one entry per listed slot, a sequence for a diagram, quantities for a
+    chart, parts of a whole otherwise. The anchor is left empty (the fake does not quote the post)."""
+    return {
+        "briefs": [
+            {
+                "slot_id": slot,
+                "claim": "The steps only work in this order, and the middle one carries the most weight.",
+                "parts": ["Frame it", "Build it", "Check it", "Ship it"],
+                "relation": _BRIEF_RELATIONS.get(kind, "composition"),
+                "anchor": "",
+            }
+            for slot, kind in re.findall(r"^### `([^`]+)` \(([a-z_]+)\)", prompt, flags=re.MULTILINE)
+        ]
     }
 
 

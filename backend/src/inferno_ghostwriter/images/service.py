@@ -31,6 +31,7 @@ from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import board, handson, kinds, raster, signals
+from inferno_ghostwriter.images import briefs as slot_briefs
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
@@ -1188,6 +1189,8 @@ class ImageService:
             motif=art.motif,
             taste=art.taste,
             cast=art.cast,
+            # What the written post needs from this picture, while it still belongs to this brief.
+            detail=slot_briefs.detail_for(image.brief_detail, image.prompt),
         )
 
     def _upload_base(self, image: ProjectImage) -> bytes | None:

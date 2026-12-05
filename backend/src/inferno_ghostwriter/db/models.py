@@ -383,6 +383,9 @@ class ProjectImage(SQLModel, table=True):
     data_origin: str = ""
     # The shape the author chose for an in-body image ("16:9", "3:2", "1:1", "4:5"); "" = the kind's own shape.
     aspect: str = ""
+    # What the written post needs from an in-body image (images/briefs.py): {claim, parts, relation, anchor, for}.
+    # Read once after drafting; {} for the opener, the meme, code-run charts and images made before it existed.
+    brief_detail: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
 
 
 class ProjectReference(SQLModel, table=True):

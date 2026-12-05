@@ -4,6 +4,7 @@ Post title: $title
 
 Purpose of this image: $purpose
 What it should show: $brief
+$detail
 Visual style: $visual_style
 $brand
 $variation

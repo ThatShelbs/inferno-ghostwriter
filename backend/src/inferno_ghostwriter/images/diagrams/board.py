@@ -366,6 +366,43 @@ def restyle(s: Style, **changes: object) -> Style:
     return replace(s, **changes)  # type: ignore[arg-type]
 
 
+def pick(index: int | None, n: int) -> int | None:
+    """``index`` when it names one of ``n`` items, else None (an out-of-range highlight is ignored)."""
+    return index if index is not None and 0 <= index < n else None
+
+
+def fmt(value: float) -> str:
+    if abs(value - round(value)) < 1e-9:
+        return f"{round(value):,}"
+    return f"{value:,.1f}" if abs(value) >= 10 else f"{value:.2g}"
+
+
+def pill(
+    b: Board,
+    cx: float,
+    cy: float,
+    text: str,
+    *,
+    size: int,
+    fill: str,
+    color: str,
+    stroke: str = "",
+    max_w: float = 420,
+    pad: float = 22,
+    font: str = "bold",
+    shadow: str = "lift",
+) -> Box:
+    """A rounded-full label sized to its text (measured first), centered on (cx, cy). Returns its box."""
+    s = style(font, color, size)
+    h = round(size * 1.9)
+    fitted = b.fit(text, max_w - 2 * pad, size * 1.3, s)
+    w = min(max_w, fitted.width + 2 * pad + 2)
+    box = (cx - w / 2, cy - h / 2, w, h)
+    b.rect(box, fill, rx=h / 2, stroke=stroke, stroke_width=3 if stroke else 0, shadow=shadow)
+    b.text((box[0] + pad, cy - size * 0.68, w - 2 * pad, size * 1.36), text, style(font, color, fitted.size))
+    return box
+
+
 TAKEAWAY_H = 104
 """Extra height a diagram grows by to carry its one-line takeaway under the drawing."""
 
