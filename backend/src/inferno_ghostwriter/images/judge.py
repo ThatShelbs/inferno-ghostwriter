@@ -10,6 +10,10 @@
 3. ``rejudge`` checks a refined picture against the one before its fix (one small vision call) and keeps the better,
    with its real score: a fix that made things worse is dropped.
 
+A picture that teaches (a diagram, an illustration, a chart) is also scored on ``concept_fit``: does what it reads as
+deliver the claim the text needs from it (``images/briefs.py``)? That score is 40% of its total, and a winner below
+``CONCEPT_BAR`` is always refined with the judge's fix, however polished it looks.
+
 What the judge says a picture shows (``reads_as``) is the alt text of the picture that ships (``alt_from``): it was
 written by looking at the picture, not from the idea it was meant to be.
 
@@ -45,9 +49,12 @@ MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "cl
 # shown (opening style ids and in-body kinds share this table).
 KIND_CRITERIA: dict[str, str] = {
     "diagram": (
-        "Diagrams: a clear hierarchy (one highlighted item the eye finds first, then the rest), the takeaway visible on the "
-        "picture itself, and the right density: 4-6 parts each with a specific note teaches; three bare boxes or a wall of "
-        "tiny text does not. Parallel labels; arrows and links that say what moves."
+        "Diagrams: first ask whether this is the right structure for the idea (a loop drawn as a loop, a choice as a "
+        "tree, a comparison side by side; steps in a row for something that is not a sequence is the wrong picture, "
+        "however tidy), then whether a skim reader who reads nothing else learns the point from the picture alone. "
+        "After that: a clear hierarchy (one highlighted item the eye finds first, then the rest), the takeaway visible "
+        "on the picture itself, and the right density: 4-6 parts each with a specific note teaches; three bare boxes or "
+        "a wall of tiny text does not. Parallel labels; arrows and links that say what moves."
     ),
     "data_art": (
         "Data art: striking at thumbnail size (judge it as a 300 px feed image), one focal structure or accent that pulls "
@@ -56,7 +63,10 @@ KIND_CRITERIA: dict[str, str] = {
     ),
     "chart": "Charts: one message readable in three seconds, the key series or bar emphasized, honest axes, no chartjunk.",
     "editorial": "Visual metaphors: one physical scene that acts out the post's mechanism, one focal point, no headline text.",
-    "illustration": "Illustrations: one clear subject that adds to the paragraph, not decoration; no clutter around it.",
+    "illustration": (
+        "Illustrations: one clear subject that adds to the paragraph, not decoration; no clutter around it. Up to four "
+        "short callouts that name what the reader is looking at help; a paragraph of text in the picture does not."
+    ),
     "meme": "Memes: reads instantly as its format, the punchline legible at a glance, about this post, actually funny.",
     "icon": "Icons: one bold subject readable at 64 px, a consistent stroke and fill, no tiny detail, no letters.",
     "cheat_sheet": (
@@ -71,6 +81,14 @@ KIND_CRITERIA: dict[str, str] = {
         "Set `text_ok` false when its words differ from the quoted ones."
     ),
 }
+
+
+# Kinds whose job is to teach one idea: their score is blended with ``concept_fit``, and pitches for the two that
+# are all structure (a diagram, a chart) are ranked on fit and clarity before surprise.
+CONCEPT_KINDS = frozenset({"diagram", "illustration", "chart"})
+STRUCTURE_KINDS = frozenset({"diagram", "chart"})
+CONCEPT_BAR = 7
+"""A winner whose ``concept_fit`` is below this is always rebuilt with the judge's fix."""
 
 
 def painted_kinds(kinds: Sequence[str], painted: Sequence[bool]) -> list[str]:
@@ -113,6 +131,10 @@ class SheetScore(BaseModel):
     reads_as: str = Field(description="One sentence: what this picture says to a stranger scrolling past.")
     score: int = Field(description="1-10 overall: makes the point at a glance, polished, would be shared. Most are 4-7.")
     fidelity: int = Field(0, description="1-10 how faithfully it reads as the reference/original format; 0 when there is none.")
+    concept_fit: int = Field(
+        0,
+        description="1-10: does what the picture reads as deliver the claim it is there to make? 0 when no claim is given.",
+    )
     fix: str = Field("", description="One concrete change that would most lift it (a word, a position, a color, a cut). '' if none.")
     text_ok: bool = Field(
         True,
@@ -154,9 +176,14 @@ class Sheet:
     why: str = ""
     # False where the judge saw lettering that differs from the quoted words (a painted cheat sheet or meme).
     text_ok: list[bool] = field(default_factory=list)
+    # 1-10 per candidate: does it deliver the claim it is there to make; 0 where the judge was given none.
+    concept_fit: list[int] = field(default_factory=list)
 
     def words_ok(self, k: int) -> bool:
         return self.text_ok[k] if 0 <= k < len(self.text_ok) else True
+
+    def fit(self, k: int) -> int:
+        return self.concept_fit[k] if 0 <= k < len(self.concept_fit) else 0
 
     def order(self) -> list[int]:
         return sorted(range(len(self.scores)), key=lambda i: self.scores[i], reverse=True)
@@ -218,11 +245,16 @@ async def _review(
     return primary, [verdict for verdict in extra if verdict is not None]
 
 
-def to_refine(scores: Sequence[float], ranked: Sequence[int], settings: Settings) -> list[int]:
+def to_refine(scores: Sequence[float], ranked: Sequence[int], settings: Settings, concept_fit: Sequence[int] = ()) -> list[int]:
     """The judge's best candidates worth another build with its fix: the top ``image_refine``, and only those
-    scoring below ``image_refine_below`` (a picture that already works is shown as built)."""
+    scoring below ``image_refine_below`` (a picture that already works is shown as built). A winner that misses its
+    claim (``concept_fit`` below ``CONCEPT_BAR``) is always among them: a polished picture of the wrong idea is the
+    failure readers notice."""
     fan = fanout(settings)
-    return [k for k in ranked[: max(0, fan.refine)] if scores[k] < fan.refine_below]
+    picks = [k for k in ranked[: max(0, fan.refine)] if scores[k] < fan.refine_below]
+    if ranked and ranked[0] not in picks and ranked[0] < len(concept_fit) and 0 < concept_fit[ranked[0]] < CONCEPT_BAR:
+        picks.insert(0, ranked[0])
+    return picks
 
 
 def _blend(primary: float | None, guests: list[float], default: float) -> float:
@@ -232,8 +264,10 @@ def _blend(primary: float | None, guests: list[float], default: float) -> float:
     return (2 * primary + extra) / 3 if primary is not None else extra
 
 
-def _pitch_total(score: PitchScore) -> float:
+def _pitch_total(score: PitchScore, kind: str = "") -> float:
     fit, clarity, surprise = [max(1, min(10, value)) for value in (score.story_fit, score.clarity, score.surprise)]
+    if kind in STRUCTURE_KINDS:  # a diagram or chart has to be right and readable; novelty is a tiebreak
+        return fit * 0.5 + clarity * 0.4 + surprise * 0.1
     return fit * 0.4 + clarity * 0.35 + surprise * 0.25
 
 
@@ -246,10 +280,17 @@ async def rank_pitches(
     punch_up: bool = False,
     usage: UsageSink | None = None,
     post: SystemBlock | None = None,
+    kinds: Sequence[str] = (),
+    claim: str = "",
 ) -> Ranking | None:
-    """Score pitches, preserving Claude's veto and copy decisions."""
+    """Score pitches, preserving Claude's veto and copy decisions. ``kinds`` (one per pitch) weights a diagram or
+    chart pitch on fit and clarity; ``claim`` is what the written text needs the picture to deliver."""
     if not candidates:
         return None
+
+    def kind(i: int) -> str:
+        return kinds[i] if i < len(kinds) else ""
+
     verdict, guests = await _review(
         llm,
         settings,
@@ -263,6 +304,12 @@ async def rank_pitches(
                 "\nThese are memes: for your top pitch, also write sharper final words for every slot as `punch_up` "
                 "(same slots, within each limit) and set `punch_for` to its index.\n"
                 if punch_up
+                else ""
+            )
+            + (
+                f"\nThe claim this picture must deliver (read from the finished post): {claim}\n`story_fit` is how well a "
+                "pitch delivers exactly that; a pitch that shows something next to it scores low however good it looks.\n"
+                if claim
                 else ""
             ),
         ),
@@ -278,7 +325,7 @@ async def rank_pitches(
     totals, notes, vetoed = [], [], set()
     for i in range(len(candidates)):
         s = by.get(i)
-        totals.append(_blend(_pitch_total(s) if s else None, [_pitch_total(row[i]) for row in extra], 5.0))
+        totals.append(_blend(_pitch_total(s, kind(i)) if s else None, [_pitch_total(row[i], kind(i)) for row in extra], 5.0))
         notes.append(s.note.strip() if s else next((row[i].note.strip() for row in extra if row[i].note.strip()), ""))
         if s and s.veto:
             vetoed.add(i)
@@ -302,13 +349,16 @@ async def judge_sheet(
     feed: bool = False,
     task: str = "image sheet judge",
     checklist: str = "",
+    claim: str = "",
 ) -> Sheet | None:
     """Look at every drawn candidate at once (one is judged too); None when pictures cannot be sent or the judge did
     not answer. ``feed`` adds one strip of every candidate at feed size, so a picture that only reads large loses.
 
     ``kinds`` (an opening style id or in-body kind per candidate) adds what a strong picture of each kind does.
     ``checklist`` (memes: the originals' scenes, ``memes.scenes.checklist``) has the judge score fidelity against the
-    written scene, so a famous format is checked even when the library holds no picture of its original."""
+    written scene, so a famous format is checked even when the library holds no picture of its original.
+    ``claim`` is the one thing the picture is there to say: the judge scores ``concept_fit`` against it, which is
+    40% of the total for a diagram, illustration or chart candidate."""
     if not pngs or len(pngs) != len(candidates):
         return None
     refs = list(references)
@@ -342,6 +392,15 @@ async def judge_sheet(
             fidelity=_fidelity(checklist, originals=bool(refs) and reference_note.startswith("the original")),
             count=len(pngs),
             criteria=criteria_for(kinds),
+            concept=(
+                f"The claim each picture must deliver (read from the finished post): {claim}\nScore `concept_fit` 1-10: "
+                "compare your own `reads_as` with that claim. 9-10 a stranger gets exactly this point from the picture "
+                "alone; 6-7 the right subject but the point has to be worked out; 1-4 it shows something else, or the "
+                f"wrong structure for the idea. When `concept_fit` is below {CONCEPT_BAR}, `fix` must be the change that "
+                "makes the picture deliver the claim (what to show, label or emphasize), not a polish note.\n"
+                if claim
+                else "Leave `concept_fit` at 0.\n"
+            ),
         ),
         schema=SheetVerdict,
         usage=usage,
@@ -355,21 +414,26 @@ async def judge_sheet(
         return None
     lead = verdict if by else complete[0][0]
 
-    def score(item: SheetScore) -> float:
+    def score(item: SheetScore, kind: str) -> float:
         base = float(max(1, min(10, item.score)))
+        fit = max(0, min(10, item.concept_fit)) if claim and kind in CONCEPT_KINDS else 0
+        if fit:  # a picture that teaches: polish counts for less than making the point
+            return base * 0.6 + fit * 0.4
         fid = max(0, min(10, item.fidelity))
         return base * 0.6 + fid * 0.4 if fid else base
 
-    scores, reads, fixes, fidelity, text_ok = [], [], [], [], []
+    scores, reads, fixes, fidelity, text_ok, concept_fit = [], [], [], [], [], []
     for i in range(len(pngs)):
         s = by.get(i)
+        kind = kinds[i] if i < len(kinds) else ""
         text_ok.append(s.text_ok if s else True)
-        scores.append(_blend(score(s) if s else None, [score(row[i]) for _, row in complete], 4.0))
+        scores.append(_blend(score(s, kind) if s else None, [score(row[i], kind) for _, row in complete], 4.0))
         display = s or (complete[0][1][i] if complete else None)
         reads.append(display.reads_as.strip() if display else "")
         fixes.append(s.fix.strip() if s else "")
         fidelity.append(max(0, min(10, display.fidelity)) if display else 0)
-    return Sheet(scores, reads, fixes, fidelity, lead.why.strip() if lead else "", text_ok)
+        concept_fit.append(max(0, min(10, display.concept_fit)) if display and claim and kind in CONCEPT_KINDS else 0)
+    return Sheet(scores, reads, fixes, fidelity, lead.why.strip() if lead else "", text_ok, concept_fit)
 
 
 def _fidelity(checklist: str, *, originals: bool) -> str:
@@ -402,6 +466,7 @@ class Rejudged:
     score: float
     reads_as: str
     fix: str
+    concept_fit: int = 0
 
 
 async def rejudge(
@@ -418,6 +483,8 @@ async def rejudge(
     references: Sequence[bytes] = (),
     reference_note: str = "",
     checklist: str = "",
+    kind: str = "",
+    claim: str = "",
 ) -> Rejudged | None:
     """Judge a refined picture against the one before the fix in one small vision call (two candidates) and say
     which to keep, with its own score; None when the judge cannot look (then the refined picture stands, as before).
@@ -437,11 +504,13 @@ async def rejudge(
         post=post,
         task="image refine judge",
         checklist=checklist,
+        kinds=[kind, kind] if kind else (),
+        claim=claim,
     )
     if sheet is None:
         return None
     k = 1 if sheet.scores[1] >= sheet.scores[0] else 0
-    return Rejudged(k == 1, round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k])
+    return Rejudged(k == 1, round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k], sheet.fit(k))
 
 
 def alt_from(reads_as: str, fallback: str, *, words: bool = False) -> str:

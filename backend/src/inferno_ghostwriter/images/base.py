@@ -164,4 +164,6 @@ class Drawn:
     fix: str = ""
     # Where a chart's numbers come from (real | illustrative | post_numbers); "" for every other drawing.
     data_origin: str = ""
+    # How a code-drawn diagram is laid out when the room drew the same fill more than one way ("Pipeline, as a list").
+    layout: str = ""
     finalists: list[Drawn] = field(default_factory=list)

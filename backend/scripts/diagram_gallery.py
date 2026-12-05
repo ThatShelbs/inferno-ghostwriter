@@ -1,6 +1,7 @@
 """Render every code-drawn diagram template with sample content into a contact sheet for a visual review.
 
     uv run python scripts/diagram_gallery.py                        # every template in two schemes, free
+    uv run python scripts/diagram_gallery.py --extras               # plus list layouts and the smallest/largest fills
     uv run python scripts/diagram_gallery.py --compare              # plus the reference images in examples/Others
     uv run python scripts/diagram_gallery.py --schemes inferno:white magma:near_black
 
@@ -18,7 +19,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 from inferno_ghostwriter.images.diagrams import TEMPLATES, render_diagram_png
-from inferno_ghostwriter.images.diagrams.samples import SAMPLES
+from inferno_ghostwriter.images.diagrams.samples import EXTRAS, SAMPLES
 from inferno_ghostwriter.images.memes.text import load_font
 from inferno_ghostwriter.images.palettes import from_id
 
@@ -73,6 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--credit", default="@ghostwriter", help="credit handle drawn bottom-right")
     parser.add_argument("--only", nargs="*", default=[], help="template ids to render (default: all)")
+    parser.add_argument("--extras", action="store_true", help="also render the list layouts and the smallest and largest fills")
     parser.add_argument("--out", type=Path, default=ROOT / "data" / "diagram-gallery")
     args = parser.parse_args(argv)
 
@@ -104,6 +106,17 @@ def main(argv: list[str] | None = None) -> int:
             (args.out / f"{template.id}__{sch.id.replace(':', '_')}.png").write_bytes(png)
             imgs.append(_thumb(_open(png)))
         rows.append((f"{template.name} ({template.id}, {template.width}x{template.height}): {template.use_when}", imgs))
+    if args.extras:
+        # The list layouts and the smallest and largest fills: where labels collide first.
+        for name, sample in EXTRAS.items():
+            if args.only and sample["template"] not in args.only:
+                continue
+            imgs = []
+            for sch in schemes:
+                png, _, _ = render_diagram_png(sample, sch, args.credit)
+                (args.out / f"{name}__{sch.id.replace(':', '_')}.png").write_bytes(png)
+                imgs.append(_thumb(_open(png)))
+            rows.append((f"{name.replace('__', ': ')} ({sample['template']})", imgs))
     sheet = contact_sheet(rows, max(len(schemes), max((len(i) for _, i in rows), default=1)))
     path = args.out / "contact.png"
     sheet.save(path, optimize=True)

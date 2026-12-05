@@ -9,7 +9,7 @@ Claude designs every image itself; code draws it, and nothing a model writes is 
 | **hero** | Opening image and thumbnail, in one of nine [styles](#opening-images) | Claude SVG, a data-art engine, a code template with Claude's words and verified data, or the meme room (16:9) |
 | **illustration** | A conceptual image or visual metaphor for a section | Claude SVG (16:9), with [library figures](#the-figure-library) where a person helps |
 | **icon** | One concept icon, or a row of 2-4, anchoring a list of steps or principles | Claude SVG |
-| **diagram** | Concepts, workflows, architectures, comparisons, decision trees | One of nine [code templates](#diagram-templates) Claude fills, or Claude SVG |
+| **diagram** | Concepts, workflows, architectures, comparisons, decision trees | One of fifteen [code templates](#diagram-templates) Claude fills, or Claude SVG |
 | **chart** | Data visualization (real numbers from the post, or labeled illustrative data) | Claude Vega-Lite spec with inline data |
 | **screenshot** | The post shows what a screen looks like (an app page, settings, a chat, an editor, a terminal) | Claude SVG: a faithful mock of that screen with the post's real content; **Replace** it with a real capture if you have one |
 | **meme** | The closing joke | One of 29 [meme formats](#memes), drawn by code from Claude's pitch |
@@ -118,9 +118,52 @@ Choosing **Opening meme** (or Auto picking one) opens the post with a meme as we
 
 For each draw Claude reads the text around the image, the author's *Images & Captions* guidance from the voice profile and the post's brand kit, then returns a structured design: SVG markup, a chart spec or a filled diagram template, plus alt text and a caption in the author's caption style (`prompts/image_system.md`).
 
+A code-drawn **illustration** may carry up to four short teaching callouts (1-4 words each, on a pill or beside a leader line that touches what it names) when naming the parts makes the idea land; it never carries a headline or a sentence. A painted illustration still has no words in the picture.
+
+### What the picture has to deliver
+
+The planner writes each image's brief before the text exists, so the brief is a guess at what the section will say. Once the draft is written, one batched low-effort call (`images/briefs.py`, `ImageBriefs`, `prompts/image_briefs.md`, `Settings.effort_image_briefs`, task `image briefs`) reads every in-body slot where it sits in the finished post and says:
+
+| Field | What it is |
+| --- | --- |
+| `claim` | The one thing a reader should understand from the picture alone, as a full sentence that states a point |
+| `parts` | The 2-8 named things the picture must show, in the post's own words and order |
+| `relation` | How the parts relate: `sequence`, `hierarchy`, `comparison`, `cause`, `decision`, `cycle`, `tradeoff`, `composition` or `quantity` |
+| `anchor` | The passage it serves, copied from the post (a made-up one is dropped, like a pitch's anchor) |
+
+It is stored on `ProjectImage.brief_detail` with the brief it was read for, so a brief the author rewrites later is never contradicted by an old claim (`briefs.detail_for`). The call never fails a post: on an error the planned briefs stand, as before. *Add image* gets the same fields from its own placement call (no extra call). The opening image, the closing meme and Real-data charts have their own rooms and get none.
+
+Every step of the room then works from it:
+
+- **Pitch** (`image_ideas.md`): the room is told the claim, the parts and the relation, and which diagram templates were built for that relation.
+- **The relation picks the template** (`briefs.RELATION_TEMPLATES`, `body.settle_templates`): a diagram idea that named no template takes the first one built for the relation that no other idea uses, and a slot drawn straight from its brief uses the relation's first template. With no relation, or none left, the idea is drawn freehand as before.
+- **Candidates differ** (`body.spread`): the ideas drawn are one of each kind and template before a second of any, so the judge compares a tree with a table or a diagram with a chart, not one diagram twice.
+- **Two layouts from one fill** (`diagrams.variants`, `BodyRoom.with_layouts`): a filled pipeline or timeline is also drawn as a list, a funnel with numbers as radial bars, a layer stack as nested rings. Code draws the second layout from the same fill with no model call, and both are judged; the finalist strip says which layout each is.
+- **Judge** (`judge.py`): pitches for a diagram or chart are ranked on story fit 0.5, clarity 0.4, surprise 0.1 (every other pitch keeps 0.4 / 0.35 / 0.25). The picture judge scores `concept_fit` (does what the picture reads as deliver the claim?), which is 40% of the total for a diagram, illustration or chart. A winner whose `concept_fit` is below 7 is always rebuilt with the judge's fix, whatever its overall score, and the second look keeps the rebuilt picture only if it is better. A diagram is judged first on whether it is the right structure for the idea and whether a skim reader learns the point from the picture alone. An image with no stored claim is judged against its planned purpose.
+
 ### Diagram templates
 
-`images/diagrams/` draws diagrams in code, in the clean style of the author's own diagrams: `pipeline`, `layer_stack`, `hub_spoke`, `matrix_2x2`, `timeline`, `venn`, `nested_rings`, `radial_bars`, `winner_card`. A diagram idea names a `template`; Claude fills a typed `DiagramDesign` (`prompts/image_diagram.md`) and code lays it out and fits the text, in the post's scheme (provider `claude-diagram`). An edit changes the filled spec. A diagram idea with no template is drawn as Claude SVG.
+`images/diagrams/` draws diagrams in code, in the clean style of the author's own diagrams. A diagram idea names a `template`; Claude fills a typed `DiagramDesign` (`prompts/image_diagram.md`) and code lays it out and fits the text, in the post's scheme (provider `claude-diagram`). An edit changes the filled spec. A diagram idea with no template is drawn as Claude SVG.
+
+| Template | Shows (relation) | Holds |
+| --- | --- | --- |
+| `pipeline` | sequence, cause | 3-8 steps; 7-8 (or `layout: list`) are drawn as a numbered list |
+| `timeline` | sequence | 3-8 events; 8 (or `layout: list`) are drawn as a dated list |
+| `swimlane` | sequence, with who does each step | 2-4 lanes, 3-6 steps |
+| `layer_stack` | hierarchy | 3-6 layers |
+| `nested_rings` | hierarchy, composition | 2-6 rings |
+| `hub_spoke` | composition | a hub and 3-8 spokes |
+| `venn` | composition | 2-3 sets and their overlap |
+| `comparison_table` | comparison | 2-4 options on 2-6 criteria, optional winner; `yes`/`no` cells become check and cross badges |
+| `before_after` | comparison, cause, tradeoff | two sides of 2-5 matching points and what changed |
+| `winner_card` | comparison | 3-5 options, one wins |
+| `decision_tree` | decision | one question, 2-3 answers, each an outcome or one follow-up question (up to 6 outcomes) |
+| `matrix_2x2` | tradeoff, decision | two axes, four quadrants, up to 8 points |
+| `cycle` | cycle | 3-6 steps around a ring, what the loop is in the middle |
+| `funnel` | quantity, sequence | 3-6 stages, with or without numbers (with numbers: the share kept at each stage, the biggest drop called out) |
+| `radial_bars` | quantity | 3-7 values |
+
+`decision_tree`, `before_after`, `cycle`, `comparison_table`, `funnel` and `swimlane` live in `images/diagrams/flows.py` with the list layouts; the first nine are in `templates.py`, which also holds the catalog. A board is 1400 px wide; a template whose height follows its content (a table's rows, a swimlane's lanes, a list's steps, a tree with a second question) says so through `Template.height_of`, read with `Template.height_for(spec)`. `Template.fits` names the relations a template shows, and the menu Claude reads prints them (`Shows: ...`).
 
 Each template's catalog entry says when to use it and what it looks like (`Template.looks`), and the prompt asks for a rich fill: 4-6 items with parallel labels and a specific note each, a `highlight` always set, and a one-line `takeaway` (a full claim, not a label), with worked good and weak fills. Two optional fields draw more: `takeaway` grows the board by `TAKEAWAY_H` and sits under the drawing in a tinted band (`board.takeaway_band`), and `edge_labels` put words on a pipeline's arrows or a hub's spokes (what moves, how often). Everything is fitted with Pillow like the rest of the text.
 
@@ -493,7 +536,7 @@ Each gallery is free (no model calls) and writes into `data/` (git-ignored):
 | --- | --- |
 | `uv run python scripts/meme_gallery.py [--compare] [--refs DIR]` | every meme format; `--compare` puts each next to its original from the reference library with the scene checklist the judge scores it against, says which originals the library lacks, and lists the paint-only formats. `--real --yes` makes real memes for your latest posts (costs money). |
 | `uv run python scripts/art_gallery.py [--compare]` | every data-art engine in light and dark schemes, the crop band marked; `--compare` adds the `Data Art` references |
-| `uv run python scripts/diagram_gallery.py [--compare]` | every diagram template with sample content; `--compare` adds the `Others` references |
+| `uv run python scripts/diagram_gallery.py [--compare] [--extras]` | every diagram template with sample content; `--compare` adds the `Others` references, `--extras` the list layouts and each new template's smallest and largest fills |
 | `uv run python scripts/figure_sheet.py` | every figure style in every pose, expression, outfit and hair |
 | `uv run python scripts/opening_gallery.py` | every opening template with canned words, the crop band marked; `--palette "#0b1d2a #38bdf8 #f472b6"` shows a brand palette |
 | `uv run python scripts/paint_prompts.py [--refs DIR] [--only opening\|body\|meme] [--format ID]` | every painting brief (one per paintable meme format), the request Codex receives and the pictures attached (originals, style sheets, settings, layouts) |
@@ -523,6 +566,7 @@ It prints the model calls each card action makes (Redraw, Redraw options, each I
 - the first Redraw after a fresh run uses the judge's saved fix
 - editing or redrawing an upload takes one call
 - every room ranks its pitches (one text call) and judges what it draws, even a single picture (one vision call); a refined winner costs one more small vision call
+- a diagram's second layout costs nothing (code draws it from the same fill), and a new post makes one `image briefs` call for all its in-body images
 - Replace reads the picture once (one vision call) and checks the text at most once
 
 ## The kind table
@@ -533,5 +577,5 @@ It prints the model calls each card action makes (Redraw, Redraw options, each I
 
 - **An opening style:** add an `OpeningStyle` to `STYLES` in `images/opening/styles.py` (`builder`: `svg`, `template` or `meme`; `suits`; `templates`; `needs_data`; `thumbnail_fit`). An SVG style also needs its drawing rules in `SVG_RULES` in `room.py`. Add canned pitch words to `_DEMO_OPENING_CONCEPTS` in `demo.py`.
 - **An opening template:** a layout function in `templates.py` (or a chart in `charts.py`) that draws on a `Canvas`, a `Template` entry with its limits, listed on its style, and a canned build in `DEMO_OPENING_BUILDS` in `demo.py`. The tests render every template and check its text stays in the crop-safe band.
-- **A diagram template:** a typed spec in `images/diagrams/specs.py`, a layout in `templates.py` registered in `TEMPLATES` with its "use when" and "looks" lines, and sample content in `samples.py` (with a takeaway).
+- **A diagram template:** a typed spec in `images/diagrams/specs.py`, a layout in `templates.py` or `flows.py` registered in `TEMPLATES` with its "use when" and "looks" lines, the relations it shows in `_FITS` (and in `briefs.RELATION_TEMPLATES`, best first, so a slot with that relation reaches it), sample content in `samples.py` (with a takeaway) and its smallest and largest fills in `EXTRAS`. Give it a `*_height` function if its height follows its content. Then run `uv run python scripts/diagram_gallery.py --extras --schemes inferno:light_gray viridis:white magma:near_black` and look at every picture: the tests check that text fits its box and stays on the canvas, not that the drawing is balanced.
 - **A data-art engine:** a module in `images/art/` and an entry in `ENGINES` with the one line Claude reads when choosing.

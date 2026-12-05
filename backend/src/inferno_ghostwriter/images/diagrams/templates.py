@@ -24,13 +24,36 @@ from inferno_ghostwriter.images.diagrams.board import (
     Colors,
     credit_line,
     esc,
+    fmt,
     frame,
+    pick,
+    pill,
     polar,
     style,
     takeaway_band,
 )
+from inferno_ghostwriter.images.diagrams.flows import (
+    before_after,
+    comparison_table,
+    comparison_table_height,
+    cycle,
+    decision_tree,
+    decision_tree_height,
+    funnel,
+    pipeline_list,
+    pipeline_list_height,
+    swimlane,
+    swimlane_height,
+    timeline_list,
+    timeline_list_height,
+)
 from inferno_ghostwriter.images.diagrams.specs import (
+    BeforeAfter,
+    ComparisonTable,
+    Cycle,
+    DecisionTree,
     DiagramSpec,
+    Funnel,
     Glyph,
     HubSpoke,
     LayerStack,
@@ -38,7 +61,9 @@ from inferno_ghostwriter.images.diagrams.specs import (
     NestedRings,
     Pipeline,
     RadialBars,
+    Swimlane,
     Timeline,
+    ValueItem,
     Venn,
     WinnerCard,
     parse_diagram,
@@ -48,40 +73,23 @@ from inferno_ghostwriter.images.palettes import Scheme, mix
 W = 1400
 
 
-def _pick(index: int | None, n: int) -> int | None:
-    return index if index is not None and 0 <= index < n else None
+_pick = pick
+ROW_MAX = {"pipeline": 6, "timeline": 7}
+"""The most items each one-row layout holds before its cards get too narrow to read; more are drawn as a list."""
 
 
-def fmt(value: float) -> str:
-    if abs(value - round(value)) < 1e-9:
-        return f"{round(value):,}"
-    return f"{value:,.1f}" if abs(value) >= 10 else f"{value:.2g}"
+def _listed(s: Pipeline | Timeline) -> bool:
+    """Whether this pipeline or timeline is drawn as a list: it asked for it, or it has too many items for one row."""
+    count = len(s.steps) if isinstance(s, Pipeline) else len(s.events)
+    return s.layout == "list" or count > ROW_MAX[s.template]
 
 
-def pill(
-    b: Board,
-    cx: float,
-    cy: float,
-    text: str,
-    *,
-    size: int,
-    fill: str,
-    color: str,
-    stroke: str = "",
-    max_w: float = 420,
-    pad: float = 22,
-    font: str = "bold",
-    shadow: str = "lift",
-) -> Box:
-    """A rounded-full label sized to its text (measured first), centered on (cx, cy). Returns its box."""
-    s = style(font, color, size)
-    h = round(size * 1.9)
-    fitted = b.fit(text, max_w - 2 * pad, size * 1.3, s)
-    w = min(max_w, fitted.width + 2 * pad + 2)
-    box = (cx - w / 2, cy - h / 2, w, h)
-    b.rect(box, fill, rx=h / 2, stroke=stroke, stroke_width=3 if stroke else 0, shadow=shadow)
-    b.text((box[0] + pad, cy - size * 0.68, w - 2 * pad, size * 1.36), text, style(font, color, fitted.size))
-    return box
+def _pipeline_height(s: Pipeline) -> int:
+    return pipeline_list_height(s) if _listed(s) else 540
+
+
+def _timeline_height(s: Timeline) -> int:
+    return timeline_list_height(s) if _listed(s) else 700
 
 
 # -- mini charts for cards ----------------------------------------------------------------------------------------------
@@ -266,7 +274,10 @@ def winner_card(b: Board, s: WinnerCard, top: float) -> None:
 
 
 def pipeline(b: Board, s: Pipeline, top: float) -> None:
-    """Numbered step cards left to right, joined by arrows."""
+    """Numbered step cards left to right, joined by arrows (as a numbered list when asked, or past six steps)."""
+    if _listed(s):
+        pipeline_list(b, s, top)
+        return
     c = b.colors
     n = len(s.steps)
     hi = _pick(s.highlight, n)
@@ -499,7 +510,10 @@ def matrix_2x2(b: Board, s: Matrix2x2, top: float) -> None:
 
 
 def timeline(b: Board, s: Timeline, top: float) -> None:
-    """Events on a ramp-colored line, cards alternating above and below."""
+    """Events on a ramp-colored line, cards alternating above and below (as a dated list when asked, or past seven)."""
+    if _listed(s):
+        timeline_list(b, s, top)
+        return
     c = b.colors
     n = len(s.events)
     hi = _pick(s.highlight, n)
@@ -614,6 +628,13 @@ class Template:
     draw: Callable[[Board, Any, float], None]
     looks: str = ""
     """What the drawing looks like, so Claude can picture the fill before writing it."""
+    height_of: Callable[[Any], int] | None = None
+    """For a template whose height follows its content (a table's rows, a list's steps); None = always ``height``."""
+    fits: tuple[str, ...] = ()
+    """The relations this template shows (``images/briefs.RELATIONS``), so the menu can say which one to reach for."""
+
+    def height_for(self, spec: Any) -> int:
+        return self.height_of(spec) if self.height_of is not None else self.height
 
     @property
     def width(self) -> int:
@@ -655,11 +676,13 @@ _ALL = [
     Template(
         "pipeline",
         "Pipeline",
-        "a process or workflow of 3-6 ordered steps",
+        "a process or workflow of 3-8 ordered steps",
         540,
         Pipeline,
         pipeline,
-        "numbered cards in one row joined by arrows (with optional words on the arrows); the highlight is a solid colored card",
+        "numbered cards in one row joined by arrows (with optional words on the arrows); the highlight is a solid colored "
+        "card. With `layout` 'list' (or 7-8 steps) a numbered column instead: one wide row per step, the note beside its label",
+        _pipeline_height,
     ),
     Template(
         "layer_stack",
@@ -691,11 +714,13 @@ _ALL = [
     Template(
         "timeline",
         "Timeline",
-        "3-7 events or stages in time order (a history, a roadmap, a project's weeks)",
+        "3-8 events or stages in time order (a history, a roadmap, a project's weeks)",
         700,
         Timeline,
         timeline,
-        "a ramp-colored line with dots, event cards alternating above and below, each with its date in bold",
+        "a ramp-colored line with dots, event cards alternating above and below, each with its date in bold. With "
+        "`layout` 'list' (or 8 events) a dated column instead: one wide row per event",
+        _timeline_height,
     ),
     Template(
         "venn",
@@ -706,27 +731,160 @@ _ALL = [
         venn,
         "two or three tinted overlapping circles, each label and note in its own part, the overlap as a dark pill in the middle",
     ),
+    Template(
+        "decision_tree",
+        "Decision tree",
+        "a choice that depends on one or two questions (which tool, which test, which path), ending in 2-5 outcomes",
+        880,
+        DecisionTree,
+        decision_tree,
+        "a dark question pill on top, answer pills on the branches, outcome cards along the bottom (a branch may ask one "
+        "follow-up question first); the recommended outcome is a solid colored card with a check and a colored path to it",
+        decision_tree_height,
+    ),
+    Template(
+        "before_after",
+        "Before / after",
+        "one change and what it turns into: the old way against the new way, 2-5 matching points each",
+        760,
+        BeforeAfter,
+        before_after,
+        "two panels side by side, the old way muted with a cross on the left, the new way in color with a check on the "
+        "right, matching points row by row and an arrow between them carrying what changed",
+    ),
+    Template(
+        "cycle",
+        "Cycle",
+        "a loop of 3-6 steps that feeds back into its start (a feedback loop, an iteration, a flywheel)",
+        900,
+        Cycle,
+        cycle,
+        "numbered step cards around a ring, joined clockwise by arrows that close the loop, what the loop is in the "
+        "middle; the highlight is a solid colored card",
+    ),
+    Template(
+        "comparison_table",
+        "Comparison table",
+        "2-4 options judged on the same 2-6 criteria (tools, approaches, models), optionally with a winner",
+        752,
+        ComparisonTable,
+        comparison_table,
+        "a table on a card: options as columns, criteria as rows, yes/no cells as check and cross badges, short values "
+        "as text; the winning column is a lifted tinted panel with a check",
+        comparison_table_height,
+    ),
+    Template(
+        "funnel",
+        "Funnel",
+        "3-6 stages where fewer make it through each one (a conversion funnel, filtering steps, attrition), with or without numbers",
+        860,
+        Funnel,
+        funnel,
+        "stacked bands narrowing downward on the left, each stage's value, share kept from the stage before, label and "
+        "note on the right; the stage that loses most is called out",
+    ),
+    Template(
+        "swimlane",
+        "Swimlane",
+        "a process of 3-6 steps passed between 2-4 actors (who does what, and where the handoffs are)",
+        626,
+        Swimlane,
+        swimlane,
+        "one tinted horizontal lane per actor with its name on the left, small numbered step cards left to right in "
+        "order, each in its actor's lane, joined by arrows that step between lanes at every handoff",
+        swimlane_height,
+    ),
 ]
+_FITS = {
+    "nested_rings": ("hierarchy", "composition"),
+    "radial_bars": ("quantity",),
+    "winner_card": ("comparison",),
+    "pipeline": ("sequence", "cause"),
+    "layer_stack": ("hierarchy",),
+    "hub_spoke": ("composition",),
+    "matrix_2x2": ("tradeoff", "decision"),
+    "timeline": ("sequence",),
+    "venn": ("composition",),
+    "decision_tree": ("decision",),
+    "before_after": ("comparison", "cause", "tradeoff"),
+    "cycle": ("cycle",),
+    "comparison_table": ("comparison",),
+    "funnel": ("quantity", "sequence"),
+    "swimlane": ("sequence",),
+}
+_ALL = [Template(t.id, t.name, t.use_when, t.height, t.model, t.draw, t.looks, t.height_of, _FITS[t.id]) for t in _ALL]
 TEMPLATES: dict[str, Template] = {t.id: t for t in _ALL}
 
 
 def menu() -> str:
     """The templates as a prompt reads them."""
-    return "\n".join(f"- `{t.id}`: {t.name}. Use when {t.use_when}. Looks like: {t.looks}." for t in TEMPLATES.values())
+    return "\n".join(
+        f"- `{t.id}`: {t.name}. Use when {t.use_when}. Shows: {', '.join(t.fits)}. Looks like: {t.looks}." for t in TEMPLATES.values()
+    )
 
 
 def layout_diagram(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: str | None = None) -> Board:
     """The diagram laid out on its board (shapes and placed text), before any rasterizing."""
     parsed = parse_diagram(spec) if isinstance(spec, dict) else spec
     template = TEMPLATES[parsed.template]
-    board = Board(Colors(sch), template.height)
+    height = template.height_for(parsed)
+    board = Board(Colors(sch), height)
     top = frame(board, parsed.title, None)
     template.draw(board, parsed, top)
     if parsed.takeaway.strip():  # the board grows to carry the point under the drawing
-        board.height = template.height + TAKEAWAY_H
-        takeaway_band(board, parsed.takeaway, template.height - 30)
+        board.height = height + TAKEAWAY_H
+        takeaway_band(board, parsed.takeaway, height - 30)
     credit_line(board, credit)
     return board
+
+
+def variants(spec: DiagramSpec | dict[str, Any]) -> list[DiagramSpec]:
+    """Other ways code can lay out the same filled diagram, with no model call: a short pipeline or timeline as a
+    list (and a list as a row when it fits), a funnel with numbers as radial bars, a layer stack as nested rings (and
+    rings as a stack). The judge compares them with the original; [] when the template has only one layout."""
+    parsed = parse_diagram(spec) if isinstance(spec, dict) else spec
+    if isinstance(parsed, Pipeline | Timeline):
+        count = len(parsed.steps) if isinstance(parsed, Pipeline) else len(parsed.events)
+        if count > ROW_MAX[parsed.template]:
+            return []  # only the list holds this many
+        other = "list" if not _listed(parsed) else ("row" if isinstance(parsed, Pipeline) else "line")
+        return [parsed.model_copy(update={"layout": other})]
+    if isinstance(parsed, Funnel) and all(st.value is not None for st in parsed.stages):
+        return [
+            RadialBars(
+                title=parsed.title,
+                takeaway=parsed.takeaway,
+                alt=parsed.alt,
+                items=[ValueItem(label=st.label, note=st.note, value=float(st.value or 0)) for st in parsed.stages],
+                unit=parsed.unit,
+                highlight=parsed.highlight,
+            )
+        ]
+    # A stack's foundation is the ring that holds the rest, so the order flips between the two (and the highlight with it).
+    if isinstance(parsed, LayerStack):
+        n = len(parsed.layers)
+        flipped = None if parsed.highlight is None else n - 1 - max(0, min(n - 1, parsed.highlight))
+        return [
+            NestedRings(
+                title=parsed.title, takeaway=parsed.takeaway, alt=parsed.alt, items=list(reversed(parsed.layers)), highlight=flipped
+            )
+        ]
+    if isinstance(parsed, NestedRings) and len(parsed.items) >= 3:
+        n = len(parsed.items)
+        flipped = None if parsed.highlight is None else n - 1 - max(0, min(n - 1, parsed.highlight))
+        return [
+            LayerStack(title=parsed.title, takeaway=parsed.takeaway, alt=parsed.alt, layers=list(reversed(parsed.items)), highlight=flipped)
+        ]
+    return []
+
+
+def layout_name(spec: DiagramSpec | dict[str, Any]) -> str:
+    """How a filled diagram is laid out, in words an author reads on a finalist ("Pipeline, as a list")."""
+    parsed = parse_diagram(spec) if isinstance(spec, dict) else spec
+    name = TEMPLATES[parsed.template].name
+    if isinstance(parsed, Pipeline | Timeline):
+        return f"{name}, as a list" if _listed(parsed) else f"{name}, {'in a row' if isinstance(parsed, Pipeline) else 'on a line'}"
+    return name
 
 
 def render_diagram(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: str | None = None) -> str:
@@ -740,4 +898,16 @@ def render_diagram_png(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: 
     return layout_diagram(spec, sch, credit).png()
 
 
-__all__ = ["TEMPLATES", "Template", "esc", "glyph", "layout_diagram", "menu", "render_diagram", "render_diagram_png"]
+__all__ = [
+    "ROW_MAX",
+    "TEMPLATES",
+    "Template",
+    "esc",
+    "glyph",
+    "layout_diagram",
+    "layout_name",
+    "menu",
+    "render_diagram",
+    "render_diagram_png",
+    "variants",
+]

@@ -17,6 +17,7 @@ from sqlmodel import Session, col, select
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.db import Persona, Project, ProjectImage, Sample
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageService
+from inferno_ghostwriter.images import briefs as image_briefs
 from inferno_ghostwriter.images.codeblocks import Block
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLM
@@ -223,6 +224,15 @@ async def add_image_at(
     plan = {**(project.plan or {}), "image_slots": [s.model_dump() for s in slots]}
     final = finish_text(edited, plan)
     new_order = {s: i for i, s in enumerate(PLACEHOLDER_RE.findall(final))}
+    # The same call already read the passage: what the picture must deliver goes with the image (no extra call).
+    detail = image_briefs.clean(
+        claim=placement.claim,
+        parts=placement.parts,
+        relation=placement.relation,
+        anchor=placement.anchor_text,
+        markdown=final,
+        brief=slot.brief,
+    )
     created: list[int] = []
 
     def store(session: Session, row: Project) -> None:
@@ -230,7 +240,9 @@ async def add_image_at(
         # Undoing this revision takes the image out again (see the restore endpoint).
         if row.revisions:
             row.revisions = [{**row.revisions[0], "added_slot": slot_id}, *row.revisions[1:]]
-        image = ProjectImage(project_id=project_id, slot_id=slot_id, kind=slot.kind, purpose=slot.purpose, prompt=slot.brief)
+        image = ProjectImage(
+            project_id=project_id, slot_id=slot_id, kind=slot.kind, purpose=slot.purpose, prompt=slot.brief, brief_detail=detail
+        )
         session.add(image)
         session.flush()
         if image.id is not None:
