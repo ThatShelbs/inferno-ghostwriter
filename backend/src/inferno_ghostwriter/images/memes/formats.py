@@ -2,8 +2,9 @@
 
 Code owns layout and typography; Claude owns the joke, the words and the art inside each region.
 The prompt's format menu is rendered from this catalog, so the prompt and the composer never drift.
-Famous formats are recreated as *formats* (layout, poses, colors) with our own cast of people and dogs, never
-real people's likenesses or someone else's characters.
+Famous formats are recreated from the scene bible (``scenes.py``: the original's setting, camera, wardrobe, poses and
+faces, why the joke works and how far a remix may go). Code stages them with the figure library's people and dogs;
+a painting draws the original's cast as a stylized cartoon homage (``images/likeness.py``), never a photoreal likeness.
 
 ``PAINT_ONLY`` formats exist only as GPT paintings (``images/raster.py``): code has no staging for them, so they are
 offered only when the meme will be painted, and a pitch in one that cannot be painted gives way to the next pitch.
@@ -13,6 +14,8 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
+
+from inferno_ghostwriter.images.memes import scenes
 
 Box = tuple[int, int, int, int]  # x, y, width, height in canvas pixels
 
@@ -1064,9 +1067,14 @@ BY_ID = {f.id: f for f in ALL_FORMATS}
 FALLBACK = BY_ID["classic_caption"]
 
 
-def paint_name(fmt: MemeFormat) -> str:
-    """The format's name for a painting brief: the catalog's note naming the original meme and a leading "The" are
-    left out ("Nope / Yep (the Drake format)" -> "Nope / Yep")."""
+def paint_name(fmt: MemeFormat, *, named: bool = True) -> str:
+    """The format's name for a painting brief. ``named`` gives the name the internet knows the meme by (the scene
+    bible's ``internet_name``), which is what lets the painter recognize it. Without it (a description-only brief) the
+    catalog's own name is used, with its note naming the original meme and a leading "The" left out
+    ("Nope / Yep (the Drake format)" -> "Nope / Yep")."""
+    scene = scenes.scene_for(fmt.id)
+    if named and scene is not None:
+        return scene.internet_name
     name = re.sub(r"\s*\([^)]*\bformat\)", "", fmt.name).strip()
     return re.sub(r"^the\s+", "", name, flags=re.IGNORECASE)
 
@@ -1091,7 +1099,8 @@ def menu(only: str | None = None, *, painted: bool = False) -> str:
             data = f" Chart data: {f.data}" if f.data else ""
             fits = f" Fits: {', '.join(f.fit_tags)}." if f.fit_tags else ""
             cast = _cast_line(f)
-            lines.append(f"- `{f.id}`: **{f.name}**. Use for: {f.when_to_use}{fits} Text slots: {slots}.{data}{cast}")
+            craft = scenes.writers(f.id)
+            lines.append(f"- `{f.id}`: **{f.name}**. Use for: {f.when_to_use}{fits} Text slots: {slots}.{data}{cast}{craft}")
         lines.append("")
     return "\n".join(lines).strip()
 
@@ -1117,6 +1126,16 @@ def build_spec(fmt: MemeFormat) -> str:
     lines = [f"Format `{fmt.id}`: {fmt.name}", f"Looks like: {fmt.recognizable}", f"Canvas: {width}x{height}.", "", "Text slots:"]
     if fmt.staged:
         lines.insert(2, "Drawn by code with our cast and scene kit." + _cast_line(fmt))
+    scene = scenes.scene_for(fmt.id)
+    if scene is not None:
+        # The original, so whoever fills or changes the meme keeps what makes it read (and knows what a remix may touch).
+        at = lines.index("")
+        original = scenes.brief(fmt.id)
+        lines[at:at] = [
+            *([f"The original it must read as, '{scene.internet_name}':", original] if original else []),
+            f"Why it works: {scene.why_it_works}",
+            f"A remix may change {scene.may_change}; it always keeps {scene.must_keep}.",
+        ]
     for s in fmt.slots:
         size = f", box {s.box[2]}x{s.box[3]}px" if s.box[2] else ""
         extra = " Speech bubble: set `speaker` to left/right/center." if s.bubble else ""

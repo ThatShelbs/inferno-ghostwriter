@@ -77,6 +77,14 @@ class MemeConcept(BaseModel):
     panels: list[PanelPick] = Field(
         default_factory=list, description="Comic formats only: one entry per panel, in order. Empty list otherwise."
     )
+    remix: str = Field(
+        default="",
+        description=(
+            "Famous formats only: the ONE change from the original that ties it to this post (the setting themed to the "
+            "post, one prop swapped, a costume detail), within the format's remix rules; '' to play it exactly as the "
+            "original. Never who looks where, the panel order or the emotional arc."
+        ),
+    )
     art_direction: str = Field(default="", description=ART_DIRECTION)
     scores: ConceptScores
 

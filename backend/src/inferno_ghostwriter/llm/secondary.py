@@ -63,16 +63,22 @@ PAINT_TIMEOUT = 480.0
 PAINT_DIRECTIONS = """You are the art director and the illustrator for one picture. Make exactly one image with your image generation tool.
 
 First turn the brief below into the image prompt a senior art director would hand an illustrator: one detailed paragraph
-(120-250 words) that states, in order, the subject and the single moment shown; composition and camera (framing, angle,
-where the focal point sits, what stays empty); lighting; medium and rendering, following the brief's Look exactly; the
+(120-250 words; up to 400 for a meme with several panels, so that every panel's staging survives) that states, in
+order, the subject and the single moment shown; composition and camera (framing, angle, where the focal point sits,
+what stays empty); lighting; medium and rendering, following the brief's Look exactly; the
 palette (the brief's exact hex colours and which goes where); and the text rules. Keep every requirement in the brief.
 Copy every quoted text character for character, inside quotes, and say where it goes; add no other words, logos,
-signatures or watermarks. Never depict real people, celebrities, brands or other people's characters.
+signatures or watermarks. Follow the brief's Rules on likeness exactly: a meme brief may ask for a stylized cartoon
+homage of a famous meme's original cast (their wardrobe, hair, build, poses and expressions), which is then what you
+make, never photoreal and never a traced copy; in every other case never depict real people, celebrities, brands or
+other people's characters.
 
 If the brief lists attached pictures, they are given to you in that order:
 - the current picture: edit that picture and keep everything the change does not touch;
 - a style reference or house style sheet: match its look (line, shading, colour handling, faces, light, typography),
   never its content, characters, names, poses, layout or words;
+- the original meme: match its composition, camera, poses, expressions and where the words sit, redrawn as the
+  brief's stylized cartoon with the brief's own words; never trace it or copy it photographically;
 - a setting: stage the scene in that place, redrawn in the brief's look;
 - a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use.
 Pass the attached pictures to your image tool when it can take them; otherwise describe in your prompt what you need

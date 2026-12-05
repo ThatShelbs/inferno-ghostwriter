@@ -10,7 +10,8 @@ abstract data art, a crisp infographic cheat sheet, a rich editorial illustratio
 rules that always hold, the cast, the palette, the brand motif, the author's taste and the pitch's art direction.
 ``llm/secondary.paint_request`` then asks GPT to act as art director and expand that brief before it paints, the way
 ChatGPT does in chat. Pictures shown to GPT are ``Attachment``s with a role (the picture to change, the author's
-style reference, a house style sheet from the reference library, a setting, a layout), named in the brief.
+style reference, the original of a famous meme, a house style sheet from the reference library, a setting, a layout),
+named in the brief.
 
 Wordless kinds (illustrations, icons, visual metaphors, data art) have no words in the picture; a meme and a cheat
 sheet are painted whole with every word quoted exactly, and the judge checks the spelling. Nothing here runs unless
@@ -34,6 +35,7 @@ from typing import Any, Literal
 from PIL import Image
 
 from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.images.likeness import HOMAGE, OWN_CAST
 from inferno_ghostwriter.images.palettes import DARK_SURFACES, LIGHT_SURFACES, Scheme, luminance
 from inferno_ghostwriter.images.palettes import scheme as make_scheme
 from inferno_ghostwriter.llm import LLM, LLMError
@@ -63,6 +65,15 @@ class LookSpec:
     rules: str
     styled: bool = True
 
+
+# A meme is painted whole, words included. Its likeness rule is ``OWN_CAST`` unless the brief is a homage of a famous
+# format's original cast (``MEME_HOMAGE_RULES``, chosen by ``memes.generate.paint_prompt``).
+MEME_LETTERING = (
+    "Paint the whole meme as one finished image, panels and lettering included. Letter every quoted text exactly "
+    "as written, in bold, clean, highly legible meme lettering, each in its place; spell every word exactly and add "
+    "no other words, letters, logos or watermarks."
+)
+MEME_HOMAGE_RULES = f"{MEME_LETTERING} {HOMAGE}"
 
 COMIC_RENDER = (
     "A polished cartoon comic illustration, like a premium character sheet: bold, clean ink outlines of even weight; "
@@ -120,12 +131,7 @@ LOOKS: dict[Look, LookSpec] = {
     ),
     "meme": LookSpec(
         render=COMIC_RENDER,
-        rules=(
-            "Paint the whole meme as one finished image, panels and lettering included. Letter every quoted text exactly "
-            "as written, in bold, clean, highly legible meme lettering, each in its place; spell every word exactly and add "
-            "no other words, letters, logos or watermarks. Never draw the original meme's real people, celebrities or "
-            "other people's characters: the cast is our own."
-        ),
+        rules=f"{MEME_LETTERING} {OWN_CAST}",
         styled=False,
     ),
     "icon": LookSpec(
@@ -151,13 +157,18 @@ def look_for(kind: str, *, characters: bool = False) -> Look:
     return "comic" if characters else "editorial"
 
 
-AttachRole = Literal["current", "author_style", "house_style", "setting", "layout"]
+AttachRole = Literal["current", "author_style", "composition", "house_style", "setting", "layout"]
 ROLE_TEXT: dict[AttachRole, str] = {
     "current": "the current picture: change it as the brief asks and keep everything else exactly as it is",
     "author_style": "the author's style reference: match its look (line, shading, colour handling, light), never copy its content",
     "house_style": (
         "a house style sheet: match its line, shading, colour handling, faces and light; never copy its characters, "
         "names, poses, layout or words"
+    ),
+    "composition": (
+        "the original meme: match its composition, camera, poses, expressions and where the words sit, redrawn as the "
+        "brief's stylized cartoon with the brief's own words and remix; never trace it, copy it photographically or keep "
+        "its words"
     ),
     "setting": "a setting: stage the scene in this place, redrawn in the brief's look",
     "layout": "a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use",

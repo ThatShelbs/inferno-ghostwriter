@@ -1040,6 +1040,14 @@ DEMO_MEME_TEXTS: dict[str, dict[str, str]] = {
     "surprised_face": {"setup": "Uses 14 slices in one pie chart", "consequence": "Nobody can tell which slice is biggest"},
     "yelling_at_cat": {"left": "Bars are easier to compare!", "right": "But the pie is round"},
     "clown_mask": {"p1": "Ignore the chart advice", "p2": "Pick a pie chart anyway", "p3": "Add a 3D tilt"},
+    # The later classics (added last, so the demo's format rotation keeps its order).
+    "this_is_fine_2": {"fire": "A 14-slice pie chart", "bubble": "This is fine."},
+    "panik_kalm_panik": {
+        "row1": "The board wants a pie chart",
+        "row2": "It only has two slices",
+        "row3": "They want it in 3D",
+    },
+    "running_away_balloon": {"balloon": "A sorted bar chart", "chaser": "Me", "holder": "The 2019 slide template"},
 }
 
 DEMO_MEME_DATA: dict[str, list[dict[str, Any]]] = {
@@ -1134,6 +1142,7 @@ def meme_ideas_payload(prompt: str, is_showcase: bool = False) -> dict[str, Any]
             "anchor": "",
             "cast": [{"role": "calm_one", "kind": "dog", "expression": "", "accessory": ""}] if fmt.startswith("this_is_fine") else [],
             "panels": DEMO_COMIC_PANELS[: 4 if fmt == "comic_grid_4" else 3] if fmt.startswith("comic_") else [],
+            "remix": "A tiny bar chart is stitched on the jacket." if fmt in ("nope_yep", "distracted", "two_buttons") else "",
             "scores": {"relevance": 5, "recognizability": 4, "surprise": 4, "clarity": 5, "voice_fit": 4, "standalone": 4 - i % 2},
         }
         for i, fmt in enumerate(formats)

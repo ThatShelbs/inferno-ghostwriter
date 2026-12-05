@@ -7,7 +7,12 @@
 four times in five, now and then a dog, a cat or a robot. A ghost appears only when the author asks for one.
 
 Either way the author can ask for a kind (a Redraw options cast pin, an image note, or a ``cast:`` priority), and
-every character is original: no real person's likeness and nobody else's character."""
+every character is original: no real person's likeness and nobody else's character.
+
+**The one exception is a famous meme format**, which is recognized by its original: its cast is pinned to the
+original's (``memes.scenes.PINNED_CAST``: people, and the dog of This is fine; no roll), and a painting draws them as a
+stylized cartoon homage (``HOMAGE``, ``homage_cast_line``): the original's wardrobe, hair, build, pose and expression,
+never photoreal. The author can still ask for another kind, which then wears the original's wardrobe."""
 
 from __future__ import annotations
 
@@ -16,6 +21,7 @@ import re
 from collections.abc import Iterable
 
 from inferno_ghostwriter.images import raster
+from inferno_ghostwriter.images.likeness import HOMAGE as HOMAGE
 
 PERSON_SHARE = 0.75
 DEFAULT_KINDS = ("person", "dog")
@@ -111,6 +117,20 @@ def cast_line(kind: str) -> str:
     if kind == "person" or kind not in PAINT_LOOKS:
         return f"{PAINT_LOOKS['person'][0].upper()}{PAINT_LOOKS['person'][1:]}. {NO_LIKENESS}"
     return f"The main character is {PAINT_LOOKS[kind]}; anyone else is one of {PAINT_LOOKS['person']}. {NO_LIKENESS}"
+
+
+def homage_cast_line(kind: str, lead: str = "person") -> str:
+    """The brief's Characters line for a painted homage of a famous meme whose original lead is ``lead``: the original's
+    own cast, unless the author asked for another ``kind`` (who then wears the original's wardrobe and strikes its poses)."""
+    if kind == lead or kind not in PAINT_LOOKS:
+        return (
+            "The original meme's own cast, exactly as the Subject describes them (wardrobe, hair, build, pose, face), "
+            "redrawn as stylized cartoon characters in the Look above: a homage, never a photoreal likeness."
+        )
+    return (
+        f"Recast (this replaces who plays it in the Subject): every role is played by {PAINT_LOOKS[kind]}, wearing the "
+        "original's wardrobe and striking the original's poses and expressions, so the meme still reads at a glance."
+    )
 
 
 def mentions_character(text: str) -> bool:

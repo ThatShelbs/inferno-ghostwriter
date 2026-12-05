@@ -60,6 +60,27 @@ def test_each_look_is_shown_its_own_style_sheet(tmp_path: Path) -> None:
     assert paint_refs.for_painting(settings, "editorial") == [] and paint_refs.for_painting(settings, "icon") == []
 
 
+def test_a_homage_of_a_famous_meme_is_shown_its_original_first(tmp_path: Path) -> None:
+    root = _library(tmp_path)
+    (root / "Meme").mkdir()
+    (root / "Meme" / "Drake Hotline Bling.png").write_bytes(_png((800, 800), "#fcffa4"))
+    (root / "Data Viz Jokes").mkdir()
+    (root / "Data Viz Jokes" / "Drake as a bar chart.png").write_bytes(_png((800, 800)))
+    settings = _settings(root)
+    # Only when the brief names its original: the description-only retry and every other look never see it.
+    assert [a.role for a in paint_refs.for_painting(settings, "meme", meme_format="nope_yep")] == ["setting", "house_style"]
+    shown = paint_refs.for_painting(settings, "meme", meme_format="nope_yep", composition=True)
+    assert [a.role for a in shown] == ["composition", "setting", "house_style"] and shown[0].source == "Drake Hotline Bling.png"
+    assert len(shown) <= paint_refs.MAX_WITH_ORIGINAL and max(Image.open(io.BytesIO(shown[0].png)).size) <= paint_refs.STYLE_SIDE
+    # A format with no original on file is painted from its written scene alone, and style sheets can be turned off.
+    assert "composition" not in [a.role for a in paint_refs.for_painting(settings, "meme", meme_format="gru_plan", composition=True)]
+    assert paint_refs.for_painting(settings, "comic", meme_format="nope_yep", composition=True)[0].role == "house_style"
+    assert paint_refs.for_painting(_settings(root, style_refs=False), "meme", meme_format="nope_yep", composition=True) == []
+    # The brief tells GPT what the original is for.
+    listed = raster.attached("Subject: x", shown)
+    assert "1. the original meme: match its composition" in listed and "never trace it" in listed
+
+
 def test_style_sheets_are_optional(tmp_path: Path) -> None:
     assert paint_refs.for_painting(_settings(None), "comic") == []  # no library
     assert paint_refs.for_painting(_settings(_library(tmp_path), style_refs=False), "glow") == []

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from inferno_ghostwriter.images.likeness import HOMAGE
+
 ART_DIRECTION = (
     "Only when told the picture will be painted: up to 300 characters for the painter: medium, composition and camera, "
     "lighting, focal point, mood. '' otherwise."
@@ -81,9 +83,12 @@ def meme_note(painted: bool) -> str:
     if not painted:
         return ""
     return (
-        "\nThis meme will be painted whole by an image model (GPT), lettering included, in a bold inked comic style. The cast "
-        f'of any format is {PAINTED_CAST}. Formats marked "(painted)" in the catalog are open to you. Fill `art_direction` '
-        "for each concept (up to 300 characters: how each panel is staged, the expressions, the setting, the light).\n"
+        "\nThis meme will be painted whole by an image model (GPT), lettering included, in a bold inked comic style. A "
+        f"famous format is painted as its original: {HOMAGE} So write a famous format's joke for the original's own cast "
+        f"and staging. A comic or a caption meme is cast with {PAINTED_CAST}. Formats marked "
+        '"(painted)" in the catalog are open to you. Fill `art_direction` for each concept (up to 300 characters): for a '
+        "famous format, only what your `remix` changes in the original's scene and how the faces should be pushed; for a "
+        "comic or caption meme, how each panel is staged, the expressions, the setting, the light.\n"
     )
 
 

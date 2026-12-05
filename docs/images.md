@@ -189,18 +189,18 @@ It is always `none` while running code is off or the post has no code (`include_
 
 ## Memes
 
-The meme is the last thing a reader sees and the thing they share. `images/memes/` holds the catalog (`formats.py`, 29 formats drawn by code plus 8 that only GPT paints), the room (`generate.py`), the stagings, the cast and the composer. With ChatGPT signed in most memes are painted whole instead, words included; see [Painting with ChatGPT](#painting-with-chatgpt).
+The meme is the last thing a reader sees and the thing they share. `images/memes/` holds the catalog (`formats.py`, 29 formats drawn by code plus 8 that only GPT paints), the [scene bible](#the-scene-bible-and-the-homage-rule) (`scenes.py`: what each original shows and why its joke works), the room (`generate.py`), the stagings, the cast and the composer. With ChatGPT signed in most memes are painted whole instead, words included; see [Painting with ChatGPT](#painting-with-chatgpt).
 
-1. **Writers' room** (`prompts/meme_ideas.md`, effort `effort_meme_ideas`, default high). Claude reads the whole post (a very long post keeps its opening and its ending), the plan's closing joke, running jokes and key concepts, the humor dial and the voice profile's *Humor* section, then pitches six or more concepts across format families, each with the final words for every slot, chart data where the format needs it, a caption and its anchor. The room is told which formats the author's last memes used and the post's [formula](formulas.md#the-closing-meme), because the meme lands straight after the closer: it must add a beat, not repeat it.
-2. **Draw** (no drawing call). Every format is drawn by code from the pitch. The famous formats and comics are staged in `stagings.py` (`STAGINGS`, `ROLES`): the panels, framing, who stands where and each beat's pose and expression are fixed, so *Right? Right?* is always the two-shot, the hopeful close-up, the blank stare and the frozen smile. Claude only casts the roles (`MemeConcept.cast`) and, for comics, picks each panel (`PanelPick`). The cast is drawn with the figure library (`memes/cast.py`): people in clean line art, dressed the way the original meme dresses that role (the plaid shirt and the red dress of *Distracted*, the orange puffer jacket of *Nope / Yep*), or a four-legged dog (25% of memes). Older meme states that cast a ghost, robot or cat draw a person in that role. Backdrops come from the [Cartoon Character Kit](#the-cartoon-character-kit) when it is on the machine, else from code (`images/kit/props.py`).
+1. **Writers' room** (`prompts/meme_ideas.md`, effort `effort_meme_ideas`, default high). Claude reads the whole post (a very long post keeps its opening and its ending), the plan's closing joke, running jokes and key concepts, the humor dial and the voice profile's *Humor* section, then pitches six or more concepts across format families, each with the final words for every slot, chart data where the format needs it, a caption and its anchor. The room is told which formats the author's last memes used and the post's [formula](formulas.md#the-closing-meme), because the meme lands straight after the closer: it must add a beat, not repeat it. Every format in the menu says why its joke works and what a remix may change, and a famous-format pitch names its one `remix` (or none).
+2. **Draw** (no drawing call). Every format is drawn by code from the pitch. The famous formats and comics are staged in `stagings.py` (`STAGINGS`, `ROLES`): the panels, framing, who stands where and each beat's pose and expression are fixed, so *Right? Right?* is always the two-shot, the hopeful close-up, the blank stare and the frozen smile. Claude only casts the roles (`MemeConcept.cast`) and, for comics, picks each panel (`PanelPick`). The cast is drawn with the figure library (`memes/cast.py`): people in clean line art, dressed the way the original meme dresses that role (the plaid shirt and the red dress of *Distracted*, the orange puffer jacket of *Nope / Yep*), or a four-legged dog. A famous format keeps its original's cast (`generate.FIXED_CAST`: people, and the dog of *This is fine*), so only comics and the caption meme roll people or a dog (25% dogs); the author can still ask for another cast. Older meme states that cast a ghost, robot or cat draw a person in that role. Backdrops come from the [Cartoon Character Kit](#the-cartoon-character-kit) when it is on the machine, else from code (`images/kit/props.py`).
 3. **Compose** (`compose.py`). Code draws the layout, panel frames, speech bubbles, charts and chrome in the meme's scheme, and typesets every string with Pillow in the bundled fonts: each one sized to the largest font that fits its box, parallel slots sharing one size. Text cannot overflow.
-4. **Judge and refine**: the shared [room](#one-room-for-every-image), with the original meme from the reference library beside each candidate; the finalists' fixes are applied by restaging (`MemeStagingEdit`, `prompts/meme_restage.md`).
+4. **Judge and refine**: the shared [room](#one-room-for-every-image), with the original meme from the reference library beside each candidate and the original's written scene as a fidelity checklist (`scenes.checklist`), so a famous format is checked even when the library has no picture of it; the finalists' fixes are applied by restaging (`MemeStagingEdit`, `prompts/meme_restage.md`), and the before-and-after judge sees the same original and checklist, so a fix that looks nicer but reads less like the original is not kept.
 
 If a pitch still cannot be drawn, the meme becomes the best other pitch, and only then a classic top/bottom caption meme over a reacting person; the card says which format could not be drawn (`fallback_from`).
 
 | Family | Formats |
 | --- | --- |
-| Famous formats, staged with our own cast | Nope / Yep, pointing twins, distracted, expanding brain, This is fine (one or two panels), two buttons, midwit bell curve, four-step plan, **Right? Right?**, always has been, change my mind, shocked strip, is this a...?, Panik / Kalm / Panik, running-away balloon |
+| Famous formats, staged as their originals | Nope / Yep, pointing twins, distracted, expanding brain, This is fine (one or two panels), two buttons, midwit bell curve, four-step plan, **Right? Right?**, always has been, change my mind, shocked strip, is this a...?, Panik / Kalm / Panik, running-away balloon |
 | Chart jokes | joke pie, terrible 3D exploded pie, deadpan bar chart, labeled map, spurious correlation, Venn diagram |
 | Comics | three-panel strip, four-panel grid |
 | Fake artifacts | team chat thread, terminal session, Nutrition Facts label, alignment chart |
@@ -209,7 +209,34 @@ If a pitch still cannot be drawn, the meme becomes the best other pitch, and onl
 
 Chart jokes are captioned *(data: entirely made up)*. The meme's state (`ProjectImage.spec`, version 2: concepts, chosen, tried, format, build, scheme) keeps every pitch, so Redraw draws the same joke again, *Words* retypes it with no model call, and *Edit* restages it.
 
-**Adding a format:** add a `MemeFormat` to `FORMATS` in `formats.py` (text slots with boxes and character limits, `groups` for slots that share a size). A famous format gets a staging function in `stagings.py` (`STAGINGS`, its roles in `ROLES`, `signature` beats and `fit_tags`), its role outfits in `cast.ROLE_LOOKS`, and its original in `references.MEME_REFERENCES`. If the template draws anything (frames, charts, chrome), add a scene function to `SCENES` in `compose.py`. Add canned words to `DEMO_MEME_TEXTS` in `demo.py`; the tests render every format.
+### The scene bible and the homage rule
+
+A famous meme only works when the reader knows the picture at a glance, so `images/memes/scenes.py` describes every original once (`SCENES`, one `FormatScene` per format) and everyone who touches a meme reads the same text:
+
+| Part of the scene | What it holds |
+| --- | --- |
+| `internet_name`, `source` | the name the internet knows it by (*Drake Hotline Bling*, *Distracted Boyfriend*) and what kind of picture the original is |
+| `setting`, `light` | the place, what is behind the cast, where the light comes from |
+| `players` | each role's wardrobe, hair, build and props, in prose; role names match `stagings.ROLES` |
+| `beats` | one per panel or moment: the camera (framing and angle), then where each role stands, which way the body turns, where the eyes go, the pose and the face, and where the words sit |
+| `why_it_works` | the joke's logic, so a pitch that does not run on it picks another format |
+| `may_change`, `must_keep` | what a remix may touch and what it never may |
+| `common_failures` | how a recreation usually goes wrong |
+
+Charts, fake artifacts and the free-form comics have no single original: they carry only `why_it_works` and the remix rule.
+
+| Who | Gets | From |
+| --- | --- | --- |
+| Writers' room | why it works and the remix rule on every menu line; a pitch fills `MemeConcept.remix` | `scenes.writers`, `formats.menu` |
+| Painter (GPT) | the meme's internet name, the original's setting, light and cast, every beat's camera and staging, what must stay and how it fails, then the joke, the remix and the quoted words | `generate.paint_prompt` (`scenes.look`, `scenes.staging`, `scenes.guard`) |
+| Edit and restage calls | the same scene in the format's spec | `formats.build_spec` (`scenes.brief`) |
+| Judge | the fidelity checklist, with or without a reference picture | `scenes.checklist` |
+
+**The homage rule** (`images/likeness.py`). A famous format is painted as a clearly stylized cartoon homage of its original's cast: the same wardrobe, hair, build, pose and expression, never photoreal, never a traced copy, no logos. That one sentence (`likeness.HOMAGE`) is the *Rules* line of a famous meme's brief, part of the writers' room's system prompt and of the painted-medium note, and `casting.homage_cast_line` replaces the house-cast *Characters* line (the house roll of a dog, cat or robot would contradict the scene). Everything that is not a famous meme (comics, the caption meme, every illustration, opener and icon) keeps the old rule, `likeness.OWN_CAST`: our own cast, no real person's likeness and nobody else's character. Remixes stay small: one change, inside the format's `may_change`.
+
+**When the painter says no.** A homage brief that is not painted (refused, or failed for any reason short of running out of time: `generate.RETRY_WITHIN`) is tried once more from the description alone (`paint_prompt(named=False)`): the same setting, staging and words, with no meme name, no source line, no original attached and our own cast. Only if that fails too does code draw the same pitch. The brief that worked is the one stored, so a redraw does not ask for the refused one again.
+
+**Adding a format:** add a `MemeFormat` to `FORMATS` in `formats.py` (text slots with boxes and character limits, `groups` for slots that share a size) and its `FormatScene` to `scenes.SCENES` (a full scene for a famous format, with `lead` set to who the original stars; the tests fail without one). A famous format gets a staging function in `stagings.py` (`STAGINGS`, its roles in `ROLES`, `signature` beats and `fit_tags`), its role outfits in `cast.ROLE_LOOKS`, and its original's file-name prefix in `references.MEME_REFERENCES`. If the template draws anything (frames, charts, chrome), add a scene function to `SCENES` in `compose.py`. Add canned words to `DEMO_MEME_TEXTS` in `demo.py`; the tests render every format.
 
 ## Painting with ChatGPT
 
@@ -252,29 +279,37 @@ art on a dark surface and cheat sheets on white; a brand palette wins, and a mem
 format keeps its own colours.
 
 **The art director** (`llm/secondary.paint_request`). Codex is asked to act as an art director first: expand the brief
-into a 120-250 word image prompt (moment, composition and camera, focal point, light, medium, exact palette), copy every
-quoted text character for character, and treat each attached picture by its role. It runs at reasoning effort `high`
+into a 120-250 word image prompt (up to 400 words for a meme with several panels, so each panel's staging survives;
+moment, composition and camera, focal point, light, medium, exact palette), copy every quoted text character for
+character, follow the brief's likeness rule, and treat each attached picture by its role. It runs at reasoning effort `high`
 (`PAINT_EFFORT`) with an 8-minute limit. It is still one Codex call per painting.
 
 **Attached pictures** (`raster.Attachment`, `raster.change_request`). Each picture has a role the brief names: the
 *current* picture (an edit, a judge's fix, new words), the author's *style reference*, a *house style sheet*, a meme
-*setting*, a *layout* reference. At most three. A change shows the current picture (and the author's reference) only;
-a new painting shows the author's reference, then the library's style sheets.
+*setting*, a *layout* reference, and for a famous meme the *original meme* (role `composition`: match its composition,
+camera, poses, expressions and where the words sit; never trace it or keep its words). At most three. A change shows
+the current picture (and the author's reference) only; a new painting shows the author's reference, then the
+library's pictures, the original first.
 
 **Style sheets from the reference library** (`images/paint_refs.py`, `ImageRouting.style_refs`, on by default). When
 the [reference library](#the-reference-library) is on the machine, GPT also sees the matching sheet, to match its look
 and never its content: the `comic` and `meme` looks get the character kit's people panel (plus the dog, cat or robot
 panel when one is cast), `glow` gets one of the author's ChatGPT data-art pictures (a stable pick per image), and
 `cheat_sheet` gets the data-viz cheat sheet at 640 px (its layout, not its words). A painted meme also gets its
-format's setting from the kit (`memes/settings.PAINT_SETTINGS`, a plain crop). Never shown: the meme photos (real
-people), the chart jokes and the kit's pose sheet (`paint_refs.NEVER`). Without the library, or with the setting off,
-paintings go out with the brief alone.
+format's setting from the kit (`memes/settings.PAINT_SETTINGS`, a plain crop), and a famous meme whose brief names
+its original is shown that original from the library's `Meme` folder as the `composition` picture
+(`for_painting(composition=True)`). Never shown: the chart jokes, the kit's pose sheet (`paint_refs.NEVER`), and a
+meme original to anything but that meme's own painting. Without the library, or with the setting off, paintings go
+out with the brief alone: the written scene carries the original.
 
 **Who is in it** (`images/casting.paint_kind`). Paintings use the house cast of the author's character kit, focused on
 people: a person about 80% of the time, then a dog (8%), a cat (6%) or a robot (6%), rolled by code per image and
 redraw. A ghost appears only when the author asks (a cast pin, a note, a `cast:` priority). The *Characters* line
 describes the kind the way the kit draws it, and every character is original: no real person's likeness and nobody
-else's character. Code-drawn figures stay people and dogs.
+else's character. The one exception is a famous meme, which keeps its original's cast under
+[the homage rule](#the-scene-bible-and-the-homage-rule): no roll, a stylized cartoon of the original's people (or the
+dog of *This is fine*), unless the author asks for another cast, who then wears the original's clothes and strikes
+its poses. Code-drawn figures stay people and dogs.
 
 **Words in the picture.** Illustrations, icons, metaphors and data art have none. A meme and a cheat sheet are painted
 whole with every word quoted; the judge sees them larger, is told to check the spelling (`judge.KIND_CRITERIA`
@@ -288,8 +323,9 @@ the grid `templates.cheat_columns` gives. *Words* retypes them and GPT paints ag
 
 **Paint-only memes** (`memes/formats.PAINT_ONLY`). Eight famous formats exist only as paintings, because code has no
 staging for them: the double-take blink, putting on the clown makeup, they don't know, smiling through the pain, waiting
-alone, shocked by the obvious, yelling at the cat and putting on the clown mask. Their descriptions name the
-composition, never the original's person or show. They are offered to the writers' room only when the meme will be
+alone, shocked by the obvious, yelling at the cat and putting on the clown mask. The catalog's own names and
+descriptions stay neutral (they are what the description-only brief uses); the painting brief names each by its
+internet name from the scene bible. They are offered to the writers' room only when the meme will be
 painted (marked "(painted)" in the menu), always painted when picked while ChatGPT is signed in, and refused up front
 otherwise (`api/projects._require_painter`, 422). The image menus list them with `ImageFormatOut.paint_only` and show
 them, marked *(ChatGPT)*, only while ChatGPT is signed in (`lib/imageRoom.forPainter`).
@@ -299,10 +335,11 @@ and exports pad it (`thumbnail_fit` returns `contain` for a `gpt-image` opener).
 look, cast and seed for a body painting, the build for a cheat sheet, `painted: {prompt, cast}` in a meme's state), so
 Redraw, Edit and *Words* paint again from it.
 
-**Checking prompts for free.** `uv run python scripts/paint_prompts.py [--refs ../examples] [--only opening|body|meme]`
+**Checking prompts for free.** `uv run python scripts/paint_prompts.py [--refs ../examples] [--only opening|body|meme] [--format ID]`
 runs each room against the demo model with every share at 100% and writes every brief, the request Codex receives and
-the attached pictures to `data/paint-prompts/index.html`. Use it to review a prompt change and to check the kit's
-crop boxes.
+the attached pictures to `data/paint-prompts/index.html`. The meme room prints one brief for every format GPT can
+paint (27: the classics, the comics, the caption meme and the paint-only eight); `--format distracted` prints one. Use
+it to review a prompt or scene change and to check the kit's crop boxes.
 
 ## Colours, rendering and lint
 
@@ -440,13 +477,13 @@ The author's own Cartoon Character Kit (sheets in the reference library's `Carto
 
 - **Style sheets for paintings** (`images/paint_refs.py`). When GPT paints a scene with characters or a meme, it is shown a crop of the kit's people panel (plus the dog, cat or robot panel when one is cast) to match the kit's bold inked comic look, never its characters; a painted meme is also shown its format's setting tile, unblurred (`PAINT_SETTINGS`, `setting_png`).
 
-The code-drawn cast never comes from the kit (it is our own figure library), and the kit's characters are never sent to the designer or the judge. The kit's meme sheets, which show real people, are only cut for their painted settings; the pose sheet is never shown to anyone, and no one's likeness is drawn. Without the kit on the machine, every format keeps its code backdrop and paintings go out with the brief alone.
+The code-drawn cast never comes from the kit (it is our own figure library), and the kit's characters are never sent to the designer or the judge. The kit's meme sheets, which show real people, are only cut for their painted settings, and the pose sheet is never shown to anyone. Nobody's likeness is drawn photographically: a famous meme is a stylized cartoon homage of its original ([the homage rule](#the-scene-bible-and-the-homage-rule)), and everything else uses our own cast. Without the kit on the machine, every format keeps its code backdrop and paintings go out with the brief alone.
 
 ## Quality loop
 
 ### The reference library
 
-`images/references.py` (`ReferenceLibrary`) reads a folder of example images the author collected as the quality bar: `Settings.image_reference_dir`, by default `examples/` at the repository root in development (`%LOCALAPPDATA%\Inferno Ghostwriter\references` in the packaged app). One subfolder per category: `Meme`, `Data Art`, `Data Viz Jokes` (chart jokes; `Cartoon Jokes` is the old name), `Cheatsheets`, `Others` (diagrams) and `Cartoon Character Kit`. Besides being the judge's references, the character kit, the author's ChatGPT data art and the cheat sheet are shown to GPT as style sheets when it paints. `MEME_REFERENCES` maps each meme format to the file that shows its original. The images are third-party memes and art, so the folder is **git-ignored and never shipped**; nothing depends on it. Without it, the judge simply has no references and the compare galleries show only our side.
+`images/references.py` (`ReferenceLibrary`) reads a folder of example images the author collected as the quality bar: `Settings.image_reference_dir`, by default `examples/` at the repository root in development (`%LOCALAPPDATA%\Inferno Ghostwriter\references` in the packaged app). One subfolder per category: `Meme`, `Data Art`, `Data Viz Jokes` (chart jokes; `Cartoon Jokes` is the old name), `Cheatsheets`, `Others` (diagrams) and `Cartoon Character Kit`. Besides being the judge's references, the character kit, the author's ChatGPT data art and the cheat sheet are shown to GPT as style sheets when it paints. `MEME_REFERENCES` maps every famous meme format to the file-name prefix (or prefixes) of the picture that shows its original; a format with no such file is judged and painted from its written scene alone. The images are third-party memes and art, so the folder is **git-ignored and never shipped**; nothing depends on it. Without it, the judge simply has no references and the compare galleries show only our side.
 
 ### Galleries
 
@@ -454,12 +491,12 @@ Each gallery is free (no model calls) and writes into `data/` (git-ignored):
 
 | Command (in `backend/`) | Shows |
 | --- | --- |
-| `uv run python scripts/meme_gallery.py [--compare] [--refs DIR]` | every meme format; `--compare` puts each next to its original from the reference library. `--real --yes` makes real memes for your latest posts (costs money). |
+| `uv run python scripts/meme_gallery.py [--compare] [--refs DIR]` | every meme format; `--compare` puts each next to its original from the reference library with the scene checklist the judge scores it against, says which originals the library lacks, and lists the paint-only formats. `--real --yes` makes real memes for your latest posts (costs money). |
 | `uv run python scripts/art_gallery.py [--compare]` | every data-art engine in light and dark schemes, the crop band marked; `--compare` adds the `Data Art` references |
 | `uv run python scripts/diagram_gallery.py [--compare]` | every diagram template with sample content; `--compare` adds the `Others` references |
 | `uv run python scripts/figure_sheet.py` | every figure style in every pose, expression, outfit and hair |
 | `uv run python scripts/opening_gallery.py` | every opening template with canned words, the crop band marked; `--palette "#0b1d2a #38bdf8 #f472b6"` shows a brand palette |
-| `uv run python scripts/paint_prompts.py [--refs DIR] [--only opening\|body\|meme]` | every painting brief, the request Codex receives and the pictures attached (style sheets, settings, layouts) |
+| `uv run python scripts/paint_prompts.py [--refs DIR] [--only opening\|body\|meme] [--format ID]` | every painting brief (one per paintable meme format), the request Codex receives and the pictures attached (originals, style sheets, settings, layouts) |
 
 Review them by eye after any change to a format, engine, template or figure.
 

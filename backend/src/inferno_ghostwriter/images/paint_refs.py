@@ -7,11 +7,14 @@ painting in one of the house looks (``raster.LOOKS``) is shown the matching shee
 
 - **comic** and **meme**: a crop of the kit's people (plus the cat, dog or robot panel when one is cast, the ghost
   panel only when the author asked for a ghost), and for a meme the format's painted setting (``memes/settings.py``);
+- **meme**, a homage of a famous format (``composition=True``): the original meme itself from the library's Meme folder,
+  first, as a ``composition`` (match its composition, camera, poses and faces, redrawn as a stylized cartoon: never
+  traced, never its words). It takes the house style sheet's place when the three-picture limit is reached;
 - **glow**: one of the author's ChatGPT data art pictures (a stable pick per image);
 - **cheat_sheet**: the chart-selection cheat sheet, small, as a ``layout`` (its structure, not its words).
 
-Never shown: the meme photos (real people), the chart jokes, the kit's meme pose sheet (it draws real people's
-likenesses) and the kits' title banners. Everything is optional: without the library, or with
+Never shown: the chart jokes, the kit's meme pose sheet and the kits' title banners; the meme originals only for a
+homage brief, never for a description-only one. Everything is optional: without the library, or with
 ``ImageRouting.style_refs`` off, paintings go out with the brief alone.
 """
 
@@ -24,7 +27,7 @@ from pathlib import Path
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.images.raster import Attachment, Look
-from inferno_ghostwriter.images.references import ReferenceLibrary
+from inferno_ghostwriter.images.references import CATEGORIES, ReferenceLibrary
 
 KIT_FOLDER = "Cartoon Character Kit"
 KIT_SHEET = "Chartoon character kit.png"  # 1536x1024; boxes sit below each panel's title tab
@@ -43,6 +46,8 @@ GLOW_EXEMPLARS = ("gradient art", "graph", "pie chart")
 CHEAT_EXEMPLAR = "data visualization cheat sheet"
 # At most this many library pictures per painting (the author's own reference and the current picture come first).
 MAX_LIBRARY = 2
+# A homage of a famous meme is also shown its original, first; with it a meme may show three library pictures.
+MAX_WITH_ORIGINAL = 3
 STYLE_SIDE = 1024
 LAYOUT_SIDE = 640  # small: the cheat sheet's layout reads, its words do not
 
@@ -88,6 +93,15 @@ def _kit(library: ReferenceLibrary, kind: str) -> Attachment | None:
     return Attachment(png, "house_style", f"{KIT_SHEET} [{kind}]") if png else None
 
 
+def _original(library: ReferenceLibrary, meme_format: str) -> Attachment | None:
+    """The original of a famous meme format from the library's Meme folder (never a chart joke), or None."""
+    path = library.for_meme(meme_format)
+    if path is None or path.parent.name != CATEGORIES["meme"]:
+        return None
+    png = load_crop(path)
+    return Attachment(png, "composition", path.name) if png else None
+
+
 def for_painting(
     settings: Settings,
     look: Look,
@@ -95,14 +109,21 @@ def for_painting(
     cast_kind: str = "person",
     meme_format: str = "",
     seed: str = "",
+    composition: bool = False,
 ) -> list[Attachment]:
-    """The library pictures to show GPT with a painting in ``look`` (``[]`` when off or without the library)."""
+    """The library pictures to show GPT with a painting in ``look`` (``[]`` when off or without the library).
+
+    ``composition`` (a homage of a famous meme) puts the original meme first, when the library has it."""
     if not settings.secondary.images.style_refs:
         return []
     library = ReferenceLibrary(settings.image_reference_dir)
     if not library.available:
         return []
     out: list[Attachment] = []
+    limit = MAX_LIBRARY
+    if look == "meme" and meme_format and composition and (original := _original(library, meme_format)) is not None:
+        out.append(original)
+        limit = MAX_WITH_ORIGINAL
     if look == "meme" and meme_format:
         from inferno_ghostwriter.images.memes.settings import setting_png
 
@@ -124,4 +145,4 @@ def for_painting(
         found = library.find("cheatsheets", CHEAT_EXEMPLAR)
         if found and (png := load_crop(found[0], None, LAYOUT_SIDE)) is not None:
             out.append(Attachment(png, "layout", found[0].name))
-    return out[:MAX_LIBRARY]
+    return out[:limit]
