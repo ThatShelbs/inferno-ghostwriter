@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Svg, backdrop, band, clamp, f, focus_x, lerp
+from inferno_ghostwriter.images.art.canvas import Svg, backdrop, band, clamp, f, focus_x, lerp, palette_for
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
@@ -31,7 +31,7 @@ def _series(
 
 def glow_candles(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, height: int = 900) -> str:
     rng = random.Random(seed)
-    pal = ArtPalette(scheme)
+    pal = palette_for(params, scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
     backdrop(svg, pal, cx=focus_x(params.focus, width) / width, cy=0.5, tint=0.18 if pal.dark else 0.05, tint_t=0.4)
@@ -43,7 +43,7 @@ def glow_candles(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
     for _ in range(int(lerp(10, 24, params.density))):
         bokeh.append(
             f'<circle cx="{f(rng.uniform(0, width))}" cy="{f(rng.uniform(0, height))}" r="{f(rng.uniform(30, 95))}" '
-            f'fill="{pal.tone(rng.uniform(0.3, 1.0))}" opacity="{rng.uniform(0.2, 0.55) * (1 if pal.dark else 0.6):.2f}"/>'
+            f'fill="{pal.tone2(rng.uniform(0.3, 1.0))}" opacity="{rng.uniform(0.2, 0.55) * (1 if pal.dark else 0.6):.2f}"/>'
         )
     svg.group(bokeh, filter_id=svg.blur(22.0))
 
@@ -53,7 +53,7 @@ def glow_candles(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
         x = rng.uniform(0, width)
         y = rng.uniform(-50, height * 0.6)
         length = rng.uniform(120, 520)
-        tone = pal.tone(rng.uniform(0.2, 0.7))
+        tone = pal.tone2(rng.uniform(0.2, 0.7))
         yy = y
         while yy < y + length:
             h = rng.choice((2.0, 2.0, 5.0))
@@ -82,7 +82,7 @@ def glow_candles(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
             x = x0 + (i + 0.5) * step
             ys = [lerp(y1, y0, v) for v in (o, h, lo, c)]
             is_hot = hot is not None and i in hot and sink is not None
-            color = pal.glow() if is_hot else up_color if c >= o else down_color
+            color = pal.accent() if is_hot else up_color if c >= o else down_color
             bw = body_w * (1.5 if is_hot else 1.0)
             target = sink if is_hot and sink is not None else out
             target.append(f'<rect x="{f(x - 0.9)}" y="{f(ys[1])}" width="1.8" height="{f(max(1.0, ys[2] - ys[1]))}" fill="{color}"/>')

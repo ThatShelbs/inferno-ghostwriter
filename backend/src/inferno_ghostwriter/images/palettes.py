@@ -24,6 +24,28 @@ RAMPS: dict[str, tuple[str, ...]] = {
     "viridis": ("#440154", "#482878", "#3e4989", "#31688e", "#26828e", "#1f9e89", "#35b779", "#6ece58", "#b5de2b", "#fde725"),
 }
 RAMP_LABELS = {"inferno": "Inferno", "magma": "Magma", "viridis": "Viridis"}
+# Each house ramp's partner: the second family of hues a piece of data art may add (cool against warm), so a piece
+# reads as colourful while it stays in the house palettes. A brand ramp has no partner.
+PARTNERS = {"inferno": "viridis", "magma": "viridis", "viridis": "inferno"}
+# Multi-hue ramps for data art only (``images/art``): never a post's scheme, a chart palette, a remix palette or a
+# colour that model-drawn SVG is snapped to. Turbo is trimmed to its vivid part (its ends are near-black).
+ART_RAMPS: dict[str, tuple[str, ...]] = {
+    "plasma": ("#0d0887", "#46039f", "#7201a8", "#9c179e", "#bd3786", "#d8576b", "#ed7953", "#fb9f3a", "#fdca26", "#f0f921"),
+    "turbo": (
+        "#4145ab",
+        "#4675ed",
+        "#39a2fc",
+        "#1bcfd4",
+        "#24eca6",
+        "#61fc6c",
+        "#a4fc3b",
+        "#d1e834",
+        "#f3c63a",
+        "#fe9b2d",
+        "#f36315",
+        "#d93806",
+    ),
+}
 # The house favorites: new images take turns between these two; magma joins only now and then.
 FAVORED = ("inferno", "viridis")
 MAGMA_CHANCE = 0.25
@@ -77,6 +99,14 @@ def mix(a: str, b: str, t: float) -> str:
     """``a`` moved ``t`` of the way to ``b``."""
     ra, rb = rgb(a), rgb(b)
     return to_hex([x + (y - x) * t for x, y in zip(ra, rb, strict=True)])
+
+
+def sample(ramp: Sequence[str], t: float) -> str:
+    """A ramp sampled at ``t`` (0 = first stop, 1 = last), interpolated between its stops."""
+    t = max(0.0, min(1.0, t))
+    pos = t * (len(ramp) - 1)
+    i = min(int(pos), len(ramp) - 2)
+    return mix(ramp[i], ramp[i + 1], pos - i)
 
 
 def luminance(color: str) -> float:
@@ -196,10 +226,12 @@ class Scheme:
 
     def at(self, t: float) -> str:
         """The ramp sampled at ``t`` (0 = dark end, 1 = light end), interpolated."""
-        t = max(0.0, min(1.0, t))
-        pos = t * (len(self.ramp) - 1)
-        i = min(int(pos), len(self.ramp) - 2)
-        return mix(self.ramp[i], self.ramp[i + 1], pos - i)
+        return sample(self.ramp, t)
+
+    @property
+    def partner(self) -> tuple[str, ...]:
+        """The partner ramp data art may add for its secondary structure (:data:`PARTNERS`); a brand ramp is its own."""
+        return RAMPS.get(PARTNERS.get(self.ramp_id, ""), self.ramp)
 
     @cached_property
     def allowed(self) -> tuple[str, ...]:

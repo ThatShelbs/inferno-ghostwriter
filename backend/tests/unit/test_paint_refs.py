@@ -112,11 +112,16 @@ def test_the_brief_has_labelled_sections_and_house_looks() -> None:
     assert "Brand motif to weave in: a small flame" in brief and "Art direction: low angle, morning light" in brief
     assert "warm, human" in brief and f"background {light.bg}" in brief
 
-    # Glowing data art keeps its own look, always on a dark ground, and has no characters.
+    # Data art keeps its own look and the post's surface (dark or light), is rich in colour and has no characters.
     glow = raster.prompt_for("A pipeline", shape="3:2 landscape", look="glow", scheme=light, style="risograph print")
-    assert "Premium abstract data art" in glow and "where it fits this look: risograph print" in glow and "Characters:" not in glow
-    background = glow.split("background ")[1].rstrip(".")
-    assert luminance(background) < 0.2
+    assert "Premium data art" in glow and "where it fits this look: risograph print" in glow and "Characters:" not in glow
+    assert "made only of data marks" in glow and "no drawn objects" in glow
+    assert glow.split("background ")[-1].rstrip(".") == light.bg
+    dark = raster.prompt_for("A pipeline", shape="3:2 landscape", look="glow", scheme=scheme(light.ramp_id, "near_black"))
+    assert luminance(dark.split("background ")[-1].rstrip(".")) < 0.2
+    # Two colour families and the accent code-drawn data art uses, never one hue.
+    assert "a second family for depth and contrast: " in glow and "the one focal accent: #" in glow
+    assert all(colour in glow for colour in (light.ramp[0], light.ramp[-1], light.partner[-1]))
 
     assert raster.look_for("data_art") == "glow" and raster.look_for("cheat_sheet") == "cheat_sheet"
     assert raster.look_for("illustration", characters=True) == "comic" and raster.look_for("illustration") == "editorial"

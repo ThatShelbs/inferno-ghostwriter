@@ -578,8 +578,11 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         match = re.search(r"Format `([a-z0-9_]+)`", prompt)
         return meme_build_payload(match.group(1) if match else "classic_caption")
     if name == "DataArtSpec":
+        pitched = re.search(r"The pitch named the engine `([a-z_]+)`", prompt)
         return {
-            "engine": "fan_streams",
+            "engine": pitched.group(1) if pitched else "fan_streams",
+            "shape": "",
+            "colour": "auto",
             "seed": 7,
             "density": 0.6,
             "focus": 0.5,
@@ -1037,9 +1040,6 @@ DEMO_MEME_TEXTS: dict[str, dict[str, str]] = {
     "shocked_strip": {"p1": "We skipped the axis labels.", "p2": "Nobody knows what the chart says.", "p3": "?!"},
     "is_this_a": {"person": "Me, building the dashboard", "thing": "A pie chart", "question": "Is this a bar chart?"},
     "classic_caption": {"top": "When the stakeholder asks for a pie chart", "bottom": "with 14 slices"},
-    "this_is_fine_2": {"fire": "14-slice pie in the board deck", "bubble": "This is fine."},
-    "panik_kalm_panik": {"row1": "The board wants a pie chart", "row2": "It only has three slices", "row3": "They want it in 3D"},
-    "running_away_balloon": {"balloon": "A sorted bar chart", "chaser": "Me", "holder": "The CEO's favorite pie"},
     # Formats only GPT paints (images/memes/formats.PAINT_ONLY).
     "blinking": {"top": "When the 3D pie chart has a 14th slice labeled 'Other'"},
     "clown_makeup": {
@@ -1528,7 +1528,8 @@ _DEMO_OPENING_CONCEPTS: dict[str, dict[str, str]] = {
     },
     "data_art": {
         "hook": "Messy slices sorting themselves into clean bars is oddly satisfying.",
-        "concept": "Streams of coloured particles pour out of a pie and settle into sorted, glowing bars.",
+        "concept": "A wheel of coloured slices breaks apart and its slivers settle into a skyline of sorted, glowing bars.",
+        "engine": "bar_city",
     },
     "meme": {"hook": "Every analyst has been asked for this chart.", "concept": "A stakeholder asking for a 14-slice pie chart."},
     "cheat_sheet": {"hook": "Save this before your next dashboard review.", "concept": "Six rules for picking the right chart."},
@@ -1572,6 +1573,7 @@ def opening_ideas_payload(
                 "concept": f"{words['concept']} (idea {i + 1})",
                 "content": content,
                 "data_claim": data_claim if BY_ID.get(style) and BY_ID[style].needs_data else "",
+                "engine": words.get("engine", "") if style == "data_art" else "",
             }
         )
     return {"concepts": concepts}

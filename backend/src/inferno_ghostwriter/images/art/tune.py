@@ -12,7 +12,7 @@ from typing import Any
 
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 
-# (pattern, dial, direction): direction is +1 (raise), -1 (lower), or a literal value for ``background``.
+# (pattern, dial, direction): direction is +1 (raise), -1 (lower), or a literal value for ``background`` and ``colour``.
 _RULES: tuple[tuple[str, str, Any], ...] = (
     (r"\b(busy|cluttered|clutter|noisy|noise|crowded|too much|overwhelming|chaotic mess)\b", "density", -1),
     (r"\b(empty|sparse|thin|bare|too little|underwhelming|flat)\b", "density", +1),
@@ -30,7 +30,21 @@ _RULES: tuple[tuple[str, str, Any], ...] = (
     (r"\b(too dark|heavy|gloomy|murky dark|dark and heavy|brighter|lighter background|light background)\b", "background", "light"),
     (r"\b(too light|too pale|washed|dark background|darker|more glow|glow more)\b", "background", "dark"),
     (r"\b(off[- ]cent(?:re|er)|move (?:it|the focus) (?:left|right)|too centred|too centered|static centre|symmetric)\b", "focus", "move"),
+    # the quieter treatment is checked first, so "too colourful" is not read as a wish for more colour
+    (
+        r"\b(too many colou?rs|too colou?rful|rainbow vomit|fewer colou?rs|calmer colou?rs?|restrained|one colou?r family)\b",
+        "colour",
+        "ramp",
+    ),
+    (
+        r"\b(monochrome|monochromatic|one[- ]colou?r|single[- ]hue|one hue|more colou?rs?|"
+        r"colou?rful|vibrant|more vivid|rainbow|muddy|drab)\b",
+        "colour",
+        "turbo",
+    ),
 )
+# Dials set to a named value, not moved by a step.
+NAMED = ("background", "colour")
 STEP = 0.25
 
 
@@ -44,7 +58,7 @@ def dial_changes(text: str, current: dict[str, Any] | None) -> dict[str, Any]:
     for pattern, dial, direction in _RULES:
         if dial in out or not re.search(pattern, lowered):
             continue
-        if dial == "background":
+        if dial in NAMED:
             out[dial] = direction
         elif dial == "focus":
             out[dial] = 0.3 if base.focus >= 0.5 else 0.7
@@ -53,8 +67,9 @@ def dial_changes(text: str, current: dict[str, Any] | None) -> dict[str, Any]:
             out[dial] = round(max(0.0, min(1.0, value + direction * STEP)), 2)
             if out[dial] == value:
                 del out[dial]
-    if out.get("background") == base.background:
-        del out["background"]
+    for dial in NAMED:
+        if out.get(dial) == getattr(base, dial):
+            del out[dial]
     return out
 
 
@@ -77,8 +92,8 @@ def enforce(spec: DataArtSpec, changes: dict[str, Any], current: dict[str, Any] 
     update: dict[str, Any] = {}
     for dial, target in changes.items():
         now = getattr(spec, dial)
-        if dial in ("background", "focus"):
-            if dial == "background" and now != target:
+        if dial in (*NAMED, "focus"):
+            if dial in NAMED and now != target:
                 update[dial] = target
             if dial == "focus" and abs(float(now) - float(current.get("focus", 0.5))) < 0.1:
                 update[dial] = target

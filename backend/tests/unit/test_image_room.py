@@ -235,6 +235,41 @@ async def test_a_fresh_opener_builds_candidates_judges_them_and_keeps_finalists(
     assert "Angle cards" in llm.calls[0]["prompt"] and "Pitch exactly 6" in llm.calls[0]["prompt"]
 
 
+async def test_data_art_is_drawn_in_three_takes_from_one_call_and_the_judge_picks() -> None:
+    from inferno_ghostwriter.images.opening.room import ART_VARIANTS
+
+    class LikesTheLastTake(FakeLLM):
+        """The picture judge scores the last candidate highest: a take code drew, not the model's own settings."""
+
+        async def structured(self, **kwargs: Any) -> Any:
+            out = await super().structured(**kwargs)
+            if kwargs["task"] == "image sheet judge":
+                scores = [s.model_copy(update={"score": 9 if s.candidate == len(out.scores) - 1 else 5}) for s in out.scores]
+                return out.model_copy(update={"scores": scores})
+            return out
+
+    llm = LikesTheLastTake()
+    room = OpeningRoom(llm, Settings(), MemeMaker(llm, Settings()))
+    result = await room.make("", opening_context(style="data_art"), ART)
+    state = load_opening_state(result.spec)
+    assert state is not None and state["style"] == "data_art" and result.provider == "claude-art"
+    tasks = llm.tasks()
+    builds = tasks.count("opening data art")
+    assert builds >= 1
+    sheet = next(c for c in llm.calls if c["task"] == "image sheet judge")
+    # Every build came with its other takes, drawn by code: more pictures on the sheet, no more model calls.
+    assert f"take {ART_VARIANTS} of the same idea" in sheet["prompt"]
+    assert sheet["images"] >= builds * ART_VARIANTS
+    # The pitch named an engine and every take kept it; the winner is a take the model did not set itself.
+    pitched = {c["engine"] for c in state["concepts"]}
+    assert pitched == {"bar_city"} and state["art"]["engine"] == "bar_city"
+    assert state["art"]["seed"] != 7 and state["art"]["colour"] == "turbo"
+    # The review lists each concept once, and the finalists show different ideas before other takes of one idea.
+    assert len(state["review"]["candidates"]) == len(set(state["review"]["candidates"])) == builds
+    chosen = [load_opening_state(f.spec)["chosen"] for f in result.finalists]  # type: ignore[index]
+    assert len(set(chosen[:builds])) == min(builds, len(chosen))
+
+
 async def test_a_redraw_or_a_picked_pitch_skips_the_room() -> None:
     llm = FakeLLM()
     room = OpeningRoom(llm, Settings(), MemeMaker(llm, Settings()))
@@ -623,13 +658,14 @@ async def test_the_sheet_judge_scores_fidelity_from_a_checklist_with_or_without_
     assert llm.calls[-1]["images"] == 3 and "<originals>" in llm.calls[-1]["prompt"]
 
 
-async def test_gpt_paints_abstract_data_art_openers() -> None:
+async def test_gpt_paints_data_art_openers_from_data_marks() -> None:
     llm = painter()
     opening = OpeningRoom(llm, with_share(0, art=1), MemeMaker(llm, with_share(0)))
     result = await opening.make("", opening_context(style="data_art"), ART)
     state = load_opening_state(result.spec)
     assert state is not None and result.provider == "gpt-image" and state["style"] == "data_art" and state["medium"] == "raster"
-    assert all("abstract data art" in p and "no literal objects" in p for p in paint_prompts(llm))
+    assert all("made only of data marks" in p and "no drawn objects" in p for p in paint_prompts(llm))
+    assert all("The form the marks take: A night skyline whose buildings are the bars of a bar chart" in p for p in paint_prompts(llm))
     assert all("Aspect ratio: 3:2 landscape." in p for p in paint_prompts(llm))
     # A redraw paints it again.
     llm.calls.clear()

@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Noise, Svg, backdrop, band, clamp, f, lerp
+from inferno_ghostwriter.images.art.canvas import Noise, Svg, backdrop, band, clamp, f, lerp, palette_for
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
 
 def network_mesh(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, height: int = 900) -> str:
     rng = random.Random(seed)
-    pal = ArtPalette(scheme)
+    pal = palette_for(params, scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
     backdrop(svg, pal, cx=0.5, cy=0.0, tint=0.55 if pal.dark else 0.16, tint_t=rng.uniform(0.3, 0.5))
@@ -98,9 +98,9 @@ def network_mesh(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
             j = max(1, min(rows - 2, j + rng.choice((-1, 0, 0, 1))))
         d = "M" + " L".join(f"{f(x)},{f(y)}" for x, y in path)
         accent.append(
-            f'<path d="{d}" fill="none" stroke="{pal.glow()}" stroke-width="{f(lerp(2.5, 5.0, params.accent))}" stroke-linejoin="round"/>'
+            f'<path d="{d}" fill="none" stroke="{pal.accent()}" stroke-width="{f(lerp(2.5, 5.0, params.accent))}" stroke-linejoin="round"/>'
         )
-        accent += [f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(lerp(4, 8, params.accent))}" fill="{pal.glow()}"/>' for x, y in path]
+        accent += [f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(lerp(4, 8, params.accent))}" fill="{pal.accent()}"/>' for x, y in path]
     hubs: list[str] = []
     for k in range(min(params.inputs or 0, len(on_screen))):
         i = on_screen[int((k + 0.5) / (params.inputs or 1) * len(on_screen))]
@@ -114,7 +114,7 @@ def network_mesh(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
     # dust drifting in the air above the mesh
     dust = [
         f'<circle cx="{f(rng.uniform(0, width))}" cy="{f(rng.uniform(0, horizon + 80))}" r="{f(rng.uniform(0.6, 2.0))}" '
-        f'fill="{pal.tone(rng.uniform(0.6, 1))}" opacity="{rng.uniform(0.15, 0.6):.2f}"/>'
+        f'fill="{pal.tone2(rng.uniform(0.6, 1))}" opacity="{rng.uniform(0.15, 0.6):.2f}"/>'
         for _ in range(int(lerp(40, 120, params.density)))
     ]
     svg.group(dust, filter_id=svg.glow(1.2, strength=0.8))
@@ -124,7 +124,7 @@ def network_mesh(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 16
     for _ in range(int(lerp(6, 16, params.density))):
         x, y = rng.uniform(0, width), rng.uniform(bottom - 60, height + 40)
         bokeh.append(
-            f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(rng.uniform(10, 34))}" fill="{pal.tone(rng.uniform(0.6, 1))}" '
+            f'<circle cx="{f(x)}" cy="{f(y)}" r="{f(rng.uniform(10, 34))}" fill="{pal.tone2(rng.uniform(0.6, 1))}" '
             f'opacity="{rng.uniform(0.15, 0.4):.2f}"/>'
         )
     svg.group(bokeh, filter_id=svg.blur(12.0))

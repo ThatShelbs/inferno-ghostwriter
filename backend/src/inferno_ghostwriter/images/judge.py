@@ -58,8 +58,9 @@ KIND_CRITERIA: dict[str, str] = {
     ),
     "data_art": (
         "Data art: striking at thumbnail size (judge it as a 300 px feed image), one focal structure or accent that pulls "
-        "the eye, and the post's subject felt in the structure and rhythm without any literal object. A pretty texture "
-        "with no focus scores low; so does clip-art."
+        "the eye, rich colour (a muddy or one-hue piece scores low), and a shape built from data marks (bars, slices, waves, "
+        "points, sparkles) that hints at the post's subject: a skyline of bars or a silhouette made of sparkles is a "
+        "strength. A pretty texture with no focus scores low; so does a drawn object, a character, an icon or clip art."
     ),
     "chart": "Charts: one message readable in three seconds, the key series or bar emphasized, honest axes, no chartjunk.",
     "editorial": "Visual metaphors: one physical scene that acts out the post's mechanism, one focal point, no headline text.",

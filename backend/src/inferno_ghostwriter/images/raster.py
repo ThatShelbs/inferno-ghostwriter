@@ -5,8 +5,8 @@ the defaults paint about nine in ten), and code draws only when painting is off 
 other, never both, and painted candidates go through the same judge as drawn ones.
 
 Code writes a sectioned brief for each painting (``prompt_for``): the subject, the shape, one of the house **looks**
-(``LOOKS``, modeled on the author's favourite ChatGPT images: a bold inked comic for scenes with characters, glowing
-abstract data art, a crisp infographic cheat sheet, a rich editorial illustration, a bold icon, a whole meme), the
+(``LOOKS``, modeled on the author's favourite ChatGPT images: a bold inked comic for scenes with characters, colourful
+data art built from data marks, a crisp infographic cheat sheet, a rich editorial illustration, a bold icon, a whole meme), the
 rules that always hold, the cast, the palette, the brand motif, the author's taste and the pitch's art direction.
 ``llm/secondary.paint_request`` then asks GPT to act as art director and expand that brief before it paints, the way
 ChatGPT does in chat. Pictures shown to GPT are ``Attachment``s with a role (the picture to change, the author's
@@ -36,7 +36,7 @@ from PIL import Image
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.images.likeness import HOMAGE, OWN_CAST
-from inferno_ghostwriter.images.palettes import DARK_SURFACES, LIGHT_SURFACES, Scheme, luminance
+from inferno_ghostwriter.images.palettes import LIGHT_SURFACES, Scheme, luminance
 from inferno_ghostwriter.images.palettes import scheme as make_scheme
 from inferno_ghostwriter.llm import LLM, LLMError
 from inferno_ghostwriter.llm.base import UsageSink
@@ -100,17 +100,19 @@ LOOKS: dict[Look, LookSpec] = {
     ),
     "glow": LookSpec(
         render=(
-            "Premium abstract data art on a deep navy-to-near-black background with fine grain. Abstracted chart forms are "
-            "welcome (a wireframe surface, a node network, a radial pie of slices, ribbon streams, dotted particle waves, "
-            "contour lines) with no axes, ticks, legends or text. Depth from translucent layered planes, soft glow, bokeh "
-            "and shallow depth of field, fine wireframe and contour lines; colour flows across the canvas along the palette "
-            "from its darkest to its hottest colour."
+            "Premium data art in rich, saturated colour, made only of data marks (points, sparkles, bars, lines, waves, "
+            "slices, ribbons) on the palette's background with fine grain: glowing on a dark ground, crisp and luminous on "
+            "a light one. The marks take a shape that hints at the subject (a skyline whose buildings are bars, a wheel of "
+            "coloured slices, a sea of waves, a silhouette traced in sparkles and fine lines), with no axes, ticks, legends "
+            "or text. Depth from translucent layered planes, soft glow, bokeh and shallow depth of field; colour flows "
+            "across the canvas through the whole palette, never one hue."
         ),
         rules=(
-            "Exactly one luminous focal element in the hottest palette colour (the highest peak, the biggest node, one "
-            "raised slice), off-centre but inside the central square so a square crop keeps it; everything else quieter. "
-            "Purely abstract: no literal objects, people, animals, icons or scenery; the subject is only a hint in the "
-            f"structure, rhythm and colour. {NO_WORDS}"
+            "Exactly one luminous focal element in the palette's accent colour (the tallest bar, the biggest node, one "
+            "raised slice, the brightest cluster of sparkles), off-centre but inside the central square so a square crop "
+            "keeps it; everything else quieter. Every shape is built from data marks: a recognizable silhouette made of "
+            "marks is welcome, but no drawn objects, people, animals, characters, icons, clip art or scenery. "
+            f"{NO_WORDS}"
         ),
         styled=False,
     ),
@@ -249,13 +251,6 @@ def aspect(width: int, height: int) -> str:
     return "2:3 portrait"
 
 
-def _dark(scheme: Scheme) -> Scheme:
-    """The scheme on a near-black ground (glowing data art always paints on dark), unless it already is dark."""
-    if luminance(scheme.bg) < 0.2 or scheme.surface_id in DARK_SURFACES:
-        return scheme
-    return make_scheme(scheme.ramp_id, "near_black")
-
-
 def _light(scheme: Scheme) -> Scheme:
     """The scheme on white (a cheat sheet is a printed page), unless it already is light."""
     if scheme.surface_id in LIGHT_SURFACES:
@@ -283,6 +278,15 @@ def _palette_line(look: Look, scheme: Scheme | None, palette: Sequence[str]) -> 
         return ""
     if look == "meme":
         return f"Palette: where the format allows, accent with these colours: {', '.join(colours)}."
+    if look == "glow" and not palette and scheme is not None and scheme.partner != scheme.ramp:
+        # Data art is rich in colour: the post's ramp, its partner ramp for depth, and the accent code-drawn art uses.
+        from inferno_ghostwriter.images.art.canvas import ArtPalette
+
+        return (
+            f"Palette: use only these colours. The main family, end to end: {', '.join(colours)}; a second family for "
+            f"depth and contrast: {', '.join(_spread(scheme.partner, 4))}; the one focal accent: {ArtPalette(scheme).accent()}; "
+            f"background {background}."
+        )
     return f"Palette: use only these colours: {', '.join(colours)}" + (f"; background {background}." if background else ".")
 
 
@@ -309,7 +313,7 @@ def prompt_for(
     adopted); ``cast`` says who plays the characters; ``taste`` is the author's own words about images."""
     spec = LOOKS[look]
     if scheme is not None and not palette:
-        scheme = _dark(scheme) if look == "glow" else _light(scheme) if look == "cheat_sheet" else scheme
+        scheme = _light(scheme) if look == "cheat_sheet" else scheme  # data art keeps the post's surface, dark or light
     style = style.strip()
     render = style if style and spec.styled else spec.render
     lines = [f"Subject: {subject.strip()}", f"Aspect ratio: {shape}.", f"Look: {render}"]

@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Noise, Svg, backdrop, clamp, f, focus_x, lerp
+from inferno_ghostwriter.images.art.canvas import Noise, Svg, backdrop, clamp, f, focus_x, lerp, palette_for
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
 
 def radial_digits(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, height: int = 900) -> str:
     rng = random.Random(seed)
-    pal = ArtPalette(scheme)
+    pal = palette_for(params, scheme)
     svg = Svg(width, height)
     cx = focus_x(params.focus, width) + rng.uniform(-30, 30)
     cy = height * 0.5 + rng.uniform(-40, 40)
@@ -85,9 +85,9 @@ def radial_digits(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
             if -40 < x < width + 40 and -40 < y < height + 40:
                 mark = (
                     f'<rect x="{f(-size * 0.5)}" y="{f(-size * 0.1)}" width="{f(size)}" height="{f(max(1.2, size * 0.2))}" '
-                    f'rx="{f(size * 0.1)}" fill="{pal.glow()}"/>'
+                    f'rx="{f(size * 0.1)}" fill="{pal.accent()}"/>'
                     if rng.random() < 0.55
-                    else f'<ellipse cx="0" cy="0" rx="{f(size * 0.55)}" ry="{f(size * 0.34)}" fill="none" stroke="{pal.glow()}" '
+                    else f'<ellipse cx="0" cy="0" rx="{f(size * 0.55)}" ry="{f(size * 0.34)}" fill="none" stroke="{pal.accent()}" '
                     f'stroke-width="{f(max(1.0, size * 0.15))}"/>'
                 )
                 accent_marks.append(f'<g transform="translate({f(x)},{f(y)}) rotate({f(math.degrees(ang))})">{mark}</g>')
@@ -115,7 +115,7 @@ def radial_digits(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
         d = rng.uniform(0.4, 0.8) * r_max
         haze.append(
             f'<circle cx="{f(cx + math.cos(a) * d)}" cy="{f(cy + math.sin(a) * d)}" r="{f(rng.uniform(160, 300))}" '
-            f'fill="{pal.tone(rng.uniform(0.3, 0.9))}" opacity="{0.16 if pal.dark else 0.12:.2f}"/>'
+            f'fill="{pal.tone2(rng.uniform(0.3, 0.9))}" opacity="{0.16 if pal.dark else 0.12:.2f}"/>'
         )
     svg.group(haze, filter_id=svg.blur(60.0))
     return svg.render()

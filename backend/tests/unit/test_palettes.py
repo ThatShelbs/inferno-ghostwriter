@@ -132,3 +132,23 @@ def test_condense_keeps_every_section_in_the_posts_own_words() -> None:
     assert anchored("First point of part 39 is clear.", post)
     clipped = clip_post(post, 4500, tail=500)
     assert clipped.endswith("The ending pays off the joke about pie charts.") and "## Part 1" in clipped
+
+
+def test_data_art_colours_never_leak_into_the_house_schemes() -> None:
+    from inferno_ghostwriter.images import palettes
+
+    # The partner ramp and the multi-hue art ramps are for data art alone (images/art/canvas.ArtPalette): they are not
+    # schemes, so the rotation, charts, diagrams and SVG snapping never see them.
+    assert set(palettes.ART_RAMPS) == {"plasma", "turbo"} and not set(palettes.ART_RAMPS) & set(palettes.RAMPS)
+    assert set(palettes.RAMPS) == {"inferno", "magma", "viridis"} and set(palettes.FAVORED) <= set(palettes.RAMPS)
+    rng = random.Random(5)
+    assert {palettes.choose([], rng=rng).ramp_id for _ in range(200)} <= set(palettes.RAMPS)
+    for ramp_id in palettes.RAMPS:
+        scheme = palettes.scheme(ramp_id, "near_black")
+        assert scheme.partner == palettes.RAMPS[palettes.PARTNERS[ramp_id]] and scheme.partner != scheme.ramp
+        art_only = {*scheme.partner, *palettes.ART_RAMPS["turbo"], *palettes.ART_RAMPS["plasma"]}
+        vivid = {c for c in art_only if palettes.luminance(c) > 0.05}  # the near-black ends are neutral inks everywhere
+        assert vivid and not vivid & set(scheme.allowed)  # a snapped drawing (SVG, chart, diagram) is moved off these
+    brand = palettes.brand_scheme(["#112233", "#445566", "#aabbcc"])
+    assert brand.partner == brand.ramp  # a brand palette has no partner: the author's colours stay alone
+    assert palettes.sample(("#000000", "#ffffff"), 0.0) == "#000000" and palettes.sample(("#000000", "#ffffff"), 1.0) == "#ffffff"

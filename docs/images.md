@@ -58,7 +58,7 @@ The opening image sits right under the title and is also the post's thumbnail. I
 | Style | What it is | Built by | Suits |
 | --- | --- | --- | --- |
 | **Visual metaphor** (`editorial`) | The post's core mechanism acted out as one physical scene: marketing spend as coins through a plinko board into channel buckets | Claude SVG (linted, snapped to the scheme), library figures where a person helps | every post (always in the running) |
-| **Data art** (`data_art`) | Abstract and beautiful: flowing lines, particle fields, soft networks. Never literal objects; the subject shows only in structure, rhythm and colour, and it shows no numbers | A [data-art engine](#data-art-engines): Claude picks the engine and its dials | every post, best for data science, ML, analytics and finance |
+| **Data art** (`data_art`) | Colourful art made only of data marks, shaped like the topic: a skyline whose buildings are bars, a pie chart as a wheel of colour, a time series as a sea of waves, sparkles gathering into a silhouette. Never a drawn object, a character or clip art, and it shows no numbers | A [data-art engine](#data-art-engines): Claude picks the engine and its dials, code draws three takes for the judge | every post, best for data science, ML, analytics and finance |
 | **Opening meme** (`meme`) | A joke that sets up the tension the post resolves; with the closing meme it makes a *meme sandwich* | The meme room | opinion, lessons learned, listicles, joke openers; humor 3+ |
 | **Cheat sheet** (`cheat_sheet`) | 4-9 numbered tiles: the steps, rules or commands a reader would save | Code template | how-to, tutorial, listicle |
 | **Data story chart** (`data_chart`) | One factual chart that makes a big point | Code templates + verified data | case study, comparison, explainer, news peg, surprising number |
@@ -71,7 +71,7 @@ Choose a style per post (*Opening image* on the new-post form and in *Edit brief
 
 **How one is made.** On Auto, Claude pitches six concepts across at least three styles, **at least two open visual metaphors and one data art**, so imaginative ideas always compete with literal ones (a pitch that misses the mix is sent back once); with a style chosen it pitches four in that style. The room is told the styles of the author's last three openings. Data styles research the winning claim's numbers with web search (`opening_max_searches`, default 4). Code-drawn styles get their words and data from Claude (`OpeningBuild`) and are laid out in code. An opening meme goes to the meme room with the winning premise as its brief. A build that fails validation is retried once with the problems quoted. A concept that cannot be built (no verifiable numbers, a drawing that fails twice) gives way to the next best one, up to three; the last resort is a visual metaphor, and the card says which style was tried first (`fallback_from`).
 
-**Data art stays abstract** in four places: the style's rules (`SVG_RULES`), the pitching prompt, a check on the pitch (`room.literal_objects` sends a pitch that names coins, dice, people and the like back once), and the judge.
+**Data art is built only from data marks.** The rule: shapes are made of points, sparkles, bars, lines, waves and slices; a recognizable silhouette made of those marks is welcome (a skyline of bars, a face traced in sparkles); a drawn object, a character, an icon or clip art is not. It is kept in five places: the pitching prompt (`opening_ideas.md`, with a topic-to-engine table), a check on the pitch (`room.literal_objects`: an object is fine only when the same sentence builds it from marks, and icons, logos, clip art, cartoons, people and hands never are; a pitch that fails is sent back once), the engines themselves (they can draw nothing but marks), the painter's brief (the `glow` look) and the judge (`KIND_CRITERIA["data_art"]`, which also marks down a muddy or one-hue piece). A data-art pitch names its `engine` (`OpeningConcept.engine`), so the pitch and the build agree.
 
 ### Facts
 
@@ -99,14 +99,33 @@ Opening charts are drawn by code too (not Vega-Lite), so scales, labels and colo
 
 ### Data-art engines
 
-`images/art/` holds deterministic generative engines that Claude only parameterizes: it picks one of `ENGINES` (`network_mesh`, `fan_streams`, `fluid_ribbons`, `radial_digits`, `particle_wave`, `glow_candles`, `rings`) and fills a `DataArtSpec` (`prompts/opening_build_art.md`); `render_art` draws it as layered SVG (glows, depth of field, gradients) in the scheme's colours. The same spec and scheme always give the same picture, the focal structure sits in the crop band, and the credit names provider `claude-art`. An edit changes the spec, not freehand SVG.
+`images/art/` holds deterministic generative engines that Claude only parameterizes: it picks one of `ENGINES` and fills a `DataArtSpec` (`prompts/opening_build_art.md`); `render_art` draws it as layered SVG (glows, depth of field, gradients). The same spec and scheme always give the same picture, the focal structure sits in the crop band, and the credit names provider `claude-art`. An edit changes the spec, not freehand SVG.
 
-The dials (`DataArtSpec`): `engine`, `seed`, `density`, `energy`, `focus` (wide: 0 puts the focal structure near the left edge, 1 near the right), `inputs`/`outputs` (real counts from the post; each engine line says what it counts: bundles, vortices, arms, strands, series, hubs, rings), `background` (`dark` or `light`, both real options), and two that make a piece read at thumbnail size:
+Six engines are **topic-shaped** (`art.TOPIC`): their marks are a kind of chart or a silhouette, so the piece hints at what the post is about. They come first in every menu.
 
-- `accent` (default 0.4): one element that breaks the pattern in the hottest colour at the focus. Every engine draws it its own way: one strand carried across the field (`fan_streams`), the ribbon nearest the main vortex (`fluid_ribbons`), a few whole rays (`radial_digits`), a spike in one wave (`particle_wave`), a breakout run of candles (`glow_candles`), a lit path (`network_mesh`), a slice lifted out of the wheel (`rings`).
+| Engine | The picture | Suits |
+| --- | --- | --- |
+| `bar_city` | A skyline at night whose buildings are the bars of a bar chart, in three layers of depth, mirrored in water; the accent is one tower with a beacon | rankings, comparisons, benchmarks, growth |
+| `color_wheel` | A pie chart as a wheel of every colour, each slice a fan of slivers; the accent pulls the biggest slice out | shares, segments, categories, cycles |
+| `wave_field` | A time series as a sea of layered ridgelines, cool far away and hot in front; the accent is one rogue wave | trends, forecasting, seasonality, drift |
+| `constellation` | Streams of sparkles gathering into a silhouette traced only in points and fine lines (`shape`) | AI, ideas, search, trade-offs, anything with a clear emblem |
+| `scatter_bloom` | A scatter plot in bloom: clusters of points, each its own colour; the accent is one ringed outlier | clustering, embeddings, segmentation, anomalies |
+| `flow_map` | One source branching again and again into many ends as ribbons of threads; the accent lights one route | pipelines, agents, decision paths, lineage |
+
+The others draw structure with no topic shape: `fan_streams`, `fluid_ribbons`, `radial_digits`, `particle_wave`, `glow_candles`, and `network_mesh` (the weaker one, listed last). `rings` was reworked into `color_wheel`; a stored piece that names it still draws (`art.LEGACY_ENGINES`).
+
+**Silhouettes** (`images/art/masks.py`): `robot_face`, `brain`, `rocket`, `magnifier`, `tree`, `balance`, `funnel`, `globe`, `lightbulb`, `heart`. A mask is geometry only (closed outlines, inner strokes, hot spots) inside a unit square. The `constellation` engine samples it into points (`edge_points`, `stroke_points`, `fill_points`) and draws only those marks, never the outline as an icon. A piece whose spec names no shape takes the one its concept's words name (`masks.for_text`). Add a mask as a function that returns a `Mask` and list it in `MASKS`.
+
+**Colour** (`canvas.ArtPalette`): data art is rich in colour on purpose. A piece uses its scheme's whole ramp plus a partner ramp (`Scheme.partner`: viridis beside inferno or magma, inferno beside viridis) and an accent that is the partner colour furthest from everything the main ramp shows, so the focal element truly contrasts. `hue()` walks up one ramp and down the other, which makes a full colour wheel out of the house palettes. The `colour` dial picks the treatment: `auto`/`duo` (two families), `turbo` (a loud full spectrum), `plasma` (violet, pink and yellow beside green) or `ramp` (the post's one family). `plasma` and `turbo` are in `palettes.ART_RAMPS` and exist **only for data art**: they are not schemes, so the rotation, charts, diagrams and SVG snapping never use them (tested). A brand palette always stays alone (`ramp`).
+
+The dials (`DataArtSpec`): `engine`, `shape` (a silhouette, `constellation` only), `colour`, `seed`, `density`, `energy`, `focus` (wide: 0 puts the focal structure near the left edge, 1 near the right), `inputs`/`outputs` (real counts from the post; each engine line says what it counts: slices, series, clusters, branches, bundles, vortices, arms, strands, hubs, rings), `background` (`dark` or `light`, both real options), and two that make a piece read at thumbnail size:
+
+- `accent` (default 0.4): one element that breaks the pattern in the contrast colour at the focus. Every engine draws it its own way: a tower with a beacon (`bar_city`), a slice pulled out of the wheel (`color_wheel`), a rogue wave (`wave_field`), the silhouette's hot spots (`constellation`), a ringed outlier (`scatter_bloom`), one lit route (`flow_map`), one strand carried across the field (`fan_streams`), the ribbon nearest the main vortex (`fluid_ribbons`), a few whole rays (`radial_digits`), a spike in one wave (`particle_wave`), a breakout run of candles (`glow_candles`), a lit path (`network_mesh`).
 - `contrast` (default 0.5): how hard the focus stands out; code lays a spotlight over the finished piece (`canvas.spotlight`) that lights the focus and lets the edges fall into the background.
 
-The prompt describes each engine's look, the dials that matter for it and a striking setting, calibrates every dial and shows three worked specs. A judge's fix or a redraw critique ("too busy", "nothing stands out", "too dark") is turned into dial targets by code first (`art/tune.py`: `dial_changes`, worded into the prompt by `describe`, and `enforce` moves a dial the new spec left behind when the engine stayed). Alt text says what the piece is of (the concept's takeaway) and, once judged, what it reads as (`room.art_alt`).
+**Three takes, one call.** When the opening room builds a data-art concept for the judge, the one model call sets the dials and code draws three takes of them (`art.variants`, `room.ART_VARIANTS`): the spec as given, another seed with the focus mirrored, and another seed in the other colour treatment (on the other surface when the spec named one). The picture judge sees all three as candidates and the best one stands; the finalists show each concept's best take first. A redraw, an edit and a judge's fix draw one take.
+
+The prompt describes each engine's look, the dials that matter for it and a striking setting, has a topic-to-engine table, calibrates every dial and shows four worked specs. A judge's fix or a redraw critique ("too busy", "nothing stands out", "too dark") is turned into dial targets by code first (`art/tune.py`: `dial_changes`, worded into the prompt by `describe`, and `enforce` moves a dial the new spec left behind when the engine stayed). Alt text says what the piece is of (the concept's takeaway) and, once judged, what it reads as (`room.art_alt`).
 
 ### Meme sandwich
 
@@ -304,7 +323,7 @@ code-drawn chart opener. The author's per-job choice wins: *painted* forces pain
 
 **Pitching for the medium** (`images/medium.py`). A room that will be painted is told so (`$medium` in
 `opening_ideas.md`, `image_ideas.md` and `meme_ideas.md`): rich comic scenes where a character acts out the
-mechanism, glowing abstract structure with one luminous focal element, cheat-sheet cards short enough to letter
+mechanism, glowing data art whose marks take a shape that hints at the topic, cheat-sheet cards short enough to letter
 exactly. Each pitch then fills `art_direction` (medium, composition, light, focal point, mood; clipped to 400
 characters). A room that code draws keeps the drawing rules and leaves it empty.
 
@@ -317,16 +336,17 @@ picked by `raster.look_for`), written from the author's favourite ChatGPT pictur
 | --- | --- | --- |
 | `comic` | scenes with characters | bold, even ink outlines, cel shading, saturated colour, very expressive faces, warm key light and rim light |
 | `editorial` | scenes without characters | a rich illustration with depth, directional light, texture and one focal point |
-| `glow` | data art | abstract chart forms on a deep dark ground, layered translucent planes, glow and bokeh, one luminous focal element in the ramp's hottest colour, no literal objects or text |
+| `glow` | data art | rich colour, made only of data marks whose shape hints at the subject (a skyline of bars, a wheel of slices, a silhouette traced in sparkles), layered translucent planes, glow and bokeh, one luminous focal element in the accent colour; a silhouette made of marks is welcome, drawn objects, characters, clip art and text are not |
 | `cheat_sheet` | cheat-sheet openers | a white page, a thin accent bar, a bold title and subtitle, numbered cards with hairline borders and tiny wordless icons; every quoted word lettered exactly |
 | `meme` | memes | the comic render, the whole meme painted with its lettering, every word spelled exactly |
 | `icon` | icons | one bold subject, chunky shapes, readable at 64 px |
 
 The author's or brand kit's visual style replaces the comic, editorial and icon render; the glow, cheat-sheet and meme
 looks keep theirs and add the style as a note. The house default style ("clean, polished flat-vector") is never sent to
-GPT. Colours are the post's ramp from end to end (`_spread`, so the hottest colour is in the list) on its surface, data
-art on a dark surface and cheat sheets on white; a brand palette wins, and a meme only takes accents so a famous
-format keeps its own colours.
+GPT. Colours are the post's ramp from end to end (`_spread`, so the hottest colour is in the list) on its surface, cheat
+sheets on white. Data art keeps the post's surface (dark or light) and is sent two colour families, the post's ramp and
+its partner ramp, plus the same accent code-drawn data art uses; a brand palette wins, and a meme only takes accents
+so a famous format keeps its own colours. A data-art brief also says which form the marks take (the pitch's engine).
 
 **The art director** (`llm/secondary.paint_request`). Codex is asked to act as an art director first: expand the brief
 into a 120-250 word image prompt (up to 400 words for a meme with several panels, so each panel's staging survives;
@@ -542,7 +562,7 @@ Each gallery is free (no model calls) and writes into `data/` (git-ignored):
 | Command (in `backend/`) | Shows |
 | --- | --- |
 | `uv run python scripts/meme_gallery.py [--compare] [--refs DIR]` | every meme format; `--compare` puts each next to its original from the reference library with the scene checklist the judge scores it against, says which originals the library lacks, and lists the paint-only formats. `--real --yes` makes real memes for your latest posts (costs money). |
-| `uv run python scripts/art_gallery.py [--compare]` | every data-art engine in light and dark schemes, the crop band marked; `--compare` adds the `Data Art` references |
+| `uv run python scripts/art_gallery.py [--compare]` | every data-art engine in light and dark schemes, the crop band marked; `--compare` adds the `Data Art` references; `--shapes all` gives every silhouette a row, `--colour turbo` (or `plasma`, `ramp`) sets the colour dial, `--tile 1600` renders full size |
 | `uv run python scripts/diagram_gallery.py [--compare] [--extras]` | every diagram template with sample content; `--compare` adds the `Others` references, `--extras` the list layouts and each new template's smallest and largest fills |
 | `uv run python scripts/figure_sheet.py` | three pages (`--page poses\|expressions\|extras`): every figure style in every pose and expression, then every accessory, prop, close-up, outfit, hair and meme look |
 | `uv run python scripts/opening_gallery.py` | every opening template with canned words, the crop band marked; `--palette "#0b1d2a #38bdf8 #f472b6"` shows a brand palette |
@@ -585,4 +605,5 @@ It prints the model calls each card action makes (Redraw, Redraw options, each I
 - **An opening style:** add an `OpeningStyle` to `STYLES` in `images/opening/styles.py` (`builder`: `svg`, `template` or `meme`; `suits`; `templates`; `needs_data`; `thumbnail_fit`). An SVG style also needs its drawing rules in `SVG_RULES` in `room.py`. Add canned pitch words to `_DEMO_OPENING_CONCEPTS` in `demo.py`.
 - **An opening template:** a layout function in `templates.py` (or a chart in `charts.py`) that draws on a `Canvas`, a `Template` entry with its limits, listed on its style, and a canned build in `DEMO_OPENING_BUILDS` in `demo.py`. The tests render every template and check its text stays in the crop-safe band.
 - **A diagram template:** a typed spec in `images/diagrams/specs.py`, a layout in `templates.py` or `flows.py` registered in `TEMPLATES` with its "use when" and "looks" lines, the relations it shows in `_FITS` (and in `briefs.RELATION_TEMPLATES`, best first, so a slot with that relation reaches it), sample content in `samples.py` (with a takeaway) and its smallest and largest fills in `EXTRAS`. Give it a `*_height` function if its height follows its content. Then run `uv run python scripts/diagram_gallery.py --extras --schemes inferno:light_gray viridis:white magma:near_black` and look at every picture: the tests check that text fits its box and stays on the canvas, not that the drawing is balanced.
-- **A data-art engine:** a module in `images/art/` and an entry in `ENGINES` with the one line Claude reads when choosing.
+- **A data-art engine:** a module in `images/art/` that draws only data marks with `palette_for(params, scheme)` colours, an entry in `ENGINES` (the one line Claude reads when choosing), `_DRAW` and `specs.EngineId`, a paragraph in `prompts/opening_build_art.md`, and a row in the topic tables there and in `opening_ideas.md` when its shape hints at a topic (`TOPIC`).
+- **A silhouette:** a function in `images/art/masks.py` that returns a `Mask`, listed in `MASKS`, `specs.ShapeId` and `masks._HINTS`.
