@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Noise, Svg, backdrop, band, clamp, f, lerp, path_d
+from inferno_ghostwriter.images.art.canvas import Noise, Svg, backdrop, band, clamp, f, lerp, palette_for, path_d
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
@@ -27,7 +27,7 @@ def _offset(points: list[Point], d: float) -> list[Point]:
 
 def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, height: int = 900) -> str:
     rng = random.Random(seed)
-    pal = ArtPalette(scheme)
+    pal = palette_for(params, scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
     backdrop(svg, pal, cx=0.5, cy=0.5)
@@ -112,6 +112,7 @@ def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
         d = path_d(line)
         depth = idx / max(1, len(ribbons) - 1)  # later ribbons sit on top
         base_u = clamp(u * 0.85 + 0.1)
+        shade = pal.tone2 if idx % 3 == 1 and idx != hot else pal.tone  # every third ribbon in the partner colours
         # a soft shadow lifts the ribbon off the one beneath it
         svg.group(
             [
@@ -121,7 +122,7 @@ def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
             filter_id=svg.blur(14.0),
         )
         parts = [
-            f'<path d="{d}" fill="none" stroke="{pal.tone(base_u)}" stroke-width="{f(w)}" stroke-linecap="butt" stroke-linejoin="round"/>'
+            f'<path d="{d}" fill="none" stroke="{shade(base_u)}" stroke-width="{f(w)}" stroke-linecap="butt" stroke-linejoin="round"/>'
         ]
         # brush texture: fine parallel strokes across the ribbon in neighbouring colours
         strands = int(lerp(6, 11, params.density))
@@ -133,13 +134,13 @@ def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
             if len(sub) < 3:
                 continue
             parts.append(
-                f'<path d="{path_d(_offset(sub, off))}" fill="none" stroke="{pal.tone(tone)}" '
+                f'<path d="{path_d(_offset(sub, off))}" fill="none" stroke="{shade(tone)}" '
                 f'stroke-width="{f(rng.uniform(1.5, w / strands * 1.6))}" stroke-opacity="{rng.uniform(0.35, 0.8):.2f}" '
                 f'stroke-linecap="round"/>'
             )
         # a highlight along one edge gives the paint a rounded body
         parts.append(
-            f'<path d="{path_d(_offset(line, -w * 0.28))}" fill="none" stroke="{pal.tone(min(1.0, base_u + 0.35))}" '
+            f'<path d="{path_d(_offset(line, -w * 0.28))}" fill="none" stroke="{shade(min(1.0, base_u + 0.35))}" '
             f'stroke-width="{f(w * 0.08)}" stroke-opacity="0.55" stroke-linecap="round"/>'
         )
         blur = 0.0 if depth > 0.35 else lerp(3.5, 0.8, depth / 0.35)
@@ -153,7 +154,7 @@ def fluid_ribbons(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
         r = rng.choice((1.2, 1.6, 2.2, 3.5, 5.0))
         specks.append(
             f'<circle cx="{f(rng.uniform(0, width))}" cy="{f(rng.uniform(0, height))}" r="{r}" '
-            f'fill="{pal.tone(rng.uniform(0.4, 1))}" opacity="{rng.uniform(0.4, 0.95):.2f}"/>'
+            f'fill="{pal.tone2(rng.uniform(0.4, 1))}" opacity="{rng.uniform(0.4, 0.95):.2f}"/>'
         )
     svg.group(specks, filter_id=svg.glow(1.5, strength=0.8))
     return svg.render()

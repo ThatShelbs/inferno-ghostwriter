@@ -1,7 +1,8 @@
 """Shared drawing helpers for the data-art engines: the art palette, filters and a small SVG builder.
 
-Every color an engine writes comes from :class:`ArtPalette`, which only knows the scheme's ramp (sampled at fixed
-steps), its background and the background's far end, so a finished piece can never leave the scheme.
+Every color an engine writes comes from :class:`ArtPalette`, which only knows two ramps (the scheme's own and a
+second one, each sampled at fixed steps), the background and the background's far end, so a finished piece can never
+leave its palette.
 """
 
 from __future__ import annotations
@@ -10,7 +11,10 @@ import math
 import random
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from functools import cached_property
 
+from inferno_ghostwriter.images import palettes
+from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
 STEPS = 40
@@ -25,11 +29,29 @@ def band(width: int = W, height: int = H) -> tuple[float, float]:
     return (height - h) / 2, (height + h) / 2
 
 
+MIN_CONTRAST = (1.35, 1.7)
+"""A ramp colour must stand at least this far (WCAG ratio) from a dark and from a light background to be used."""
+COLOUR_MODES = ("ramp", "duo", "plasma", "turbo")
+
+
 @dataclass(frozen=True)
 class ArtPalette:
-    """The colors a piece may use: the ramp at fixed steps, the background and its far end."""
+    """The colors a piece may use: a main ramp and a second ramp at fixed steps, the background and its far end.
+
+    ``colour`` says where the two ramps come from: ``ramp`` is the scheme's one ramp (the calm, single-family look),
+    ``duo`` adds the scheme's partner ramp (:attr:`Scheme.partner`: cool against warm) for the secondary structure
+    and the accent, and ``plasma`` / ``turbo`` draw the piece in a multi-hue ramp that only data art has
+    (``palettes.ART_RAMPS``). A brand scheme is always ``ramp``: the author's palette wins.
+    """
 
     scheme: Scheme
+    colour: str = "duo"
+
+    @property
+    def mode(self) -> str:
+        if self.scheme.ramp_id not in palettes.RAMPS:
+            return "ramp"
+        return self.colour if self.colour in COLOUR_MODES else "duo"
 
     @property
     def dark(self) -> bool:
@@ -43,31 +65,101 @@ class ArtPalette:
     def bg2(self) -> str:
         return self.scheme.bg2
 
+    @cached_property
+    def main(self) -> tuple[str, ...]:
+        """The ramp the piece is mostly drawn in."""
+        return palettes.ART_RAMPS.get(self.mode) or self.scheme.ramp
+
+    @cached_property
+    def second(self) -> tuple[str, ...]:
+        """The ramp of the secondary structure: the partner in ``duo``, a cool counterweight to plasma, else the main."""
+        if self.mode == "duo":
+            return self.scheme.partner
+        if self.mode == "plasma":
+            return palettes.RAMPS["viridis"]
+        return self.main
+
     def ramp(self, t: float) -> str:
-        """The ramp at ``t`` (0 dark end, 1 light end), snapped to a fixed step."""
-        t = max(0.0, min(1.0, t))
-        return self.scheme.at(round(t * STEPS) / STEPS)
+        """The main ramp at ``t`` (0 dark end, 1 light end), snapped to a fixed step."""
+        return palettes.sample(self.main, round(clamp(t) * STEPS) / STEPS)
+
+    def ramp2(self, t: float) -> str:
+        """The second ramp at ``t``, snapped to a fixed step."""
+        return palettes.sample(self.second, round(clamp(t) * STEPS) / STEPS)
 
     def tone(self, u: float) -> str:
-        """The ramp's visible part at ``u`` (0 = quiet, 1 = most vivid on this background)."""
+        """The main ramp's visible part at ``u`` (0 = quiet, 1 = most vivid on this background)."""
         lo, hi = self.span
-        return self.ramp(lo + (hi - lo) * max(0.0, min(1.0, u)))
+        return self.ramp(lo + (hi - lo) * clamp(u))
 
-    @property
+    def tone2(self, u: float) -> str:
+        """The second ramp's visible part at ``u`` (0 = quiet, 1 = most vivid on this background)."""
+        lo, hi = self.span2
+        return self.ramp2(lo + (hi - lo) * clamp(u))
+
+    def hue(self, u: float) -> str:
+        """A closed loop of colour for wheels and categories: up the main ramp, back down the second, no seam.
+
+        With a partner ramp that is a whole colour wheel in the house palettes (inferno's violet, red, orange and
+        yellow into viridis's green, teal and blue, back to violet)."""
+        u = u % 1.0
+        return self.tone(u * 2) if u < 0.5 else self.tone2((1 - u) * 2)
+
+    def series(self, i: int, n: int) -> str:
+        """Colour ``i`` of ``n`` categories, spread round :meth:`hue` so neighbours differ."""
+        return self.hue(0.14 + (i + 0.5) / max(1, n) * (0.72 if self.second != self.main else 0.36))
+
+    @cached_property
     def span(self) -> tuple[float, float]:
-        """The ramp range that reads on the background: the bright end on dark, the deep end on light."""
-        if self.dark:
-            return (0.32, 0.97) if self.scheme.ramp_id != "viridis" else (0.22, 1.0)
-        return (0.0, 0.78) if self.scheme.ramp_id != "viridis" else (0.0, 0.7)
+        """The main ramp's range that reads on the background (its whole length where the colours stand off it)."""
+        return self._visible(self.main)
+
+    @cached_property
+    def span2(self) -> tuple[float, float]:
+        return self._visible(self.second)
+
+    def _visible(self, ramp: tuple[str, ...]) -> tuple[float, float]:
+        floor = MIN_CONTRAST[0 if self.dark else 1]
+        seen = [i for i in range(STEPS + 1) if palettes.contrast(palettes.sample(ramp, i / STEPS), self.bg) >= floor]
+        if len(seen) < STEPS // 3:  # a ramp that hardly reads here (a pale brand palette on white): use all of it
+            return 0.0, 1.0
+        return seen[0] / STEPS, seen[-1] / STEPS
 
     def glow(self) -> str:
-        return self.tone(1.0)
+        """The main ramp's most vivid colour: highlights, hot cores, the light a piece is lit by."""
+        if not self.dark:
+            return self.tone(1.0)
+        return max((self.tone(k / 20) for k in range(21)), key=palettes.luminance)
+
+    def core(self) -> str:
+        """The hottest point of a highlight: white on a dark ground, the ramp's deepest tone on a light one."""
+        return "#ffffff" if self.dark else self.tone(0.0)
+
+    @cached_property
+    def _accent(self) -> str:
+        if self.second == self.main:
+            return self.glow()
+        mains = [self.tone(k / 8) for k in range(9)]
+        # The second-ramp colour furthest from everything the main ramp shows, that still stands off the background.
+        options = [self.tone2(k / 10) for k in range(3, 11)]
+        options = [c for c in options if palettes.contrast(c, self.bg) >= (5.0 if self.dark else 2.2)] or [self.tone2(0.7)]
+        return max(options, key=lambda c: min(palettes.distance(c, m) for m in mains))
+
+    def accent(self) -> str:
+        """The one colour that breaks the pattern: a true contrast from the second ramp (teal against inferno's
+        oranges, orange against viridis's greens); with a single ramp it is the glow colour."""
+        return self._accent
 
     def colors(self) -> set[str]:
         """Every color this palette can write (tests check pieces against it)."""
-        out = {self.scheme.at(i / STEPS).lower() for i in range(STEPS + 1)}
+        out = {palettes.sample(ramp, i / STEPS).lower() for ramp in (self.main, self.second) for i in range(STEPS + 1)}
         out |= {self.bg.lower(), self.bg2.lower(), "#ffffff", "#000000"}
         return out
+
+
+def palette_for(params: DataArtSpec, scheme: Scheme, default: str = "duo") -> ArtPalette:
+    """The palette a piece is drawn in: its ``colour`` dial, or the engine's ``default`` on ``auto``."""
+    return ArtPalette(scheme, default if params.colour == "auto" else params.colour)
 
 
 # -- SVG building ---------------------------------------------------------------------------------------------------
@@ -100,6 +192,25 @@ def path_d(points: Sequence[tuple[float, float]], *, smooth: bool = True, closed
         c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
         out.append(f"C{f(c1[0])},{f(c1[1])} {f(c2[0])},{f(c2[1])} {f(p2[0])},{f(p2[1])}")
     return "".join(out) + ("Z" if closed else "")
+
+
+def sparkle(x: float, y: float, size: float, color: str, opacity: float = 1.0) -> str:
+    """A four-point sparkle (a star-shaped data mark) centred on a point."""
+    s, k = size, size * 0.16
+    d = (
+        f"M{f(x)},{f(y - s)}Q{f(x + k)},{f(y - k)} {f(x + s)},{f(y)}Q{f(x + k)},{f(y + k)} {f(x)},{f(y + s)}"
+        f"Q{f(x - k)},{f(y + k)} {f(x - s)},{f(y)}Q{f(x - k)},{f(y - k)} {f(x)},{f(y - s)}Z"
+    )
+    return f'<path d="{d}" fill="{color}" opacity="{opacity:.2f}"/>'
+
+
+def cubic(
+    p0: tuple[float, float], p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float], t: float
+) -> tuple[float, float]:
+    """A point on a cubic Bezier."""
+    u = 1 - t
+    a, b, c, d = u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t
+    return a * p0[0] + b * p1[0] + c * p2[0] + d * p3[0], a * p0[1] + b * p1[1] + c * p2[1] + d * p3[1]
 
 
 @dataclass

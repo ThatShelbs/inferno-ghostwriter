@@ -2,7 +2,9 @@
 
     uv run python scripts/art_gallery.py                      # writes data/art_gallery.png
     uv run python scripts/art_gallery.py --compare            # adds the reference images from examples/Data Art
-    uv run python scripts/art_gallery.py --engine rings --seeds 1 2 3 --out rings.png
+    uv run python scripts/art_gallery.py --engine color_wheel --seeds 1 2 3 --colour turbo --out wheel.png
+    uv run python scripts/art_gallery.py --engine constellation --shapes all        # every silhouette
+    uv run python scripts/art_gallery.py --engine bar_city --seeds 3 --tile 1600     # one piece at full size
 
 Each row is one engine: two seeds in each of a couple of schemes (dark and light). The dashed lines on each tile mark
 the centre 5:2 crop band, where the focal structure must sit. No model calls, no network.
@@ -19,7 +21,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from inferno_ghostwriter.images import palettes
-from inferno_ghostwriter.images.art import ENGINES, DataArtSpec, render_art
+from inferno_ghostwriter.images.art import ENGINES, DataArtSpec, masks, render_art
 from inferno_ghostwriter.images.render import FONT_DIR, svg_to_png
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -27,7 +29,7 @@ TILE_W, TILE_H = 480, 270
 LABEL_H = 26
 SCHEMES = ("inferno:near_black", "viridis:white", "magma:charcoal")
 REF_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
-SKIP_REFS = ("machine learning",)  # a literal head; not a model for abstract data art
+SKIP_REFS: tuple[str, ...] = ()
 
 
 def _main_checkout() -> Path:
@@ -41,12 +43,12 @@ def _main_checkout() -> Path:
         return BACKEND.parent
 
 
-def _tile(job: tuple[str, int, str, float, float, float]) -> bytes:
-    engine, seed, scheme_id, density, accent, contrast = job
+def _tile(job: tuple[str, int, str, float, float, float, str, str, int]) -> bytes:
+    engine, seed, scheme_id, density, accent, contrast, shape, colour, tile_w = job
     scheme = palettes.from_id(scheme_id) or palettes.scheme()
-    spec = DataArtSpec(engine=engine, seed=seed, density=density, accent=accent, contrast=contrast)  # type: ignore[arg-type]
+    spec = DataArtSpec(engine=engine, seed=seed, density=density, accent=accent, contrast=contrast, shape=shape, colour=colour)  # type: ignore[arg-type]
     svg = render_art(spec, scheme)
-    png, _, _ = svg_to_png(svg, width=TILE_W)
+    png, _, _ = svg_to_png(svg, width=tile_w)
     return png
 
 
@@ -57,7 +59,7 @@ def _font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
         return ImageFont.load_default()
 
 
-def _references(folder: Path) -> list[Image.Image]:
+def _references(folder: Path, size: tuple[int, int]) -> list[Image.Image]:
     if not folder.is_dir():
         print(f"No reference folder at {folder}; skipping --compare.")
         return []
@@ -69,7 +71,7 @@ def _references(folder: Path) -> list[Image.Image]:
             img = Image.open(path).convert("RGB")
         except OSError:
             continue
-        img.thumbnail((TILE_W, TILE_H))
+        img.thumbnail(size)
         out.append(img)
     return out
 
@@ -85,16 +87,32 @@ def main() -> None:
     parser.add_argument("--compare", action="store_true", help="add the reference images as the first row")
     parser.add_argument("--refs", type=Path, default=None, help="reference folder (default: examples/Data Art in the main checkout)")
     parser.add_argument("--out", type=Path, default=BACKEND / "data" / "art_gallery.png")
+    parser.add_argument("--shapes", nargs="*", default=["robot_face", "lightbulb"], help="constellation silhouettes, one row each ('all')")
+    parser.add_argument("--colour", default="auto", choices=["auto", "ramp", "duo", "plasma", "turbo"], help="the colour dial")
+    parser.add_argument("--tile", type=int, default=TILE_W, help="tile width in pixels (1600 = full size, to inspect one piece)")
     args = parser.parse_args()
+    main_sheet(args)
 
-    jobs = [(e, s, sc, args.density, args.accent, args.contrast) for e in args.engine for sc in args.schemes for s in args.seeds]
+
+def main_sheet(args: argparse.Namespace) -> None:
+    TILE_W, TILE_H = args.tile, args.tile * 9 // 16
+
+    shapes = list(masks.MASKS) if "all" in args.shapes else [s for s in args.shapes if s in masks.MASKS] or [masks.DEFAULT]
+    # one row per engine; the constellation gets a row per silhouette
+    row_keys = [(e, shape) for e in args.engine for shape in (shapes if e == "constellation" else [""])]
+    jobs = [
+        (e, s, sc, args.density, args.accent, args.contrast, shape, args.colour, args.tile)
+        for e, shape in row_keys
+        for sc in args.schemes
+        for s in args.seeds
+    ]
     with ProcessPoolExecutor() as pool:
         tiles = list(pool.map(_tile, jobs))
 
     per_row = len(args.schemes) * len(args.seeds)
-    refs = _references(args.refs or _main_checkout() / "examples" / "Data Art") if args.compare else []
+    refs = _references(args.refs or _main_checkout() / "examples" / "Data Art", (TILE_W, TILE_H)) if args.compare else []
     ref_rows = (len(refs) + per_row - 1) // per_row if refs else 0
-    rows = len(args.engine) + ref_rows
+    rows = len(row_keys) + ref_rows
     sheet = Image.new("RGB", (per_row * TILE_W, rows * (TILE_H + LABEL_H)), "#16161a")
     draw = ImageDraw.Draw(sheet)
     font = _font(15)
@@ -109,10 +127,10 @@ def main() -> None:
 
     band_top = (TILE_H - TILE_W * 2 / 5) / 2
     for i, png in enumerate(tiles):
-        engine, seed, scheme_id, *_ = jobs[i]
+        engine, seed, scheme_id, *_, shape, _colour, _tile_w = jobs[i]
         r, c = divmod(i, per_row)
         x, y = c * TILE_W, (row + r) * (TILE_H + LABEL_H)
-        draw.text((x + 8, y + 5), f"{engine}  seed {seed}  {scheme_id}", fill="#eeeeee", font=font)
+        draw.text((x + 8, y + 5), f"{engine}{' ' + shape if shape else ''}  seed {seed}  {scheme_id}", fill="#eeeeee", font=font)
         sheet.paste(Image.open(io.BytesIO(png)).convert("RGB"), (x, y + LABEL_H))
         for by in (band_top, TILE_H - band_top):
             yy = y + LABEL_H + int(by)

@@ -5,14 +5,14 @@ from __future__ import annotations
 import math
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Svg, backdrop, band, clamp, f, focus_x, lerp, path_d
+from inferno_ghostwriter.images.art.canvas import Svg, backdrop, band, clamp, f, focus_x, lerp, palette_for, path_d
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
 
 def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, height: int = 900) -> str:
     rng = random.Random(seed)
-    pal = ArtPalette(scheme)
+    pal = palette_for(params, scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
     backdrop(svg, pal, cx=focus_x(params.focus, width) / width, cy=0.5, tint=0.25 if pal.dark else 0.06, tint_t=0.35)
@@ -29,6 +29,7 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
                 "offset": (s - (strands - 1) / 2) * (bottom - top) * 0.22,
                 "tone": lerp(0.55, 1.0, s / max(1, strands - 1)) if strands > 1 else 0.85,
                 "pinch": rng.uniform(0.25, 0.75),
+                "shade": pal.tone2 if s % 2 else pal.tone,
             }
         )
     amp = lerp(0.6, 1.6, params.energy)
@@ -54,7 +55,7 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
                 pts.append((x, y))
                 x += step
             lines.append(
-                f'<path d="{path_d(pts[::3])}" fill="none" stroke="{pal.tone(tone)}" stroke-width="0.8" '
+                f'<path d="{path_d(pts[::3])}" fill="none" stroke="{fam["shade"](tone)}" stroke-width="0.8" '  # type: ignore[operator]
                 f'stroke-opacity="{lerp(0.25, 0.06, depth):.2f}"/>'
             )
             dots = []
@@ -65,7 +66,7 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
                 r = lerp(0.6, 2.6, near) * rng.uniform(0.6, 1.4) * (1.6 if k == 3 else 1.0)
                 op = clamp(lerp(0.3, 1.0, near) * rng.uniform(0.5, 1.0))
                 dots.append(f'<circle cx="{f(px)}" cy="{f(py)}" r="{f(r)}" opacity="{op:.1f}"/>')
-            layers[k].append(f'<g fill="{pal.tone(tone)}">' + "".join(dots) + "</g>")
+            layers[k].append(f'<g fill="{fam["shade"](tone)}">' + "".join(dots) + "</g>")  # type: ignore[operator]
 
     svg.group(lines, filter_id=svg.glow(1.5, strength=0.8))
     svg.group(layers[3], filter_id=svg.blur(5.0))
@@ -93,9 +94,9 @@ def particle_wave(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1
         ]
         svg.group(
             [
-                f'<path d="{path_d(pts[::2])}" fill="none" stroke="{pal.glow()}" stroke-width="{f(lerp(1.6, 3.2, params.accent))}" '
+                f'<path d="{path_d(pts[::2])}" fill="none" stroke="{pal.accent()}" stroke-width="{f(lerp(1.6, 3.2, params.accent))}" '
                 f'stroke-opacity="0.9"/>',
-                f'<g fill="{pal.glow()}">' + "".join(dots) + "</g>",
+                f'<g fill="{pal.accent()}">' + "".join(dots) + "</g>",
             ],
             filter_id=svg.glow(2.4, strength=lerp(1.0, 1.8, params.accent)),
         )

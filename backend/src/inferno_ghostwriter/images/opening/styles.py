@@ -57,13 +57,14 @@ STYLES: list[OpeningStyle] = [
     OpeningStyle(
         id="data_art",
         label="Data art",
-        summary="Beautiful abstract data: flowing lines, particle fields, soft networks, with only a subtle hint of the subject.",
+        summary="Colourful art made of data marks whose shape hints at the topic: a skyline of bars, a wheel of slices, a sea of waves.",
         when_to_use=(
-            "Analytics, data science, ML and finance topics that want the premium 'data in motion' look. It is abstract: "
-            "flowing lines, particles, contours, soft networks and glows, never literal objects (no coins, dice, people or "
-            "icons: that is the visual metaphor style). The subject shows only as a quiet hint in its structure (many "
-            "sorting into few, one node holding the network together), its rhythm (bursts, drift, a break) and its colour "
-            "story. It never shows numbers, axis values or claims, so it states nothing that could be wrong."
+            "Analytics, data science, ML and finance topics that want the premium 'data in motion' look, in rich colour. "
+            "It is built only from data marks (points, sparkles, bars, lines, waves, slices) and the marks take a shape "
+            "that hints at the topic: a skyline whose buildings are bars, a pie chart as a wheel of colour, a time series "
+            "as waves, sparkles gathering into a silhouette. A silhouette made of marks is welcome; drawn objects, "
+            "characters, icons and clip art are not (that is the visual metaphor style). It never shows numbers, axis "
+            "values or claims, so it states nothing that could be wrong."
         ),
         builder="svg",
         always=True,

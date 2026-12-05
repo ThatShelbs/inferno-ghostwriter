@@ -4,14 +4,14 @@ from __future__ import annotations
 
 import random
 
-from inferno_ghostwriter.images.art.canvas import ArtPalette, Svg, backdrop, band, clamp, f, lerp, smoothstep
+from inferno_ghostwriter.images.art.canvas import Svg, backdrop, band, clamp, f, lerp, palette_for, smoothstep
 from inferno_ghostwriter.images.art.specs import DataArtSpec
 from inferno_ghostwriter.images.palettes import Scheme
 
 
 def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 1600, height: int = 900) -> str:
     rng = random.Random(seed)
-    pal = ArtPalette(scheme)
+    pal = palette_for(params, scheme)
     top, bottom = band(width, height)
     svg = Svg(width, height)
     split = width * lerp(0.3, 0.68, params.focus)  # where the threads meet the field
@@ -24,8 +24,13 @@ def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 160
     sources = [mid + (k - (n_in - 1) / 2) * spread_in / max(1, n_in - 1) for k in range(n_in)] if n_in > 1 else [mid]
     src_x = width * lerp(0.08, 0.3, params.focus)
     field_top, field_bottom = top + 10, bottom - 10
-    colors = [pal.tone(lerp(0.45, 1.0, k / max(1, n_in - 1))) for k in range(n_in)]
-    rng.shuffle(colors)
+    # bundles alternate between the ramp and its partner, so each source keeps its own family of colour
+    shades = [pal.tone2 if k % 2 else pal.tone for k in range(n_in)]
+    colors = [shades[k](lerp(0.45, 1.0, k / max(1, n_in - 1))) for k in range(n_in)]
+    order = list(range(n_in))
+    rng.shuffle(order)
+    colors = [colors[j] for j in order]
+    shades = [shades[j] for j in order]
 
     # the field's rows, grouped into bands with gaps between
     cell = lerp(9.0, 6.0, params.density)
@@ -55,7 +60,7 @@ def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 160
             d = f"M{f(src_x)},{f(sy)}C{f(c1x)},{f(sy)} {f(c2x)},{f(ey)} {f(split)},{f(ey)}"
             w = rng.uniform(0.5, 1.4)
             op = rng.uniform(0.35, 0.85)
-            shade = pal.tone(clamp(lerp(0.45, 1.0, (k + 0.5) / n_in) + rng.uniform(-0.12, 0.12)))
+            shade = shades[k](clamp(lerp(0.45, 1.0, (k + 0.5) / n_in) + rng.uniform(-0.12, 0.12)))
             (sharp if rng.random() < 0.75 else soft).append(
                 f'<path d="{d}" fill="none" stroke="{shade if rng.random() < 0.3 else colors[k]}" stroke-width="{f(w)}" '
                 f'stroke-opacity="{op:.2f}"/>'
@@ -90,7 +95,7 @@ def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 160
                 tone = clamp(lerp(0.45, 1.0, (k + 0.5) / n_in) + rng.uniform(-0.3, 0.2))
                 size = cell * rng.uniform(0.45, 0.85)
                 op = lerp(1.0, 0.25, depth) * rng.uniform(0.5, 1.0)
-                cell_svg = f'<rect x="{f(x)}" y="{f(y)}" width="{f(size)}" height="{f(size)}" fill="{pal.tone(tone)}" opacity="{op:.2f}"/>'
+                cell_svg = f'<rect x="{f(x)}" y="{f(y)}" width="{f(size)}" height="{f(size)}" fill="{shades[k](tone)}" opacity="{op:.2f}"/>'
                 (pixels_sharp if depth < 0.5 or rng.random() < 0.4 else pixels_soft).append(cell_svg)
             x += cell * (1 + depth * rng.uniform(0, 1.6))
 
@@ -106,13 +111,13 @@ def fan_streams(params: DataArtSpec, scheme: Scheme, seed: int, width: int = 160
             c2x = lerp(src_x, split, 0.7 + 0.03 * t)
             accent.append(
                 f'<path d="M{f(src_x)},{f(sy)}C{f(c1x)},{f(sy)} {f(c2x)},{f(ey + t - 2)} {f(split)},{f(ey + t - 2)}" fill="none" '
-                f'stroke="{pal.glow()}" stroke-width="{f(rng.uniform(1.2, 2.4))}" stroke-opacity="0.95"/>'
+                f'stroke="{pal.accent()}" stroke-width="{f(rng.uniform(1.2, 2.4))}" stroke-opacity="0.95"/>'
             )
         x = split + 4
         reach = lerp(0.5, 1.0, params.accent)
         while x < split + (width - split) * reach:
             size = cell * rng.uniform(0.7, 1.0)
-            accent.append(f'<rect x="{f(x)}" y="{f(ey - size / 2)}" width="{f(size)}" height="{f(size)}" fill="{pal.glow()}"/>')
+            accent.append(f'<rect x="{f(x)}" y="{f(ey - size / 2)}" width="{f(size)}" height="{f(size)}" fill="{pal.accent()}"/>')
             x += cell * rng.uniform(1.0, 1.8)
 
     svg.group(soft + pixels_soft, filter_id=svg.blur(2.2))

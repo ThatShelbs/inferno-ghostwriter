@@ -24,6 +24,10 @@ class OpeningConcept(BaseModel):
     )
     anchor: str = Field("", description="The exact words (5-15, copied verbatim) from the post this concept is built on.")
     art_direction: str = Field("", description=ART_DIRECTION)
+    engine: str = Field(
+        "",
+        description="For `data_art` only: the engine id from the data art menu whose marks fit the post's topic; '' for every other style.",
+    )
 
 
 class OpeningIdeas(BaseModel):

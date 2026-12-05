@@ -35,10 +35,11 @@ _OPENING_PAINTED = {
         "language. One focal point, a detailed but quiet background, no words in the picture."
     ),
     "data_art": (
-        "Data art (`data_art`) will be painted as glowing abstract art on a deep dark ground: describe the structure, the "
-        "depth (layered translucent planes, glow, bokeh) and the ONE luminous focal element in the hottest colour. Abstract "
-        "chart forms are welcome (a wireframe surface, a node network, a radial pie of slices, particle waves, contour lines), "
-        "still with no literal objects, axes or text."
+        "Data art (`data_art`) will be painted as glowing, richly coloured art made only of data marks (points, sparkles, "
+        "bars, lines, waves, slices): describe the shape the marks take (a skyline of bars, a wheel of slices, a sea of "
+        "waves, a silhouette traced in sparkles), the depth (layered translucent planes, glow, bokeh) and the ONE luminous "
+        "focal element in a contrasting colour. A recognizable silhouette built from marks is welcome; still no drawn "
+        "objects, characters, icons, axes or text."
     ),
     "cheat_sheet": (
         "Cheat sheets (`cheat_sheet`) will be painted as a crisp infographic: plan 4-6 cards, each a short heading and one "
