@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
+from inferno_ghostwriter.images import houserules
 from inferno_ghostwriter.images.palettes import snap_tree
 from inferno_ghostwriter.images.render import parse_xml
 
@@ -105,6 +106,12 @@ def lint(
     width, height = size
     problems: list[str] = []
     removed = 0
+    # Freeform (the author turned the house rules off for this image): a larger shape budget, nothing pruned or
+    # recolored, no crop band. Dead references are still repaired, or the drawing would not render.
+    free = houserules.freeform()
+    budget = houserules.shape_budget(budget)
+    if free:
+        allowed_colors, safe_band = (), None
 
     # A reference to an id that was never defined is repaired here rather than sent back for a whole new design:
     # a missing paint becomes a plain scheme colour, a missing filter/clip/mask/marker is dropped, and a <use> of
@@ -146,7 +153,7 @@ def lint(
             boxes.append((el, box))
 
     area = width * height
-    for el, (x0, y0, x1, y1) in boxes:
+    for el, (x0, y0, x1, y1) in [] if free else boxes:
         parent = el.getparent()
         if x1 < -2 or y1 < -2 or x0 > width + 2 or y0 > height + 2:
             if parent is not None:

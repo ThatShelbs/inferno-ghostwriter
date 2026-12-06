@@ -386,6 +386,15 @@ class ProjectImage(SQLModel, table=True):
     # What the written post needs from an in-body image (images/briefs.py): {claim, parts, relation, anchor, for}.
     # Read once after drafting; {} for the opener, the meme, code-run charts and images made before it existed.
     brief_detail: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
+    # Freeform: the author turned the house style rules off for this image (palette snap, shape budget, no words,
+    # library-only characters, the opening image's 16:9); see images/houserules.py. Safety checks always stay on.
+    freeform: bool = False
+    # Colors the author asked for in an edit ("make the arrows orange"): later redraws never snap them back.
+    kept_colors: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # This image's own palette (3-8 hex colors) in place of the post's; empty = the post's colors.
+    palette: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # The sanitized SVG source of an SVG the author uploaded, so it can be edited and downloaded as vector; "" otherwise.
+    upload_svg: str = Field(default="", sa_column=Column(Text, default=""))
 
 
 class ProjectReference(SQLModel, table=True):

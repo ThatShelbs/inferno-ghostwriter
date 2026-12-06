@@ -35,6 +35,7 @@ from typing import Any, Literal
 from PIL import Image
 
 from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.images import houserules
 from inferno_ghostwriter.images.likeness import HOMAGE, OWN_CAST
 from inferno_ghostwriter.images.palettes import LIGHT_SURFACES, Scheme, luminance
 from inferno_ghostwriter.images.palettes import scheme as make_scheme
@@ -52,6 +53,12 @@ CHARACTERS = (
 )
 NO_WORDS = "Never put any words, letters, numbers, labels, logos or watermarks in the picture."
 NO_COPIES = "No real people's likenesses, celebrities, brands, logos or other people's characters."
+
+FREEFORM_RULES = (
+    "Freeform: the author turned the house style rules off for this picture, so paint exactly what the brief and their "
+    "note ask for. Words, labels and numbers are allowed where they ask for them (spell every quoted word exactly); "
+    "add no watermarks."
+)
 
 Look = Literal["editorial", "comic", "glow", "cheat_sheet", "meme", "icon"]
 
@@ -211,6 +218,21 @@ def current_round() -> int:
     return _round.get()
 
 
+# The painting on show, while it is redrawn with the author's earlier edits (set by the image service).
+_start: ContextVar[bytes | None] = ContextVar("paint_start", default=None)
+
+
+@contextmanager
+def starting_from(png: bytes | None) -> Iterator[None]:
+    """Redraws of an edited painting start from ``png`` (the picture on show) until the block ends: the stored brief
+    describes the picture before the author's edits, so painting from the brief alone would lose them."""
+    token = _start.set(png)
+    try:
+        yield
+    finally:
+        _start.reset(token)
+
+
 def share_for(settings: Settings, kind: PaintKind) -> float:
     """The share of eligible ``kind`` slots that GPT paints."""
     images = settings.secondary.images
@@ -319,12 +341,13 @@ def prompt_for(
     lines = [f"Subject: {subject.strip()}", f"Aspect ratio: {shape}.", f"Look: {render}"]
     if style and not spec.styled:
         lines.append(f"The author's visual style, where it fits this look: {style}")
-    lines.append(f"Rules: {rules.strip() or spec.rules}")
-    if look in CAST_LOOKS:
+    free = houserules.freeform()  # the author turned the house style rules off for this image
+    lines.append(f"Rules: {(FREEFORM_RULES + ('' if look == 'meme' else ' ' + NO_COPIES)) if free else (rules.strip() or spec.rules)}")
+    if look in CAST_LOOKS and not free:
         who = cast.strip() or CHARACTERS
         lines.append(f"Characters: {'only if the scene needs anyone. ' if look == 'editorial' else ''}{who}")
     if line := _palette_line(look, scheme, palette):
-        lines.append(line)
+        lines.append(line.replace("use only these colours", "suggested colours (the author's own request wins)") if free else line)
     if motif.strip():
         lines.append(f"Brand motif to weave in: {motif.strip()}")
     if taste.strip():
@@ -361,8 +384,17 @@ def change_request(
     brief (which describes the picture before them) must not undo them."""
     note = note.strip()
     author = [Attachment(reference, "author_style", "author reference")] if reference is not None else []
+    earlier = [k.strip() for k in kept if k.strip() and k.strip() != note]
+    start = _start.get()
+    if current is None and earlier and start is not None:
+        # A redraw of a painting the author edited starts from the picture on show, so every edit stays.
+        text = (
+            f"{base}\nThe attached current picture is the starting point, not the brief above: it already includes these "
+            f"changes the author asked for, and every one of them stays: {'; '.join(earlier)}.\n"
+            "Redraw note: paint a fresh, more polished take of that picture" + (f". {note}" if note else ".")
+        )
+        return text, [Attachment(start, "current", "current picture"), *author][:MAX_ATTACHED]
     if note and current is not None:
-        earlier = [k.strip() for k in kept if k.strip() and k.strip() != note]
         already = (
             "\nThe attached current picture is the starting point, not the brief above: it already includes these earlier "
             "changes, and every one of them stays: " + "; ".join(earlier) + "."

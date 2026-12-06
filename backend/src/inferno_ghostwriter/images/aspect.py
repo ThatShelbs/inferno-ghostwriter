@@ -31,8 +31,10 @@ def canvas(aspect: str) -> tuple[int, int] | None:
     return ASPECTS.get(aspect)
 
 
-def accepts(kind: str) -> bool:
-    return kind in SHAPED_KINDS
+def accepts(kind: str, freeform: bool = False) -> bool:
+    """Whether the author may choose this kind's shape. Freeform lifts the opening image's 16:9 lock (a drawn opener
+    then takes the shape; a code-laid-out one keeps its own)."""
+    return kind in SHAPED_KINDS or (freeform and kind == "hero")
 
 
 def instruction(aspect: str, kind: str) -> str:

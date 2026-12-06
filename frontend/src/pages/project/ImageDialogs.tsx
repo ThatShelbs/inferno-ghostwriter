@@ -8,6 +8,7 @@ import { Badge, Button, Dialog, Field, Input, Notice, Select, Textarea } from '.
 import { cx } from '../../lib/cx'
 import { currentVersion, dataBadge, kindLabel } from '../../lib/imageRoom'
 import { ImageModelPicker } from './ImageModelPicker'
+import { FreeformSwitch } from './ImageRules'
 
 type Mutations = ReturnType<typeof useImageMutations>
 
@@ -43,6 +44,7 @@ export function EditDialog({
 }) {
   const [instruction, setInstruction] = useState('')
   const [model, setModel] = useState<Maker>('auto')
+  const [freeform, setFreeform] = useState(!!image.freeform)
   // Only GPT can change a painting, so a painting's edit offers no choice.
   const painted = image.provider === 'gpt-image'
   // A hands-on picture is the output of the code above it, so editing it edits that code (and the post) and runs it again.
@@ -54,7 +56,7 @@ export function EditDialog({
         onSubmit={(e) => {
           e.preventDefault()
           mutations.edit.mutate(
-            { id: image.id, instruction: instruction.trim(), model },
+            { id: image.id, instruction: instruction.trim(), model, freeform: freeform !== !!image.freeform ? freeform : undefined },
             {
               onSuccess: (j) => {
                 onJob(j.id)
@@ -78,12 +80,14 @@ export function EditDialog({
           <Textarea
             id={`instruct-${image.id}`}
             rows={3}
+            maxLength={2000}
             value={instruction}
             autoFocus
             placeholder={code ? 'Sort the bars by total and label the axes in percent' : 'Make the arrows orange and label the y-axis in percent'}
             onChange={(e) => setInstruction(e.target.value)}
           />
         </Field>
+        {!code && <FreeformSwitch checked={freeform} onChange={setFreeform} />}
         {painted && !code && <p className="text-xs text-muted">ChatGPT painted this picture, so ChatGPT changes it (it sees the picture on show).</p>}
         {!painted && !code && <ImageModelPicker id={`edit-model-${image.id}`} value={model} onChange={setModel} online={online} image={image} />}
         {mutations.edit.error && <Notice tone="error">{errorText(mutations.edit.error)}</Notice>}

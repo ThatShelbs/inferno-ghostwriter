@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, casting, medium, paint_refs, raster
+from inferno_ghostwriter.images import briefs, casting, houserules, medium, paint_refs, raster
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -611,7 +611,7 @@ class BodyRoom:
             builds_on=ctx.builds_on,
             context=ctx.context,
         )
-        if (idea or {}).get("figures") == "simple" or kind == "illustration":
+        if ((idea or {}).get("figures") == "simple" or kind == "illustration") and not houserules.freeform():
             prompt += FIGURES_LINE
         if ctx.reference is not None:
             prompt += (
@@ -766,7 +766,8 @@ class BodyRoom:
             # Free checks before anything is judged: strays, off-canvas shapes and dead references are fixed in code;
             # "scheme" kinds are also snapped onto the post's colors (a screen mock keeps its own greys).
             if check is not None and (check == "structure" or scheme is not None):
-                colors = scheme.allowed if check == "scheme" and scheme is not None else ()
+                # The author's kept colors pass the snap; Freeform and an edit being drawn are not snapped at all.
+                colors = houserules.allowed(scheme.allowed) if check == "scheme" and scheme is not None else ()
                 report = lint(made.svg, size=_canvas(made.svg), allowed_colors=colors, what=f"the {kind}")
                 if report.problems and not last:
                     raise ImageProviderError("\n".join(report.problems))

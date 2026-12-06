@@ -287,6 +287,76 @@ describe('ImageCard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
     expect(await screen.findByText(/ChatGPT is not signed in/)).toBeInTheDocument()
   })
+
+  it('opens Source from More, applies a changed label and keeps a refused one in the dialog', async () => {
+    const diagram = meme({
+      id: 9,
+      kind: 'diagram',
+      slot_id: 'img2',
+      provider: 'claude-diagram',
+      url: '/files/img2.png',
+      room: { ...ROOM, room: 'body', slots: [] },
+      source: { kind: 'diagram', label: 'Diagram', language: 'json', editable: true },
+    })
+    const spec = { template: 'pipeline', steps: [{ label: 'Ingest' }, { label: 'Score' }] }
+    const source = { ...diagram.source, text: JSON.stringify(spec, null, 2), hint: 'The labels code draws it from.', brief: 'A pipeline', recolors: true }
+    let refuse = true
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url) === '/api/images/9/source' && init?.method === 'PUT') {
+        if (refuse) return new Response(JSON.stringify({ detail: 'steps: a pipeline needs at least 2 steps' }), { status: 422 })
+        return new Response(JSON.stringify({ ...diagram, url: '/files/img2-v2.png' }))
+      }
+      return new Response(JSON.stringify(String(url) === '/api/images/9/source' ? source : diagram))
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageCard projectId={3} image={diagram} images={[diagram]} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: /^Source/ }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Source: Diagram' }))
+    const label = await dialog.findByLabelText('steps 1 · label')
+    await userEvent.clear(label)
+    await userEvent.type(label, 'Collect')
+    await userEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+    // Refused: the reason sits beside what was typed, and what was typed is still there.
+    expect(await dialog.findByText('steps: a pipeline needs at least 2 steps')).toBeInTheDocument()
+    expect(dialog.getByLabelText('steps 1 · label')).toHaveValue('Collect')
+    refuse = false
+    await userEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Source: Diagram' })).not.toBeInTheDocument())
+    const puts = fetchMock.mock.calls.filter(([url, init]) => url === '/api/images/9/source' && init?.method === 'PUT')
+    const sent = JSON.parse(String(puts[1][1]?.body))
+    expect(sent.palette).toBeNull()
+    expect(JSON.parse(sent.text).steps[0].label).toBe('Collect')
+  })
+
+  it('offers Source only where the picture has one, and a chart its spec to download', async () => {
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageCard projectId={3} image={meme({ source: null })} images={[]} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect(screen.queryByRole('menuitem', { name: /^Source/ })).not.toBeInTheDocument()
+    unmount()
+    const chart = meme({
+      id: 11,
+      kind: 'chart',
+      slot_id: 'img3',
+      provider: 'vega-lite',
+      source: { kind: 'vega', label: 'Vega-Lite spec', language: 'json', editable: true },
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageCard projectId={3} image={chart} images={[chart]} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect(screen.getByRole('menuitem', { name: /^Source/ })).toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: /Download chart spec/ })).toHaveAttribute('href', '/api/images/11/source/file')
+  })
 })
 
 describe('hands-on data viz card', () => {

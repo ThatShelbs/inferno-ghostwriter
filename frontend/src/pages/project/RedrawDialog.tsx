@@ -8,12 +8,20 @@ import { cx } from '../../lib/cx'
 import { ASPECT_LABEL, STEER_CHIPS, toggleSteer } from '../../lib/imageRoom'
 import { remixSummary } from '../../lib/remix'
 import { readyMakers } from '../../lib/makers'
+import { parsePalette, sameColors } from '../../lib/source'
 import { ImageModelPicker, MakerChecklist } from './ImageModelPicker'
+import { FreeformSwitch, PaletteField } from './ImageRules'
 
 const SURPRISE = 'auto'
 
 /** An in-body image's shape: '' = its kind's own. */
 export type ImageAspect = NonNullable<RedrawIn['aspect']>
+
+/** The house-rule choices a redraw changes for this image from now on; a key left out stays as it is. */
+export interface ImageRules {
+  freeform?: boolean
+  palette?: string[]
+}
 
 /** One-click steers: each fills the note (a chip that is on shows as pressed). */
 export function SteerChips({ note, onChange, label = 'Quick steers' }: { note: string; onChange: (note: string) => void; label?: string }) {
@@ -64,8 +72,11 @@ export function RedrawDialog({
   image: ImageOut
   /** The whole catalog; only the dimensions this image can vary are shown */
   dimensions: RemixDimensionOut[]
-  /** `aspect` is undefined when the shape is left as it is; `compare` (two or more) draws it once with each. */
-  onRedraw: (tweaks: Record<string, string>, improve: boolean, note: string, maker: Maker, aspect?: ImageAspect, compare?: Maker[]) => void
+  /**
+   * `aspect` is undefined when the shape is left as it is; `compare` (two or more) draws it once with each; `rules` is
+   * passed only when Freeform or the image's own colors were changed here.
+   */
+  onRedraw: (tweaks: Record<string, string>, improve: boolean, note: string, maker: Maker, aspect?: ImageAspect, compare?: Maker[], rules?: ImageRules) => void
   /** `useImageModels()`: the optional models signed in now. */
   online?: readonly string[]
   /** The author's style reference for this image, if any, and how to set or clear it. */
@@ -82,6 +93,10 @@ export function RedrawDialog({
   const canCompare = readyMakers(online, image).filter((m) => m.id !== 'auto').length >= 2
   const [experiments, setExperiments] = useState(false)
   const [aspect, setAspect] = useState<ImageAspect>((image.aspect ?? '') as ImageAspect)
+  const [freeform, setFreeform] = useState(!!image.freeform)
+  const own = image.palette ?? []
+  const [colors, setColors] = useState(own.join(' '))
+  const palette = parsePalette(colors)
   const fileInput = useRef<HTMLInputElement>(null)
   const shown = dimensions.filter((d) => (image.remix_dimensions ?? []).includes(d.id))
   const last = remixSummary(image.remix)
@@ -96,7 +111,11 @@ export function RedrawDialog({
         onSubmit={(e) => {
           e.preventDefault()
           const shape = aspect !== (image.aspect ?? '') ? aspect : undefined
+          const rules: ImageRules = {}
+          if (freeform !== !!image.freeform) rules.freeform = freeform
+          if (!palette.error && !sameColors(palette.colors, own)) rules.palette = palette.colors
           if (comparing && compare.length >= 2) onRedraw({}, false, note.trim(), 'auto', shape, compare)
+          else if (Object.keys(rules).length > 0) onRedraw(pinned, improve, note.trim(), model, shape, undefined, rules)
           else onRedraw(pinned, improve, note.trim(), model, shape)
         }}
       >
@@ -114,7 +133,7 @@ export function RedrawDialog({
         <Field label="Steer it (optional)" hint="Tap a quick steer or say it in your own words." htmlFor={`redraw-note-${image.id}`}>
           <div className="space-y-2">
             <SteerChips note={note} onChange={setNote} />
-            <Textarea id={`redraw-note-${image.id}`} rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+            <Textarea id={`redraw-note-${image.id}`} rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
         </Field>
 
@@ -210,6 +229,13 @@ export function RedrawDialog({
           </div>
         )}
 
+        {!comparing && (
+          <>
+            <FreeformSwitch checked={freeform} onChange={setFreeform} />
+            <PaletteField id={`redraw-palette-${image.id}`} value={colors} onChange={setColors} />
+          </>
+        )}
+
         {!comparing && <ImageModelPicker id={`remix-model-${image.id}`} value={model} onChange={setModel} online={online} image={image} />}
         {!upload && (
           <div className="space-y-2 rounded-xl border border-line p-3">
@@ -237,7 +263,7 @@ export function RedrawDialog({
             <span className="text-sm">Let Claude critique the current picture first and fix its weakest point</span>
           </div>
         )}
-        <Button type="submit" icon={<Dices className="size-4" />} disabled={comparing && compare.length < 2}>
+        <Button type="submit" icon={<Dices className="size-4" />} disabled={comparing ? compare.length < 2 : !!palette.error}>
           {comparing ? `Draw with ${compare.length} models` : 'Redraw'}
         </Button>
       </form>

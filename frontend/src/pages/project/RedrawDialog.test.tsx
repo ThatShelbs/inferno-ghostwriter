@@ -123,6 +123,42 @@ describe('RedrawDialog', () => {
     render(<RedrawDialog open onClose={() => {}} image={image('hero', 0, { kind: 'hero', aspects: [] })} dimensions={DIMENSIONS} onRedraw={onRemix} />)
     expect(screen.queryByLabelText('Shape')).not.toBeInTheDocument()
   })
+
+  it('turns Freeform on or off and sets the image’s own colors, sending them only when changed', async () => {
+    const onRemix = vi.fn()
+    const { unmount } = render(<RedrawDialog open onClose={() => {}} image={image('img2', 1)} dimensions={DIMENSIONS} onRedraw={onRemix} />)
+    const freeform = screen.getByRole('switch', { name: 'Freeform' })
+    expect(freeform).toHaveAttribute('aria-checked', 'false')
+    await userEvent.click(freeform)
+    await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
+    expect(onRemix).toHaveBeenLastCalledWith({}, true, '', 'auto', undefined, undefined, { freeform: true })
+
+    const colors = screen.getByLabelText('Colors for this image (optional)')
+    await userEvent.type(colors, '#0b3954 #087e8b')
+    // Two colors are not a palette: say so and do not redraw.
+    expect(screen.getByText(/Use 3 to 8 colors/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Redraw' })).toBeDisabled()
+    await userEvent.type(colors, ' #bfd7ea')
+    await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
+    expect(onRemix).toHaveBeenLastCalledWith({}, true, '', 'auto', undefined, undefined, { freeform: true, palette: ['#0b3954', '#087e8b', '#bfd7ea'] })
+    unmount()
+
+    // An image that already has both: leaving them alone sends nothing; clearing them sends the change.
+    const own = image('img2', 1, { freeform: true, palette: ['#0b3954', '#087e8b', '#bfd7ea'] })
+    render(<RedrawDialog open onClose={() => {}} image={own} dimensions={DIMENSIONS} onRedraw={onRemix} />)
+    expect(screen.getByRole('switch', { name: 'Freeform' })).toHaveAttribute('aria-checked', 'true')
+    await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
+    expect(onRemix).toHaveBeenLastCalledWith({}, true, '', 'auto', undefined)
+    await userEvent.click(screen.getByRole('switch', { name: 'Freeform' }))
+    await userEvent.clear(screen.getByLabelText('Colors for this image (optional)'))
+    await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
+    expect(onRemix).toHaveBeenLastCalledWith({}, true, '', 'auto', undefined, undefined, { freeform: false, palette: [] })
+  })
+
+  it('lets a long steer through (2000 characters)', () => {
+    render(<RedrawDialog open onClose={() => {}} image={image('img2', 1)} dimensions={DIMENSIONS} onRedraw={() => {}} />)
+    expect(screen.getByLabelText(/Steer it/)).toHaveAttribute('maxlength', '2000')
+  })
 })
 
 describe('remix helpers', () => {

@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import {
   ArrowDown,
   ArrowUp,
+  Braces,
   ChevronDown,
   Code2,
   Database,
@@ -31,6 +32,7 @@ import {
   useImageJobs,
   useImageModels,
   useImageMutations,
+  useImageSource,
   useProjectMutations,
   useRemixOptions,
   useSettings,
@@ -48,6 +50,7 @@ import { FinalistStrip } from './FinalistStrip'
 import { BuildOnDialog, CaptionDialog, EditDialog, RemoveDialog, VersionsDialog } from './ImageDialogs'
 import { ImageRoomDialog, type PitchEdit } from './ImageRoomDialog'
 import { RedrawDialog } from './RedrawDialog'
+import { SourceDialog } from './SourceDialog'
 import { WordsDialog } from './WordsDialog'
 
 /** How a hands-on image names the library its code is about (the server sends the import name). */
@@ -61,11 +64,11 @@ const HANDS_ON_LIBRARY: Record<string, string> = {
   pandas: 'pandas',
 }
 
-type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'build' | 'full' | 'remove' | null
+type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'build' | 'full' | 'remove' | 'source' | null
 
 /**
  * One image in the post. Every image, whatever its kind, has the same tools. The row under it keeps the everyday
- * ones (Ideas, Redraw with its options, Edit, Versions); the rest sit in More: Words (when it has text), Replace,
+ * ones (Ideas, Redraw with its options, Edit, Versions); the rest sit in More: Words (when it has text), Source, Replace,
  * Builds on (in-body images), Caption, the chart-data switch, Download, View full size, Move and Remove.
  * An upload has them too: it is recreated from its picture when it is edited or redrawn.
  */
@@ -115,6 +118,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     mutations.pick,
     mutations.revert,
     mutations.words,
+    mutations.source,
     mutations.setReference,
     mutations.clearReference,
     mutations.update,
@@ -130,13 +134,15 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   const busyLabel = (jobId && job.message) || (elsewhere && (elsewhere.stages?.[image.id] || elsewhere.message)) || action || 'Working…'
   const busyProgress = jobId ? job.progress : elsewhere ? elsewhere.progress : 0
   // Any refused request is shown on the card (a refused redraw used to vanish).
-  const failed = tracked.find((m) => m !== mutations.words && m.error)
+  // Words and Source show a refusal inside their own dialog, beside what the author typed.
+  const failed = tracked.find((m) => m !== mutations.words && m.error && !(m === mutations.source && open === 'source'))
   const clearErrors = () => tracked.forEach((m) => m.reset())
   const upload = image.provider === 'upload'
   const editable = !['placeholder', ''].includes(image.provider)
   const room = image.room ?? null
   const formats = useImageFormats(room?.room ?? 'body', image.kind, open === 'ideas' && !!room)
   const remixOptions = useRemixOptions(open === 'redraw')
+  const source = useImageSource(image.id, image.url ?? '', open === 'source')
   // A hands-on data viz picture is whatever the code above it draws: no pitches, remixes or words, just rerun and edit the code.
   const handsOn = image.kind === 'hands_on_viz'
   const needsCodeSetting = handsOn && image.status === 'error' && /run example code/i.test(image.error ?? '')
@@ -250,6 +256,18 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       },
     })
   }
+  if (image.source) {
+    more.push({
+      label: 'Source',
+      icon: <Braces className="size-4" />,
+      hint: `See and edit what made it: ${image.source.label}, the brief and the judge’s notes`,
+      onSelect: () => {
+        mutations.source.reset()
+        mutations.update.reset()
+        setOpen('source')
+      },
+    })
+  }
   if (isSwitchableChart(image)) {
     more.push({
       label: handsOn ? 'Use illustrative data' : 'Use real data',
@@ -294,6 +312,15 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       hint: 'The drawing as editable vector source',
       href: `/api/images/${image.id}/svg`,
       download: `${image.slot_id}.svg`,
+    })
+  }
+  if (image.source?.kind === 'vega') {
+    more.push({
+      label: 'Download chart spec',
+      icon: <Braces className="size-4" />,
+      hint: 'The chart as a Vega-Lite spec, with its colors and fonts, to open in any Vega editor',
+      href: `/api/images/${image.id}/source/file`,
+      download: `${image.slot_id}.vl.json`,
     })
   }
   if (canMove(image)) {
@@ -358,6 +385,15 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   }
   if (image.reference_url) about.push({ key: 'reference', node: <p>Style reference on: every draw aims for its look.</p> })
   if (image.aspect) about.push({ key: 'aspect', node: <p>Shape: {image.aspect}, as you chose it in Redraw options.</p> })
+  if (image.freeform) {
+    about.push({ key: 'freeform', node: <p>Freeform is on: the house style rules are off for this image. Turn it off in Redraw options or Edit.</p> })
+  }
+  if ((image.palette ?? []).length > 0) {
+    about.push({ key: 'palette', node: <p>Drawn in its own colors ({(image.palette ?? []).join(' ')}). Change them in Source or Redraw options.</p> })
+  }
+  if ((image.kept_colors ?? []).length > 0) {
+    about.push({ key: 'kept', node: <p>Colors you asked for are kept in every redraw: {(image.kept_colors ?? []).join(' ')}.</p> })
+  }
   if (base) about.push({ key: 'base', node: <p>Builds on the {nameOf(base.slot_id)}: same data and look, taken further.</p> })
   if (room?.fallback_from) {
     about.push({
@@ -669,8 +705,8 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           image={image}
           dimensions={remixOptions.data ?? []}
-          onRedraw={(tweaks, improve, note, model, aspect, compare) =>
-            redraw(false, { tweaks, improve, note, model, aspect, compare }, compare ? `Drawing it with ${compare.length} models…` : undefined)
+          onRedraw={(tweaks, improve, note, model, aspect, compare, rules) =>
+            redraw(false, { tweaks, improve, note, model, aspect, compare, ...rules }, compare ? `Drawing it with ${compare.length} models…` : undefined)
           }
           online={models}
           referenceUrl={image.reference_url}
@@ -696,6 +732,36 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           onJob={(id) => started(upload ? 'Recreating your picture with the change…' : 'Editing…')({ id })}
           online={models}
+        />
+      )}
+      {open === 'source' && (
+        <SourceDialog
+          image={image}
+          source={source.data}
+          loadError={source.error ? errorText(source.error) : null}
+          saving={mutations.source.isPending}
+          error={mutations.source.error ? errorText(mutations.source.error) : null}
+          briefSaving={mutations.update.isPending}
+          onBrief={(prompt) => mutations.update.mutate({ id: image.id, prompt }, { onSuccess: () => void source.refetch() })}
+          onApply={(change) => {
+            setAction(change.text === null ? 'Drawing it in your colors…' : 'Drawing your source…')
+            mutations.source.mutate(
+              { id: image.id, ...change },
+              {
+                onSuccess: (out) => {
+                  setOpen(null)
+                  // A painting is painted from the prompt in a job; everything else is already redrawn.
+                  if (out.job_id) started('Painting from your prompt…')({ id: out.job_id })
+                  else followed('Matching the text to your change…', shown)(out)
+                },
+              },
+            )
+          }}
+          onClose={() => {
+            // A refusal belongs to what was typed in the dialog: it does not follow the author back to the card.
+            mutations.source.reset()
+            setOpen(null)
+          }}
         />
       )}
       {open === 'caption' && <CaptionDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
