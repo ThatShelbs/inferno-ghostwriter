@@ -148,6 +148,8 @@ async def run(args: argparse.Namespace) -> int:
             row["opening"] = {
                 "seconds": round(time.monotonic() - started, 1),
                 "style": state.get("style"),
+                "engine": (state.get("art") or {}).get("engine", ""),
+                "shape": (state.get("art") or {}).get("shape", ""),
                 "scheme": state.get("scheme"),
                 "judged": not review.get("skipped"),
                 "why": review.get("why", ""),
@@ -167,6 +169,8 @@ async def run(args: argparse.Namespace) -> int:
                 "scheme": state.get("scheme"),
                 "judged": not review.get("skipped"),
                 "why": review.get("why", ""),
+                # How faithfully the best candidate reads as its original (the scene checklist); 0 = not scored.
+                "fidelity": max(review.get("fidelity") or [0]),
                 "finalists": [{"label": f.label, "score": f.score, "reads_as": f.reads_as} for f in meme.finalists],
                 "alt": meme.alt,
             }
@@ -196,6 +200,8 @@ async def run(args: argparse.Namespace) -> int:
                 "score": drawn.score,
                 "reads_as": drawn.reads_as,
                 "fill": diagram_quality(drawn.provider, drawn.spec),
+                # Does the picture deliver the claim read from the post? 0 = not scored.
+                "concept_fit": max((int(c.get("concept_fit") or 0) for c in ideas.get("concepts") or [] if isinstance(c, dict)), default=0),
                 "finalists": [{"label": f.label, "score": f.score, "reads_as": f.reads_as} for f in drawn.finalists],
                 "alt": drawn.alt,
             }

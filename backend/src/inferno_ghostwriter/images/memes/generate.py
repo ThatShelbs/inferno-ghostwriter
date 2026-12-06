@@ -760,7 +760,7 @@ class MemeMaker:
             for k, cand in enumerate(drawn):
                 cand.score, cand.reads_as, cand.fix = round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k]
             best = [drawn[k] for k in sheet.order()[:keep]]
-            state["review"] = {"why": sheet.why, "candidates": [c.index for c in drawn]}
+            state["review"] = {"why": sheet.why, "candidates": [c.index for c in drawn], "fidelity": list(sheet.fidelity)}
 
             async def keep_better(cand: _Candidate, before: Built) -> None:
                 """One small look at both versions, beside the original: the fix stays only if it helped (a fix that made
