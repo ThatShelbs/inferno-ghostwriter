@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import io
 from typing import Any
 
@@ -8,9 +9,20 @@ import pytest
 from PIL import Image
 from pydantic import ValidationError
 
-from inferno_ghostwriter.images.diagrams import TEMPLATES, Colors, layout_diagram, menu, parse_diagram, render_diagram, render_diagram_png
+from inferno_ghostwriter.images.briefs import RELATIONS
+from inferno_ghostwriter.images.diagrams import (
+    TEMPLATES,
+    Colors,
+    layout_diagram,
+    layout_name,
+    menu,
+    parse_diagram,
+    render_diagram,
+    render_diagram_png,
+    variants,
+)
 from inferno_ghostwriter.images.diagrams.board import MIN_TEXT, TAKEAWAY_H
-from inferno_ghostwriter.images.diagrams.samples import SAMPLES
+from inferno_ghostwriter.images.diagrams.samples import EXTRAS, SAMPLES
 from inferno_ghostwriter.images.palettes import RAMPS, _lab, colors_in, from_id, mix, scheme
 
 SCHEMES = ["inferno:light_gray", "viridis:white", "magma:near_black"]
@@ -20,12 +32,39 @@ LONG = "An unreasonably long label that someone pasted from a slide deck about g
 def _long(template_id: str) -> dict[str, Any]:
     """The sample with every label (and the first note) made far too long."""
     data = copy.deepcopy(SAMPLES[template_id])
-    for key in ("items", "options", "steps", "layers", "spokes", "quadrants", "events", "sets", "points"):
+    lists = (
+        "items",
+        "options",
+        "steps",
+        "layers",
+        "spokes",
+        "quadrants",
+        "events",
+        "sets",
+        "points",
+        "stages",
+        "rows",
+        "branches",
+        "lanes",
+    )
+    for key in lists:
         for i, item in enumerate(data.get(key, [])):
+            if isinstance(item, str):  # a table's options, a swimlane's lanes
+                data[key][i] = LONG
+                continue
             item["label"] = LONG
             if i == 0 and "note" in item:
                 item["note"] = LONG + " and then some more words " * 3
-    for key in ("hub", "overlap", "center"):
+            for child in item.get("children", []):
+                child["label"] = LONG
+            if "cells" in item:
+                item["cells"] = [LONG if c.lower() not in ("yes", "no") else c for c in item["cells"]]
+    for side in ("before", "after"):
+        if side in data:
+            data[side]["title"] = LONG
+            for point in data[side]["points"]:
+                point["label"] = LONG
+    for key in ("hub", "overlap", "center", "question", "change"):
         if key in data:
             data[key] = LONG
     if "edge_labels" in data:
@@ -45,11 +84,20 @@ def test_the_catalog_has_every_template_with_a_sample_and_a_use_when() -> None:
         "matrix_2x2",
         "timeline",
         "venn",
+        "decision_tree",
+        "before_after",
+        "cycle",
+        "comparison_table",
+        "funnel",
+        "swimlane",
     }
     assert set(SAMPLES) == set(TEMPLATES)
     for t in TEMPLATES.values():
         assert t.width == 1400 and 500 <= t.height <= 1400 and t.use_when
         assert f"`{t.id}`" in menu()
+        # Every template says which relations it shows, in the vocabulary the briefs use.
+        assert t.fits and set(t.fits) <= set(RELATIONS)
+    assert {s["template"] for s in EXTRAS.values()} <= set(TEMPLATES)
 
 
 @pytest.mark.parametrize("scheme_id", SCHEMES)
@@ -59,7 +107,8 @@ def test_every_template_renders_at_its_size(template_id: str, scheme_id: str) ->
     assert sch is not None
     png, width, height = render_diagram_png(SAMPLES[template_id], sch, "@author")
     with Image.open(io.BytesIO(png)) as img:
-        tw, th = TEMPLATES[template_id].size
+        template = TEMPLATES[template_id]
+        tw, th = template.width, template.height_for(parse_diagram(SAMPLES[template_id]))
         grown = TAKEAWAY_H if SAMPLES[template_id].get("takeaway") else 0
         assert img.size == (width, height) == (tw, th + grown)
     svg = render_diagram(SAMPLES[template_id], sch, "@author")
@@ -98,17 +147,160 @@ def test_long_labels_wrap_or_shrink_instead_of_overflowing(template_id: str) -> 
 def test_only_scheme_colors_are_used(template_id: str, scheme_id: str) -> None:
     sch = from_id(scheme_id)
     assert sch is not None
+    _colors_ok(render_diagram(SAMPLES[template_id], sch), scheme_id, template_id)
+
+
+# The six templates added for the relations the first nine could not show, with the fills at their limits
+# (``EXTRAS``: the fewest and the most items each holds, and the list layouts).
+NEW = ("decision_tree", "before_after", "cycle", "comparison_table", "funnel", "swimlane")
+LIMITS = {
+    "decision_tree": ("decision_tree__flat", "decision_tree__full"),
+    "before_after": ("before_after", "before_after__five"),
+    "cycle": ("cycle__three", "cycle__six"),
+    "comparison_table": ("comparison_table__two", "comparison_table__full"),
+    "funnel": ("funnel", "funnel__plain"),
+    "swimlane": ("swimlane__two", "swimlane__four"),
+    "pipeline": ("pipeline__list", "pipeline__eight"),
+    "timeline": ("timeline__list", "timeline__eight"),
+}
+
+
+def _fill(name: str) -> dict[str, Any]:
+    return EXTRAS[name] if name in EXTRAS else SAMPLES[name]
+
+
+@functools.cache
+def _family(scheme_id: str) -> list[tuple[float, float, float]]:
+    """Every color a diagram may use in a scheme: the ramp, the surface, the ink and the card, and their mixes."""
+    sch = from_id(scheme_id)
+    assert sch is not None
     card = Colors(sch).card  # the surface lifted toward white: cards and tints sit on it
     anchors = [*sch.ramp, sch.bg, sch.ink, card, "#ffffff", "#000000", "#14101f"]
     steps = [i / 20 for i in range(21)]
     family = {mix(a, b, t) for a in anchors for b in ("#ffffff", "#000000", sch.bg, sch.ink, card, "#14101f") for t in steps}
     family |= {sch.at(i / 40) for i in range(41)}
     family |= {mix(sch.at(i / 40), b, t) for i in range(41) for b in ("#ffffff", "#000000", sch.bg, sch.ink, card) for t in steps}
-    labs = [_lab(f) for f in family]
-    for color in colors_in(render_diagram(SAMPLES[template_id], sch)):
+    return [_lab(f) for f in family]
+
+
+def _colors_ok(svg: str, scheme_id: str, what: str) -> None:
+    labs = _family(scheme_id)
+    for color in colors_in(svg):
         lab = _lab(color)
         nearest = min(sum((p - q) ** 2 for p, q in zip(lab, f, strict=True)) for f in labs) ** 0.5
-        assert nearest < 3, (template_id, scheme_id, color)
+        assert nearest < 3, (what, scheme_id, color)
+
+
+@pytest.mark.parametrize("name", sorted({n for pair in LIMITS.values() for n in pair}))
+def test_templates_hold_their_smallest_and_largest_fills(name: str) -> None:
+    fill = _fill(name)
+    template = TEMPLATES[fill["template"]]
+    for scheme_id in ("inferno:light_gray", "magma:near_black"):
+        sch = from_id(scheme_id)
+        assert sch is not None
+        board = layout_diagram(fill, sch, "@author")
+        svg = board.svg()
+        # Nothing is cut, shrunk below the smallest readable size or pushed off the canvas, and every color is the scheme's.
+        for p in board.placed:
+            x, y, w, h = p.box
+            assert p.fitted.width <= w + 1 and p.fitted.height <= h + 1, (name, p.text)
+            assert p.fitted.size >= MIN_TEXT and not p.fitted.lines[-1].endswith("…"), (name, p.text)
+            assert x >= -1 and x + w <= board.width + 1 and y >= -1 and y + h <= board.height + 1, (name, p.text)
+        _colors_ok(svg, scheme_id, name)
+    png, width, height = render_diagram_png(fill, scheme("viridis", "white"))
+    grown = TAKEAWAY_H if fill.get("takeaway") else 0
+    assert (width, height) == (1400, template.height_for(parse_diagram(fill)) + grown) and 400 <= height <= 1500
+    assert png.startswith(b"\x89PNG")
+
+
+def test_the_limits_cover_each_new_template_at_its_minimum_and_maximum() -> None:
+    sizes = {
+        "decision_tree": lambda d: sum(max(1, len(b.get("children", []))) for b in d["branches"]),
+        "before_after": lambda d: len(d["after"]["points"]),
+        "cycle": lambda d: len(d["steps"]),
+        "comparison_table": lambda d: len(d["options"]) * 10 + len(d["rows"]),
+        "funnel": lambda d: len(d["stages"]),
+        "swimlane": lambda d: len(d["lanes"]),
+    }
+    expected = {
+        "decision_tree": (3, 6),
+        "before_after": (3, 5),
+        "cycle": (3, 6),
+        "comparison_table": (22, 46),
+        "funnel": (4, 6),
+        "swimlane": (2, 4),
+    }
+    for template_id in NEW:
+        small, large = (sizes[template_id](_fill(n)) for n in LIMITS[template_id])
+        assert (small, large) == expected[template_id], template_id
+
+
+def test_a_content_sized_board_grows_with_its_rows() -> None:
+    table = TEMPLATES["comparison_table"]
+    assert table.height_for(parse_diagram(EXTRAS["comparison_table__full"])) > table.height_for(
+        parse_diagram(EXTRAS["comparison_table__two"])
+    )
+    lanes = TEMPLATES["swimlane"]
+    assert lanes.height_for(parse_diagram(EXTRAS["swimlane__four"])) > lanes.height_for(parse_diagram(EXTRAS["swimlane__two"]))
+    tree = TEMPLATES["decision_tree"]
+    assert tree.height_for(parse_diagram(EXTRAS["decision_tree__full"])) > tree.height_for(parse_diagram(EXTRAS["decision_tree__flat"]))
+    titled = {**EXTRAS["comparison_table__two"], "title": "Batch or streaming"}
+    assert table.height_for(parse_diagram(titled)) > table.height_for(parse_diagram(EXTRAS["comparison_table__two"]))
+
+
+def test_a_long_pipeline_or_timeline_becomes_a_list() -> None:
+    row, listed = parse_diagram(SAMPLES["pipeline"]), parse_diagram(EXTRAS["pipeline__list"])
+    assert layout_name(row) == "Pipeline, in a row" and layout_name(listed) == "Pipeline, as a list"
+    # Eight steps do not fit one row: the list is the only layout, whatever the fill asked for.
+    eight = parse_diagram({**EXTRAS["pipeline__eight"], "layout": "row"})
+    assert layout_name(eight) == "Pipeline, as a list" and variants(eight) == []
+    assert TEMPLATES["pipeline"].height_for(eight) > TEMPLATES["pipeline"].height_for(row)
+    assert layout_name(parse_diagram(EXTRAS["timeline__eight"])) == "Timeline, as a list"
+    board = layout_diagram(EXTRAS["pipeline__eight"], scheme())
+    board.svg()
+    assert {str(i) for i in range(1, 9)} <= {p.text for p in board.placed}
+
+
+def test_variants_are_other_layouts_of_the_same_fill() -> None:
+    row = parse_diagram(SAMPLES["pipeline"])
+    (listed,) = variants(row)
+    assert listed.template == "pipeline" and listed.layout == "list" and listed.steps == row.steps  # type: ignore[union-attr]
+    assert variants(listed)[0].layout == "row"  # type: ignore[union-attr]
+    (dated,) = variants(SAMPLES["timeline"])
+    assert dated.layout == "list"  # type: ignore[union-attr]
+    # A funnel with numbers can also be radial bars; one without numbers has only the funnel.
+    (bars,) = variants(SAMPLES["funnel"])
+    assert bars.template == "radial_bars" and [i.label for i in bars.items] == [s["label"] for s in SAMPLES["funnel"]["stages"]]  # type: ignore[union-attr]
+    assert variants(EXTRAS["funnel__plain"]) == []
+    # A stack and rings show the same hierarchy with the order flipped (the foundation is the outer ring).
+    stack = parse_diagram({**SAMPLES["layer_stack"], "highlight": 0})
+    (rings,) = variants(stack)
+    assert rings.template == "nested_rings" and rings.items[0] == stack.layers[-1]  # type: ignore[union-attr]
+    assert rings.highlight == len(stack.layers) - 1  # type: ignore[union-attr]
+    assert variants(rings)[0].layers == stack.layers  # type: ignore[union-attr]
+    for template_id in ("cycle", "decision_tree", "before_after", "comparison_table", "swimlane", "venn", "matrix_2x2"):
+        assert variants(SAMPLES[template_id]) == []
+    for spec in (listed, bars, rings):
+        assert render_diagram(spec, scheme()).startswith("<svg")
+
+
+def test_new_specs_refuse_fills_outside_their_limits() -> None:
+    for name, key, count in (("cycle", "steps", 7), ("funnel", "stages", 2), ("swimlane", "lanes", 5), ("comparison_table", "rows", 7)):
+        bad = copy.deepcopy(SAMPLES[name])
+        bad[key] = (bad[key] * 4)[:count]
+        with pytest.raises(ValidationError):
+            parse_diagram(bad)
+    with pytest.raises(ValidationError):
+        parse_diagram({**SAMPLES["decision_tree"], "branches": SAMPLES["decision_tree"]["branches"][:1]})
+
+
+def test_yes_and_no_cells_become_badges_and_a_swimlane_step_stays_in_its_lane() -> None:
+    board = layout_diagram(SAMPLES["comparison_table"], scheme())
+    board.svg()
+    words = {p.text.lower() for p in board.placed}
+    assert "yes" not in words and "no" not in words
+    lanes = layout_diagram({**EXTRAS["swimlane__two"], "steps": [{"label": "Ask", "lane": 9}] * 3}, scheme())
+    assert lanes.svg().startswith("<svg")  # a lane index past the last lane lands in the last lane, not off the board
 
 
 def test_other_ramps_change_the_colors() -> None:
@@ -160,7 +352,7 @@ def test_edge_labels_sit_on_hub_spokes() -> None:
 
 def test_the_menu_says_what_each_template_looks_like() -> None:
     assert all(t.looks for t in TEMPLATES.values())
-    assert menu().count("Looks like:") == len(TEMPLATES)
+    assert menu().count("Looks like:") == len(TEMPLATES) == menu().count("Shows:")
 
 
 def test_the_judge_gets_kind_specific_criteria() -> None:
@@ -169,4 +361,6 @@ def test_the_judge_gets_kind_specific_criteria() -> None:
     text = criteria_for(["diagram", "diagram", "data_art", "receipt"])
     assert "Diagrams:" in text and "Data art:" in text and text.count("Diagrams:") == 1
     assert "takeaway" in text and "thumbnail" in text
+    # A diagram is judged first on whether it is the right structure and teaches a skim reader on its own.
+    assert "right structure" in text and "skim reader" in text
     assert criteria_for(["receipt"]) == "" and criteria_for([]) == ""

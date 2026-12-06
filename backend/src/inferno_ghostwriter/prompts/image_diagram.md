@@ -6,14 +6,15 @@ The idea to show:
 <idea>
 $idea
 </idea>
-$variation
+$detail$variation
 
 The template:
 $template_line
 
 ## How to fill it
 
-- **Items**: 4-6 is the sweet spot (3 looks thin, 7+ turns to wallpaper). Use the template's limits, but aim there.
+- **The claim first**: when the claim and its parts are listed above, the diagram exists to deliver that claim. Show those parts (the post's own names, in the post's order), make the `takeaway` say the claim in the author's words, and put the `highlight` on the part the claim turns on.
+- **Items**: 4-6 is the sweet spot (3 looks thin, 7+ turns to wallpaper). Use the template's limits, but aim there; a pipeline or timeline with 7-8 items is drawn as a list, which is fine when the post really has that many.
 - **Labels**: 1-4 words, taken from the post, and parallel: every label the same kind of phrase (all verbs, "Pull the data", "Build features"; or all nouns, "Warehouse", "Semantic layer"). Never mix "Ingestion" with "We clean it".
 - **Notes**: give every item a note: one specific line (about 40-70 characters) with a detail from the post, a number, a tool, a consequence. A note that repeats its label ("Training: we train the model") is worse than none.
 - **Highlight**: always set `highlight` to the one item the post is really about (the bottleneck, the winner, the step people skip). Code draws it in solid color; without it every item shouts equally.

@@ -10,6 +10,8 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
+from inferno_ghostwriter.images.likeness import HOMAGE
+
 ART_DIRECTION = (
     "Only when told the picture will be painted: up to 300 characters for the painter: medium, composition and camera, "
     "lighting, focal point, mood. '' otherwise."
@@ -35,10 +37,11 @@ _OPENING_PAINTED = {
         "language. One focal point, a detailed but quiet background, no words in the picture."
     ),
     "data_art": (
-        "Data art (`data_art`) will be painted as glowing abstract art on a deep dark ground: describe the structure, the "
-        "depth (layered translucent planes, glow, bokeh) and the ONE luminous focal element in the hottest colour. Abstract "
-        "chart forms are welcome (a wireframe surface, a node network, a radial pie of slices, particle waves, contour lines), "
-        "still with no literal objects, axes or text."
+        "Data art (`data_art`) will be painted as glowing, richly coloured art made only of data marks (points, sparkles, "
+        "bars, lines, waves, slices): describe the shape the marks take (a skyline of bars, a wheel of slices, a sea of "
+        "waves, a silhouette traced in sparkles), the depth (layered translucent planes, glow, bokeh) and the ONE luminous "
+        "focal element in a contrasting colour. A recognizable silhouette built from marks is welcome; still no drawn "
+        "objects, characters, icons, axes or text."
     ),
     "cheat_sheet": (
         "Cheat sheets (`cheat_sheet`) will be painted as a crisp infographic: plan 4-6 cards, each a short heading and one "
@@ -81,9 +84,12 @@ def meme_note(painted: bool) -> str:
     if not painted:
         return ""
     return (
-        "\nThis meme will be painted whole by an image model (GPT), lettering included, in a bold inked comic style. The cast "
-        f'of any format is {PAINTED_CAST}. Formats marked "(painted)" in the catalog are open to you. Fill `art_direction` '
-        "for each concept (up to 300 characters: how each panel is staged, the expressions, the setting, the light).\n"
+        "\nThis meme will be painted whole by an image model (GPT), lettering included, in a bold inked comic style. A "
+        f"famous format is painted as its original: {HOMAGE} So write a famous format's joke for the original's own cast "
+        f"and staging. A comic or a caption meme is cast with {PAINTED_CAST}. Formats marked "
+        '"(painted)" in the catalog are open to you. Fill `art_direction` for each concept (up to 300 characters): for a '
+        "famous format, only what your `remix` changes in the original's scene and how the faces should be pushed; for a "
+        "comic or caption meme, how each panel is staged, the expressions, the setting, the light.\n"
     )
 
 

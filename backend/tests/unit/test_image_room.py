@@ -13,15 +13,15 @@ from pydantic import BaseModel
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import DRAFT, FakeLLM
-from inferno_ghostwriter.images import ImageProviderError, raster
+from inferno_ghostwriter.images import ImageProviderError, likeness, raster
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom
 from inferno_ghostwriter.images.judge import SheetScore, SheetVerdict, alt_from, judge_sheet, rank_pitches, rejudge
-from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, load_state
+from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, load_state, scenes
 from inferno_ghostwriter.images.memes.formats import CAST, menu
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.styles import STYLES
-from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
+from inferno_ghostwriter.images.references import MEME_REFERENCES, ReferenceLibrary, load_png
 from inferno_ghostwriter.images.specs import SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, moments
 from inferno_ghostwriter.llm import LLMError
@@ -235,6 +235,41 @@ async def test_a_fresh_opener_builds_candidates_judges_them_and_keeps_finalists(
     assert "Angle cards" in llm.calls[0]["prompt"] and "Pitch exactly 6" in llm.calls[0]["prompt"]
 
 
+async def test_data_art_is_drawn_in_three_takes_from_one_call_and_the_judge_picks() -> None:
+    from inferno_ghostwriter.images.opening.room import ART_VARIANTS
+
+    class LikesTheLastTake(FakeLLM):
+        """The picture judge scores the last candidate highest: a take code drew, not the model's own settings."""
+
+        async def structured(self, **kwargs: Any) -> Any:
+            out = await super().structured(**kwargs)
+            if kwargs["task"] == "image sheet judge":
+                scores = [s.model_copy(update={"score": 9 if s.candidate == len(out.scores) - 1 else 5}) for s in out.scores]
+                return out.model_copy(update={"scores": scores})
+            return out
+
+    llm = LikesTheLastTake()
+    room = OpeningRoom(llm, Settings(), MemeMaker(llm, Settings()))
+    result = await room.make("", opening_context(style="data_art"), ART)
+    state = load_opening_state(result.spec)
+    assert state is not None and state["style"] == "data_art" and result.provider == "claude-art"
+    tasks = llm.tasks()
+    builds = tasks.count("opening data art")
+    assert builds >= 1
+    sheet = next(c for c in llm.calls if c["task"] == "image sheet judge")
+    # Every build came with its other takes, drawn by code: more pictures on the sheet, no more model calls.
+    assert f"take {ART_VARIANTS} of the same idea" in sheet["prompt"]
+    assert sheet["images"] >= builds * ART_VARIANTS
+    # The pitch named an engine and every take kept it; the winner is a take the model did not set itself.
+    pitched = {c["engine"] for c in state["concepts"]}
+    assert pitched == {"bar_city"} and state["art"]["engine"] == "bar_city"
+    assert state["art"]["seed"] != 7 and state["art"]["colour"] == "turbo"
+    # The review lists each concept once, and the finalists show different ideas before other takes of one idea.
+    assert len(state["review"]["candidates"]) == len(set(state["review"]["candidates"])) == builds
+    chosen = [load_opening_state(f.spec)["chosen"] for f in result.finalists]  # type: ignore[index]
+    assert len(set(chosen[:builds])) == min(builds, len(chosen))
+
+
 async def test_a_redraw_or_a_picked_pitch_skips_the_room() -> None:
     llm = FakeLLM()
     room = OpeningRoom(llm, Settings(), MemeMaker(llm, Settings()))
@@ -271,9 +306,12 @@ async def test_an_in_body_image_gets_ideas_candidates_and_finalists() -> None:
     ideas = await room.pitch(body_context(), [], None)
     assert len(ideas["concepts"]) == 4 and all(c["kind"] == "diagram" for c in ideas["concepts"])
     drawn, index = await room.run(ideas, body_context(), None)
-    assert index == 0 and len(drawn.finalists) == 2 and ideas["tried"] == [0, 1]
-    # The first idea fills a code diagram template; the second is drawn freehand.
+    assert index == 0 and ideas["tried"] == [0, 1]
+    # The first idea fills a code diagram template; the second is drawn freehand. Code also draws the filled pipeline
+    # as a list (no call), so the judge compares three pictures from two design calls.
     assert llm.tasks().count("diagram image design") == 1 and llm.tasks().count("diagram design") == 1
+    assert [f.layout for f in drawn.finalists] == ["Pipeline, in a row", "Pipeline, as a list", ""]
+    assert next(c for c in llm.calls if c["task"] == "image sheet judge")["images"] == 3
     assert drawn.provider == "claude-diagram" and "image sheet judge" in llm.tasks()
     # Every room ranks its pitches, and the shipped alt text is what the judge saw in the picture.
     assert llm.tasks()[:2] == ["diagram image ideas", "image pitch judge"]
@@ -467,7 +505,22 @@ async def test_gpt_paints_a_famous_meme_whole_with_its_words() -> None:
     assert state is not None and result.provider == "gpt-image" and state["painted"]["prompt"]
     prompts = paint_prompts(llm)
     assert 1 <= len(prompts) <= 3 and all("spell every word exactly" in p for p in prompts)
-    assert "Drake" not in prompts[0] and "A meme in the 'Nope / Yep' format" in prompts[0] and "Characters:" in prompts[0]
+    # The brief names the meme as the internet knows it and carries the original's whole scene, role by role.
+    first = prompts[0]
+    assert "A meme in the 'Drake Hotline Bling' format" in first and scenes.NAMED_MARK in first
+    for part in (
+        "Setting:",
+        "Light:",
+        "Who is in it:",
+        "Who does what, beat by beat:",
+        "What must stay exactly",
+        "Ways a recreation fails",
+    ):
+        assert part in first, part
+    assert "- Top row, left half (" in first and "- Bottom row, left half (" in first and "orange-red bomber jacket" in first
+    assert "The remix, the one change from the original: A tiny bar chart is stitched on the jacket." in first
+    # It is a homage of the original's own cast, not a re-cast and never photoreal.
+    assert likeness.HOMAGE in first and "Characters: The original meme's own cast" in first and likeness.OWN_CAST not in first
     words = [t["text"] for t in state["build"]["texts"] if t["text"]]
     assert words and all(f'"{w}"' in prompts[0] for w in words)  # every word is quoted for GPT
     assert all(f.provider == "gpt-image" for f in result.finalists)  # no code-drawn rival alongside
@@ -503,13 +556,116 @@ async def test_chart_and_artifact_memes_stay_code_drawn_and_a_failed_painting_fa
     assert result.provider == "claude-meme" and "painted" not in (load_state(result.spec) or {})
 
 
-async def test_gpt_paints_abstract_data_art_openers() -> None:
+class Prudish(FakeLLM):
+    """A painter that turns down any brief asking for a homage of a famous meme's cast."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.painter = True
+        self.refused: list[str] = []
+
+    async def paint(self, prompt: str, *, images: list[bytes] | None = None, usage: Any = None) -> bytes:
+        if likeness.is_homage(prompt):
+            self.refused.append(prompt)
+            raise LLMError("The request was refused.")
+        return await super().paint(prompt, images=images, usage=usage)
+
+
+async def test_a_refused_homage_is_painted_once_more_from_the_description_alone(tmp_path: Path) -> None:
+    (tmp_path / "Meme").mkdir()
+    Image.new("RGB", (60, 60), "red").save(tmp_path / "Meme" / "Drake Hotline Bling.png")
+    settings = with_share(0, meme=1)
+    settings.image_reference_dir = tmp_path
+    llm = Prudish()
+    result = await MemeMaker(llm, settings).make("", POST, ART, meme_format="nope_yep")
+    state = load_state(result.spec)
+    assert state is not None and result.provider == "gpt-image" and llm.refused
+    # The first brief named the meme and was shown the original; the retry describes the same scene with our own cast.
+    assert all("Drake Hotline Bling" in p and "1. the original meme" in p for p in llm.refused)
+    retries = paint_prompts(llm)
+    assert retries and len(retries) == len(llm.refused)
+    for brief in retries:
+        assert "Drake" not in brief and scenes.NAMED_MARK not in brief and "the original meme:" not in brief
+        assert "A meme in the 'Nope / Yep' format" in brief and "- Top row, left half (" in brief and "orange-red bomber jacket" in brief
+        assert likeness.OWN_CAST in brief and not likeness.is_homage(brief)
+    # The brief that worked is the one stored, so a redraw does not ask for the refused one again.
+    assert not likeness.is_homage(state["painted"]["prompt"])
+    llm.refused.clear()
+    again = await MemeMaker(llm, settings).make(result.spec, POST, ART, redraw=True)
+    assert again.provider == "gpt-image" and llm.refused == []
+
+
+async def test_a_homage_that_ran_out_of_time_is_not_painted_twice(monkeypatch: pytest.MonkeyPatch) -> None:
+    from inferno_ghostwriter.images.memes import generate
+
+    monkeypatch.setattr(generate, "RETRY_WITHIN", 0.0)  # every failure now counts as a timeout
+    llm = Prudish()
+    result = await MemeMaker(llm, with_share(0, meme=1)).make("", POST, ART, meme_format="nope_yep")
+    assert result.provider == "claude-meme" and llm.refused and not paint_prompts(llm)
+
+
+async def test_a_meme_with_its_own_cast_is_not_a_homage_and_is_never_retried() -> None:
+    # A comic has no original to pay homage to: the house cast plays it, under the old no-likeness rule.
+    llm = painter()
+    await MemeMaker(llm, with_share(0, meme=1)).make("", POST, ART, meme_format="comic_strip_3")
+    brief = paint_prompts(llm)[0]
+    assert likeness.OWN_CAST in brief and not likeness.is_homage(brief) and not scenes.names_original(brief)
+    assert "Who does what, beat by beat:\n- Panel 1 (" in brief
+    # A failed painting of one is not tried twice.
+    llm = painter(fail=True)
+    calls: list[str] = []
+
+    async def failing(prompt: str, *, images: list[bytes] | None = None, usage: Any = None) -> bytes:
+        calls.append(prompt)
+        raise LLMError("no image")
+
+    llm.paint = failing  # type: ignore[method-assign]
+    result = await MemeMaker(llm, with_share(0, meme=1)).make("", POST, ART, meme_format="comic_strip_3")
+    candidates = len((load_state(result.spec) or {}).get("review", {}).get("candidates", [])) or 3
+    assert result.provider == "claude-meme" and 1 <= len(calls) <= candidates
+
+
+async def test_the_meme_judge_checks_every_candidate_against_its_originals_scene() -> None:
+    llm = FixingLLM()
+    await MemeMaker(llm, Settings(image_refine_below=10)).make("", POST, ART, meme_format="distracted")
+    sheet = next(c for c in llm.calls if c["task"] == "image sheet judge")
+    # No reference library here: the written scene is the fidelity checklist.
+    assert "<originals>" in sheet["prompt"] and "'Distracted Boyfriend' meme" in sheet["prompt"] and "It fails when:" in sheet["prompt"]
+    assert "Score `fidelity` 1-10 for every candidate whose format is listed below" in sheet["prompt"]
+    refine = [c for c in llm.calls if c["task"] == "image refine judge"]
+    assert all("<originals>" in c["prompt"] for c in refine)
+
+
+async def test_the_sheet_judge_scores_fidelity_from_a_checklist_with_or_without_pictures() -> None:
+    llm = FixingLLM()
+    checklist = scenes.checklist(["nope_yep"], {"nope_yep": "Nope / Yep"})
+    await judge_sheet(llm, Settings(), context="c", candidates=["a"], pngs=[b"1"], checklist=checklist)
+    assert "<originals>" in llm.calls[-1]["prompt"] and "Drake Hotline Bling" in llm.calls[-1]["prompt"]
+    await judge_sheet(llm, Settings(), context="c", candidates=["a"], pngs=[b"1"])
+    assert "<originals>" not in llm.calls[-1]["prompt"] and "Score `fidelity` 1-10" not in llm.calls[-1]["prompt"]
+    await rejudge(
+        llm,
+        Settings(),
+        context="c",
+        candidate="a",
+        fix="x",
+        before=_png("red"),
+        after=_png("blue"),
+        references=[_png("green")],
+        reference_note="the original memes",
+        checklist=checklist,
+    )
+    assert llm.calls[-1]["images"] == 3 and "<originals>" in llm.calls[-1]["prompt"]
+
+
+async def test_gpt_paints_data_art_openers_from_data_marks() -> None:
     llm = painter()
     opening = OpeningRoom(llm, with_share(0, art=1), MemeMaker(llm, with_share(0)))
     result = await opening.make("", opening_context(style="data_art"), ART)
     state = load_opening_state(result.spec)
     assert state is not None and result.provider == "gpt-image" and state["style"] == "data_art" and state["medium"] == "raster"
-    assert all("abstract data art" in p and "no literal objects" in p for p in paint_prompts(llm))
+    assert all("made only of data marks" in p and "no drawn objects" in p for p in paint_prompts(llm))
+    assert all("The form the marks take: A night skyline whose buildings are the bars of a bar chart" in p for p in paint_prompts(llm))
     assert all("Aspect ratio: 3:2 landscape." in p for p in paint_prompts(llm))
     # A redraw paints it again.
     llm.calls.clear()
@@ -568,6 +724,14 @@ def test_the_reference_library_is_optional_and_finds_memes_by_name(tmp_path: Pat
     library = ReferenceLibrary(tmp_path)
     found = library.for_meme("distracted")
     assert found is not None and found.name == "Distracted Boyfriend.jpg" and library.for_meme("venn") is None
+    # A format may be filed under more than one name, and every famous format has a name to be filed under.
+    Image.new("RGB", (40, 20), "red").save(tmp_path / "Meme" / "Suprised Pikachu.png")
+    Image.new("RGB", (40, 20), "red").save(tmp_path / "Meme" / "Panik Kalm Panik.png")
+    for format_id in ("surprised_face", "shocked_strip"):
+        assert (hit := library.for_meme(format_id)) is not None and hit.name == "Suprised Pikachu.png"
+    assert (hit := library.for_meme("panik_kalm_panik")) is not None and hit.name == "Panik Kalm Panik.png"
+    assert library.for_meme("always_has_been") is None
+    assert {f for f, scene in scenes.SCENES.items() if scene.staged} <= set(MEME_REFERENCES)
     pngs = load_png([found, tmp_path / "Meme" / "notes.txt"], 16)
     assert len(pngs) == 1 and pngs[0][:4] == b"\x89PNG"
 
@@ -614,7 +778,8 @@ async def test_paint_only_memes_are_painted_whole_or_refused() -> None:
     state = load_state(result.spec)
     assert state is not None and result.provider == "gpt-image" and state["format"] == "blinking"
     prompt = paint_prompts(llm)[0]
-    assert "A meme in the 'double-take blink' format" in prompt and "close-up frames" in prompt and "Aspect ratio: 3:2 landscape." in prompt
+    assert "A meme in the 'Blinking White Guy' format" in prompt and "close-up on the face" in prompt
+    assert "- Frame 2 (" in prompt and "Aspect ratio: 3:2 landscape." in prompt
     ideas = next(c for c in llm.calls if c["task"] == "meme ideas")
     assert "painted whole by an image model" in ideas["prompt"] and "`blinking`" in ideas["prompt"]
 

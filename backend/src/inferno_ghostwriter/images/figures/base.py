@@ -36,6 +36,7 @@ class FigureColors:
     pale: str = "#f8f5ff"  # a near-white fill (paper, highlights)
     plaid: str = "#1b0c41"  # the crossing stripes of a plaid shirt
     cheek: str = "#ff8fa3"
+    fur: str = ""  # a dog's coat color; "" lets the figure library pick a natural one
 
     def with_(self, **changes: str) -> FigureColors:
         return replace(self, **changes)

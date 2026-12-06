@@ -8,6 +8,12 @@
    with its fix (kept only if ``judge.rejudge`` says it helped), and keep the best ``image_finalists`` for the author
    to swap between. What the judge says each picture shows becomes its alt text.
 
+What the picture has to deliver comes from the written post (``images/briefs.py``, ``BodyContext.detail``): the
+claim, its parts and how they relate. The relation picks the diagram template (``settle_templates``), the ideas drawn
+are spread across kinds and templates (``spread``), a code-drawn diagram is also judged in the other layouts code can
+draw from the same fill (``BodyRoom.with_layouts``, no model call), and the judge scores every candidate on whether
+it delivers the claim.
+
 Every call sends the room's system prompt with the static menus (diagram templates, figure library) and the post's
 cached block (``story.post_block``); only the slot's own text goes in the prompt.
 
@@ -22,14 +28,14 @@ import logging
 import random
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import casting, medium, paint_refs, raster
+from inferno_ghostwriter.images import briefs, casting, houserules, medium, paint_refs, raster
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -39,8 +45,9 @@ from inferno_ghostwriter.images.base import (
     repair_note,
     thumbnail_png,
 )
-from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, render_diagram_png
+from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, layout_name, parse_diagram, render_diagram_png
 from inferno_ghostwriter.images.diagrams import menu as diagram_menu
+from inferno_ghostwriter.images.diagrams import variants as diagram_layouts
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
 from inferno_ghostwriter.images.figures import inject as inject_figures
 from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
@@ -66,6 +73,7 @@ PAINT_SIZE = {k: KINDS[k].paint_size for k in PAINTABLE}
 RENDER_WIDTH = {k: KINDS[k].render_width for k in BODY_KINDS}
 KIND_OPTIONS = {k: KINDS[k].redraw_as for k in BODY_KINDS}
 PITCHES = 4
+DIAGRAM = "claude-diagram"
 FIGURES_LINE = "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
 
 
@@ -118,6 +126,9 @@ class BodyContext:
     motif: str = ""
     taste: str = ""
     cast: str = ""
+    # What the written text needs from this picture (``images/briefs.py``: claim, parts, relation, anchor); {} for an
+    # image made before briefs were read from the post, or once the author rewrote its brief.
+    detail: dict[str, Any] = field(default_factory=dict)
 
 
 _SOURCE_CLAIM = re.compile(
@@ -148,6 +159,37 @@ def concept_text(idea: dict[str, Any]) -> str:
     if idea.get("figures") == "simple":
         parts.append("Use a few simple flat figures (round heads, soft rounded bodies, dot eyes, no real likenesses).")
     return "\n".join(p for p in parts if not p.endswith(": None"))
+
+
+def shape_of(idea: dict[str, Any]) -> tuple[str, str]:
+    """What kind of picture an idea is: its kind and, for a diagram, its template ('' = drawn freehand)."""
+    return str(idea.get("kind") or ""), str(idea.get("template") or "")
+
+
+def spread(concepts: list[dict[str, Any]], pool: list[int], count: int) -> list[int]:
+    """The ideas worth drawing, best first: one of each kind and template before a second of any, so the judge
+    compares different pictures (a tree against a table, a diagram against a chart) and not one diagram twice."""
+    picks: list[int] = []
+    for distinct in (True, False):
+        for i in pool:
+            if len(picks) >= count:
+                return picks
+            if i in picks or (distinct and shape_of(concepts[i]) in [shape_of(concepts[j]) for j in picks]):
+                continue
+            picks.append(i)
+    return picks
+
+
+def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | None) -> None:
+    """The relation picks the template: a diagram idea that named none (or one that does not exist) takes the first
+    template built for the slot's relation that no other idea uses; with none left it stays freehand."""
+    fits = briefs.templates_for(detail)
+    used = {str(c.get("template")) for c in concepts if c.get("kind") == "diagram" and c.get("template") in TEMPLATES}
+    for c in concepts:
+        if c.get("kind") != "diagram" or c.get("template") in TEMPLATES:
+            continue
+        c["template"] = next((t for t in fits if t not in used), "")
+        used.add(c["template"])
 
 
 class BodyRoom:
@@ -189,6 +231,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             brief=ctx.brief,
+            detail=briefs.describe(ctx.detail, templates="diagram" in kinds),
             note=f"The author's direction for this image: {ctx.note}\n" if ctx.note else "",
             exclude=("These ideas were already used; pitch different ones:\n" + "\n".join(f"- {e}" for e in exclude) + "\n")
             if exclude
@@ -239,6 +282,7 @@ class BodyRoom:
             concepts.append(entry)
         if not concepts:
             raise ImageProviderError("Claude did not pitch any ideas for this image. Click Redraw to try again.")
+        settle_templates(concepts, ctx.detail)
         # The judge ranks the pitches (one text call, like every room); ideas whose quote is not in the post go last.
         order = list(range(len(concepts)))
         ranking = await rank_pitches(
@@ -248,6 +292,8 @@ class BodyRoom:
             candidates=[concept_text(idea) for idea in concepts],
             usage=usage,
             post=post_block(ctx.markdown),
+            kinds=[str(idea["kind"]) for idea in concepts],
+            claim=briefs.claim_of(ctx.detail),
         )
         if ranking is not None:
             order = ranking.order()
@@ -265,14 +311,17 @@ class BodyRoom:
         concepts = ideas["concepts"]
         count = max(1, fanout(self.settings).body_candidates)
         pool = among if among else list(range(len(concepts)))
-        picks = [i for i in pool if i not in set(ideas.get("tried", []))][:count] or pool[:1] or [0]
+        untried = [i for i in pool if i not in set(ideas.get("tried", []))]
+        # Code-drawn candidates differ in kind or template where the pitches allow it (``spread``).
+        picks = spread(concepts, untried, count) or pool[:1] or [0]
         options: list[tuple[int, Drawn]] = []
         await drawing(len(picks))
         if await self.paints(ctx):
             # GPT paints this slot instead of code drawing it: the same number of candidates, all painted, from the
             # ideas of the slot's own kind (a diagram pitch stays a drawing).
             matching = [i for i in pool if concepts[i].get("kind", ctx.kind) == ctx.kind]
-            ideas_ok = [i for i in picks if i in matching] or [i for i in matching if i not in set(ideas.get("tried", []))][:count]
+            first = untried[:count] or pool[:1] or [0]
+            ideas_ok = [i for i in first if i in matching] or [i for i in matching if i in untried][:count]
             made = await asyncio.gather(*(self._painted(concepts[i], ctx, usage) for i in ideas_ok))
             options = [(i, d) for i, d in zip(ideas_ok, made, strict=True) if d is not None]
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches
@@ -280,12 +329,20 @@ class BodyRoom:
             options = [(i, d) for i, d in zip(picks, results, strict=True) if d is not None]
         if not options:
             raise ImageProviderError("None of the ideas for this image could be drawn. Click Redraw to try again.")
+        options = self.with_layouts(options, ctx)
+        claim = self.claim(ctx)
         keep = max(1, self.settings.image_finalists)
         refs = self.references.for_category("diagram", 2) if ctx.kind != "screenshot" else []
         await stage(*JUDGING)
         post = post_block(ctx.markdown)
         context = f"An in-body {ctx.kind} for the post '{ctx.title}'. Its job: {ctx.purpose}\nAround it:\n{ctx.context[:3000]}"
-        labels = [concept_text(concepts[i]) + (" (generated by GPT)" if d.provider == raster.PROVIDER else "") for i, d in options]
+        labels = [
+            concept_text(concepts[i])
+            + (f"\nLaid out as: {d.layout}" if d.layout else "")
+            + (" (generated by GPT)" if d.provider == raster.PROVIDER else "")
+            for i, d in options
+        ]
+        kinds = [str(concepts[i].get("kind") or ctx.kind) for i, _ in options]
         sheet = await judge_sheet(
             self.llm,
             self.settings,
@@ -294,19 +351,23 @@ class BodyRoom:
             pngs=[thumbnail_png(d.png) for _, d in options],
             references=[*(load_png(refs, 512) if refs else []), *([ctx.reference] if ctx.reference else [])],
             reference_note="the author's own diagrams: the quality and style to aim for",
-            kinds=painted_kinds(
-                [str(concepts[i].get("kind") or ctx.kind) for i, _ in options], [d.provider == raster.PROVIDER for _, d in options]
-            ),
+            kinds=painted_kinds(kinds, [d.provider == raster.PROVIDER for _, d in options]),
             usage=usage,
             post=post,
+            claim=claim,
         )
         if sheet is not None:
             order = sheet.order()[:keep]
+            best = sheet.order()[0]
             for k, (i, d) in enumerate(options):
                 d.score, d.reads_as, d.fix = round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k]
                 d.alt = alt_from(d.reads_as, d.alt)
-                concepts[i]["reads_as"] = sheet.reads_as[k]
-            for best_k in to_refine(sheet.scores, order, self.settings):
+                # An idea drawn in two layouts keeps what the judge said about the better one.
+                if k == best or all(j != i for j, _ in options[:k]):
+                    concepts[i]["reads_as"] = sheet.reads_as[k]
+                    if sheet.fit(k):
+                        concepts[i]["concept_fit"] = sheet.fit(k)
+            for best_k in to_refine(sheet.scores, order, self.settings, sheet.concept_fit):
                 if not sheet.fixes[best_k]:
                     continue
                 await stage(*REFINING)
@@ -316,6 +377,8 @@ class BodyRoom:
                         fixed: Drawn | None = await self.repaint(current.spec, sheet.fixes[best_k], current.png, usage)
                     except ImageProviderError:
                         fixed = None
+                elif current.provider == DIAGRAM:
+                    fixed = await self._refill(concepts[i], current, ctx, sheet.fixes[best_k], usage)
                 else:
                     fixed = await self._safe_draw(concepts[i], ctx, self._fix_note(sheet.fixes[best_k], current), usage)
                 if fixed is None:
@@ -331,11 +394,15 @@ class BodyRoom:
                     after=fixed.png,
                     usage=usage,
                     post=post,
+                    kind=kinds[best_k],
+                    claim=claim,
                 )
                 if second is None:
                     fixed.score, fixed.reads_as = current.score, current.reads_as  # its fix is applied: none left
                 elif second.keep_after:
                     fixed.score, fixed.reads_as = second.score, second.reads_as or current.reads_as
+                    if second.concept_fit:
+                        concepts[i]["concept_fit"] = second.concept_fit
                 else:
                     current.score, current.reads_as = second.score, second.reads_as or current.reads_as
                     current.alt = alt_from(current.reads_as, current.alt)
@@ -347,14 +414,55 @@ class BodyRoom:
         finalists = []
         for k in order:
             i, d = options[k]
-            d.label = (concepts[i].get("hook") or concepts[i].get("concept", "")) + (
-                " (generated by GPT)" if d.provider == raster.PROVIDER else ""
+            d.label = (
+                (concepts[i].get("hook") or concepts[i].get("concept", ""))
+                + (f" ({d.layout})" if d.layout else "")
+                + (" (generated by GPT)" if d.provider == raster.PROVIDER else "")
             )
             finalists.append((i, d))
         ideas["tried"] = sorted({*ideas.get("tried", []), *(i for i, _ in options)})
         winner_index, winner = finalists[0]
         winner.finalists = [d for _, d in finalists] if len(finalists) > 1 else []
         return winner, winner_index
+
+    @staticmethod
+    def claim(ctx: BodyContext) -> str:
+        """What the picture is there to say: the claim read from the written post, else the planner's purpose."""
+        return briefs.claim_of(ctx.detail) or ctx.purpose
+
+    def with_layouts(self, options: list[tuple[int, Drawn]], ctx: BodyContext) -> list[tuple[int, Drawn]]:
+        """Each code-drawn diagram followed by the other layout code can draw from the same fill (a pipeline as a
+        list, a funnel as radial bars, a stack as rings): a second candidate for the judge with no model call."""
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        out: list[tuple[int, Drawn]] = []
+        for i, d in options:
+            out.append((i, d))
+            if d.provider != DIAGRAM:
+                continue
+            try:
+                filled = parse_diagram(json.loads(d.spec))
+                for other in diagram_layouts(filled)[:1]:
+                    png, w, h = render_diagram_png(other, ctx.scheme or house_scheme("inferno", "white"))
+                    d.layout = layout_name(filled)
+                    out.append((i, Drawn(png, w, h, DIAGRAM, other.model_dump_json(), d.alt, d.caption, layout=layout_name(other))))
+            except (ValueError, ImageProviderError) as exc:  # the first layout is still a candidate
+                log.info("A diagram's other layout could not be drawn: %s", exc)
+        return out
+
+    async def _refill(self, idea: dict[str, Any], current: Drawn, ctx: BodyContext, fix: str, usage: UsageSink | None) -> Drawn | None:
+        """A code-drawn diagram rebuilt with the judge's fix, in the template it is drawn in now (which may be another
+        layout of the idea's own template)."""
+        try:
+            template = str(json.loads(current.spec).get("template") or "")
+            if template not in TEMPLATES:
+                return None
+            fixed = await self.diagram(template, concept_text(idea), ctx, self._fix_note(fix, current), usage)
+        except (ValueError, ImageProviderError, LLMError) as exc:
+            log.info("A diagram could not be rebuilt with its fix: %s", exc)
+            return None
+        fixed.layout = current.layout
+        return fixed
 
     async def score(self, drawn: Drawn, ctx: BodyContext, usage: UsageSink | None) -> Drawn:
         """Judge a picture drawn with no room (an image that builds on another, or a one-candidate setting), so it
@@ -365,8 +473,10 @@ class BodyRoom:
             context=f"An in-body {ctx.kind} for the post '{ctx.title}'. Its job: {ctx.purpose}\nAround it:\n{ctx.context[:3000]}",
             candidates=[ctx.brief],
             pngs=[thumbnail_png(drawn.png)],
+            kinds=[ctx.kind],
             usage=usage,
             post=post_block(ctx.markdown),
+            claim=self.claim(ctx),
         )
         if sheet is not None:
             drawn.score, drawn.reads_as, drawn.fix = round(sheet.scores[0], 2), sheet.reads_as[0], sheet.fixes[0]
@@ -479,8 +589,11 @@ class BodyRoom:
         template = str((idea or {}).get("template") or "")
         # A diagram template has its own fixed layout: a shape other than 16:9 is drawn freehand instead.
         templated = shapes.canvas(ctx.aspect) in (None, shapes.ASPECTS[shapes.DEFAULT])
+        if kind == "diagram" and idea is None and not template:
+            # A slot drawn straight from its brief: the relation read from the post picks the template.
+            template = next(iter(briefs.templates_for(ctx.detail)), "")
         if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
-            return await self.diagram(template, concept_text(idea or {}), ctx, variation, usage)
+            return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         brief = concept_text(idea) if idea else ctx.brief
         prompt = render(
             "image_spec",
@@ -489,6 +602,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             brief=brief,
+            detail=briefs.describe(ctx.detail),
             visual_style=ctx.visual_style,
             brand=ctx.brand + (f"\nColors: {ctx.scheme.describe()}" if ctx.scheme is not None and kind != "chart" else ""),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
@@ -497,7 +611,7 @@ class BodyRoom:
             builds_on=ctx.builds_on,
             context=ctx.context,
         )
-        if (idea or {}).get("figures") == "simple" or kind == "illustration":
+        if ((idea or {}).get("figures") == "simple" or kind == "illustration") and not houserules.freeform():
             prompt += FIGURES_LINE
         if ctx.reference is not None:
             prompt += (
@@ -526,6 +640,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             idea=idea,
+            detail=briefs.describe(ctx.detail),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
             template_line=f"`{t.id}`: {t.name}. Use when {t.use_when}. Looks like: {t.looks}. Set `diagram.template` to `{t.id}`.",
             context=ctx.context,
@@ -571,7 +686,7 @@ class BodyRoom:
             return render_diagram_png(made.diagram, scheme or house_scheme("inferno", "white"))
 
         made, (png, w, h) = await draw_with_retry(ask, draw)
-        return Drawn(png, w, h, "claude-diagram", made.diagram.model_dump_json(), made.diagram.alt or made.caption, made.caption)
+        return Drawn(png, w, h, DIAGRAM, made.diagram.model_dump_json(), made.diagram.alt or made.caption, made.caption)
 
     async def edit_diagram(self, spec: str, instruction: str, scheme: Scheme | None, usage: UsageSink | None) -> Drawn:
         """Change a code-drawn diagram's words, numbers or emphasis as the author asks; the layout stays code's."""
@@ -651,7 +766,8 @@ class BodyRoom:
             # Free checks before anything is judged: strays, off-canvas shapes and dead references are fixed in code;
             # "scheme" kinds are also snapped onto the post's colors (a screen mock keeps its own greys).
             if check is not None and (check == "structure" or scheme is not None):
-                colors = scheme.allowed if check == "scheme" and scheme is not None else ()
+                # The author's kept colors pass the snap; Freeform and an edit being drawn are not snapped at all.
+                colors = houserules.allowed(scheme.allowed) if check == "scheme" and scheme is not None else ()
                 report = lint(made.svg, size=_canvas(made.svg), allowed_colors=colors, what=f"the {kind}")
                 if report.problems and not last:
                     raise ImageProviderError("\n".join(report.problems))

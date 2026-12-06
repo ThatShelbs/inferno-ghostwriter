@@ -27,8 +27,10 @@ CATEGORIES = {
 }
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".avif"}
 
-# Which reference file shows the original of each meme format (a case-insensitive prefix of the file name).
-MEME_REFERENCES = {
+# Which reference file shows the original of each meme format: a case-insensitive prefix of the file name, or several
+# to try in order (authors name their files differently). Every staged and painted format has an entry, so dropping
+# the original into the Meme folder is all it takes for the judge (and a homage painting) to see it.
+MEME_REFERENCES: dict[str, str | tuple[str, ...]] = {
     "nope_yep": "drake",
     "pointing_twins": "spiderman meme",
     "distracted": "distracted boyfriend",
@@ -40,13 +42,19 @@ MEME_REFERENCES = {
     "gru_plan": "gru",
     "right_right": "starwars anakin",
     "is_this_a": "is this a",
+    "always_has_been": ("always has been", "astronaut"),
+    "change_my_mind": "change my mind",
+    "shocked_strip": ("suprised pikachu", "surprised pikachu"),
+    "panik_kalm_panik": ("panik", "panic kalm"),
+    "running_away_balloon": ("running away balloon", "balloon"),
+    "classic_caption": ("classic caption", "image macro", "top text"),
     # Formats only GPT paints (images/memes/formats.PAINT_ONLY).
     "blinking": "blinking guy",
     "clown_makeup": "clown makeup",
     "they_dont_know": "they don t know",
     "hide_the_pain": "plain harold",
     "waiting_alone": "sad pablo",
-    "surprised_face": "suprised pikachu",
+    "surprised_face": ("suprised pikachu", "surprised pikachu"),
     "yelling_at_cat": "woman yelling",
     "clown_mask": "mr rogers",
     "joke_pie": "zombie apocalypse",
@@ -81,11 +89,14 @@ class ReferenceLibrary:
         return [p for p in self.images(category) if _slug(p.stem).startswith(want)]
 
     def for_meme(self, format_id: str) -> Path | None:
-        prefix = MEME_REFERENCES.get(format_id)
-        if not prefix:
+        prefixes = MEME_REFERENCES.get(format_id)
+        if not prefixes:
             return None
-        found = self.find("meme", prefix) or self.find("data_viz_jokes", prefix)
-        return found[0] if found else None
+        for prefix in (prefixes,) if isinstance(prefixes, str) else prefixes:
+            found = self.find("meme", prefix) or self.find("data_viz_jokes", prefix)
+            if found:
+                return found[0]
+        return None
 
     def for_category(self, category: str, limit: int = 2) -> list[Path]:
         return self.images(category)[:limit]

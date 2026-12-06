@@ -228,7 +228,7 @@ export function ImageRoomDialog({
           )}
 
           <Field label="Anything else? (optional)" hint="In your own words: 'about the deploy bit', 'more like the original meme'." htmlFor="room-note">
-            <Textarea id="room-note" rows={2} value={ask.text} maxLength={300} onChange={(e) => setAsk({ ...ask, text: e.target.value })} />
+            <Textarea id="room-note" rows={2} value={ask.text} maxLength={1500} onChange={(e) => setAsk({ ...ask, text: e.target.value })} />
           </Field>
 
           <div className="flex flex-wrap items-center gap-3">

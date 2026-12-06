@@ -603,6 +603,7 @@ export interface IdeaWriteIn {
 
 export interface ImageEditIn {
   instruction: string;
+  freeform?: boolean | null;
   model?: "auto" | "claude" | "codex" | "gemini";
   medium?: "auto" | "paint" | "draw";
 }
@@ -670,6 +671,11 @@ export interface ImageOut {
   aspect?: string;
   aspects?: string[];
   has_svg?: boolean;
+  freeform?: boolean;
+  palette?: string[];
+  kept_colors?: string[];
+  source?: ImageSourceInfo | null;
+  job_id?: string | null;
 }
 
 export interface ImagePrioritiesIn {
@@ -707,6 +713,32 @@ export interface ImageRouting {
   art_share?: number;
   cheat_share?: number;
   style_refs?: boolean;
+}
+
+export interface ImageSourceIn {
+  text?: string | null;
+  palette?: string[] | null;
+}
+
+export interface ImageSourceInfo {
+  kind: string;
+  label: string;
+  language: string;
+  editable?: boolean;
+}
+
+export interface ImageSourceOut {
+  kind: string;
+  label: string;
+  language: string;
+  editable?: boolean;
+  text: string;
+  hint?: string;
+  brief?: string;
+  score?: number | null;
+  reads_as?: string;
+  pending_fix?: string;
+  recolors?: boolean;
 }
 
 export interface ImageUpdate {
@@ -1151,6 +1183,8 @@ export interface RedrawIn {
   medium?: "auto" | "paint" | "draw";
   compare?: ModelChoiceIn[];
   aspect?: "" | "16:9" | "3:2" | "1:1" | "4:5" | null;
+  freeform?: boolean | null;
+  palette?: string[] | null;
 }
 
 export interface ReferenceHistoryOut {

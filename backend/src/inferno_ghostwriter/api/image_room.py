@@ -13,6 +13,7 @@ from inferno_ghostwriter.api.schemas import (
     ImageHistoryOut,
     ImageOut,
     ImageRoomOut,
+    ImageSourceInfo,
     PitchOut,
     RemixOut,
     RemixTweakOut,
@@ -31,7 +32,7 @@ from inferno_ghostwriter.images.opening.room import sources_of
 from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import STYLES, get_style
 from inferno_ghostwriter.images.opening.templates import get_template, slot_texts
-from inferno_ghostwriter.images.service import has_svg, is_meme, meme_spec, remix_dimensions
+from inferno_ghostwriter.images.service import has_svg, is_meme, meme_spec, remix_dimensions, source_of
 
 # Views of the kind table (``images/kinds.py``) for in-body images.
 _LISTED = (*kinds.BODY_KINDS, "hands_on_viz")
@@ -79,8 +80,15 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
                 "reference",
                 "description",
                 "data_origin",
+                "upload_svg",
+                "palette",
+                "kept_colors",
             }
         ),
+        # JSON columns added later are NULL in rows an older version saved.
+        palette=list(image.palette or []),
+        kept_colors=list(image.kept_colors or []),
+        source=source_info(image),
         url=image_url(image),
         history=history,
         room=room_info(image),
@@ -93,8 +101,15 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
         # Only the last slot is the closing meme; a meme in the middle of the post (made in Image studio) is just a meme.
         kind_label=kind_label(image),
         has_svg=has_svg(image),
-        aspects=list(shapes.ASPECTS) if shapes.accepts(image.kind) and image.provider != "upload" else [],
+        aspects=list(shapes.ASPECTS) if shapes.accepts(image.kind, bool(image.freeform)) and image.provider != "upload" else [],
     )
+
+
+def source_info(image: ProjectImage) -> ImageSourceInfo | None:
+    source = source_of(image)
+    if source is None:
+        return None
+    return ImageSourceInfo(kind=source.kind, label=source.label, language=source.language, editable=source.editable)
 
 
 def kind_label(image: ProjectImage) -> str:

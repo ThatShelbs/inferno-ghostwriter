@@ -14,6 +14,13 @@ With ChatGPT signed in, GPT may paint the meme whole instead (``meme_share`` of 
 formats only, while chart and artifact memes stay code-drawn): the pitch's words are quoted in the prompt, the judge
 checks the spelling, and a painting that fails is drawn by code. A painted meme keeps the same state plus ``painted``.
 
+**The scene bible** (``scenes.py``) is what keeps a famous format recognizable. The writers get why each format works
+and how far a remix may go (and name their one ``remix``); the painter gets the original's whole scene, its internet
+name and, from the reference library, the original itself, and paints its cast as a stylized cartoon homage
+(``images/likeness.py``); the judge scores fidelity against the same scene, with or without a reference picture. A
+famous format keeps its original's cast (``FIXED_CAST``: no people-or-dog roll). If the painter turns a homage brief
+down, one more painting is tried from the description alone (no name, no original attached), then code draws it.
+
 Concepts are kept on the image, so the ideas board moves between pitches without another pitching call, Redraw draws
 the same joke again (applying the redraw critique by restaging), and the author can retype the words with no model call.
 """
@@ -25,14 +32,16 @@ import json
 import logging
 import random
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from inferno_ghostwriter.config import Settings
-from inferno_ghostwriter.images import board, casting, medium, paint_refs, raster
+from inferno_ghostwriter.images import board, casting, likeness, medium, paint_refs, raster
 from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
 from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
+from inferno_ghostwriter.images.memes import scenes
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
 from inferno_ghostwriter.images.memes.formats import FALLBACK, FAMILIES, MemeFormat, build_spec, get_format, menu, paint_name
 from inferno_ghostwriter.images.memes.settings import configure as configure_settings
@@ -55,7 +64,7 @@ from inferno_ghostwriter.images.story import IN_SYSTEM, anchored, deal, post_blo
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import UsageSink
 from inferno_ghostwriter.llm.router import can_paint
-from inferno_ghostwriter.prompts import raw, render
+from inferno_ghostwriter.prompts import render
 
 log = logging.getLogger(__name__)
 
@@ -71,6 +80,13 @@ HUMOR_GUIDE = {
     range(6, 9): "Playful: famous formats, comics and puns are all welcome.",
     range(9, 11): "Go big: absurd escalation, shameless puns, callbacks to the post's running gags.",
 }
+
+# Formats whose original fixes who plays them (the scene bible's ``lead``): a famous format keeps its original's
+# cast, so nothing is rolled for it. Comics and the caption meme are not here and keep the roll.
+FIXED_CAST = dict(scenes.PINNED_CAST)
+# A homage brief that fails faster than this (seconds) was turned down, not timed out, and is worth one more try from
+# the description alone; a painting that used up the painter's time limit is not painted twice.
+RETRY_WITHIN = 300.0
 
 Built = tuple[MemeBuild, bytes, int, int]
 # A painting: what was drawn, the brief to store and who plays the main character.
@@ -256,7 +272,10 @@ def validate(fmt: MemeFormat, build: MemeBuild) -> tuple[list[str], list[str]]:
 
 
 def cast_dict(cast: list[CastPick]) -> dict[str, dict[str, str]]:
-    return {c.role: {"kind": c.kind, "expression": c.expression, "accessory": c.accessory} for c in cast if c.role}
+    """The cast as the stagings read it: who plays each role, plus any restaged beats (``expression@2``)."""
+    from inferno_ghostwriter.images.memes.stagings import cast_overrides
+
+    return cast_overrides(cast)
 
 
 def scheme_of(state: dict[str, Any] | None, palette: tuple[str, ...]) -> Scheme:
@@ -305,8 +324,9 @@ def alt_text(
 
 
 def cast_for(fmt: MemeFormat, concept: MemeConcept, art: ArtDirection | None) -> tuple[list[CastPick], list[PanelPick]]:
-    """The pitch's cast and panels with every character played by the rolled kind (people or dogs unless the author asked
-    for something else): one kind per meme, so recurring roles match. Formats without characters keep no cast."""
+    """The pitch's cast and panels with every character played by one kind, so recurring roles match: what the author
+    asked for, else the original's own cast for a famous format (``FIXED_CAST``: people, and the dog of This is fine),
+    else the roll (people or dogs) for a comic or a caption meme. Formats without characters keep no cast."""
     from inferno_ghostwriter.images.memes.stagings import ROLES, is_staged
 
     if not is_staged(fmt.id):
@@ -316,7 +336,8 @@ def cast_for(fmt: MemeFormat, concept: MemeConcept, art: ArtDirection | None) ->
         note=art.note if art else "",
         tweak_ids=[t.id for t in (art.tweaks if art else ()) if t.dimension == "cast"],
     )
-    kind = casting.pick_kind(f"{fmt.id}:{concept.premise}", ask)
+    pinned = FIXED_CAST.get(fmt.id, "")
+    kind = pinned if pinned in casting.DEFAULT_KINDS and not ask else casting.pick_kind(f"{fmt.id}:{concept.premise}", ask)
     picks = {c.role: c for c in concept.cast if c.role}
     for role in ROLES.get(fmt.id, ()):
         picks.setdefault(role.name, CastPick(role=role.name, kind=kind))
@@ -368,13 +389,10 @@ def paintable(fmt: MemeFormat, concept: MemeConcept) -> bool:
     return has_words and (fmt.paint_only or (fmt.family in PAINTED_FAMILIES and not concept.data))
 
 
-# Formats whose scene fixes who the main character is (the cat in the yelling scene is part of the format).
-FIXED_CAST = {"yelling_at_cat": "person"}
-
-
 def paint_cast(fmt: MemeFormat, premise: str, art: ArtDirection | None) -> str:
-    """Who plays a painted meme's main character: what the author asked for, else the house cast's roll (mostly people,
-    now and then a dog, a cat or a robot; a ghost only when asked)."""
+    """Who plays a painted meme's main character: what the author asked for, else the original's own cast for a famous
+    format (``FIXED_CAST``), else the house cast's roll for a comic or a caption meme (mostly people, now and then a
+    dog, a cat or a robot; a ghost only when asked)."""
     ask = casting.requested_kind(
         cast=art.cast if art else "",
         note=art.note if art else "",
@@ -386,8 +404,10 @@ def paint_cast(fmt: MemeFormat, premise: str, art: ArtDirection | None) -> str:
     return casting.paint_kind(f"meme:{fmt.id}:{premise}", ask)
 
 
-def _who(build: MemeBuild) -> str:
-    """How each role or panel is staged, without saying who plays it (the cast line does)."""
+def _who(fmt: MemeFormat, build: MemeBuild) -> str:
+    """How every role is staged, beat by beat, without saying who plays it (the cast line does). Never empty for a
+    format with characters: a comic's own panel picks, else the original's scene (``scenes.staging``) with the pitch's
+    casting notes, else each of the staging's roles and what it does."""
     lines = []
     for n, panel in enumerate(build.panels, 1):
         people = "; ".join(
@@ -396,12 +416,25 @@ def _who(build: MemeBuild) -> str:
         )
         shot = "close-up" if panel.shot == "close_up" else "wide shot"
         lines.append(f"- Panel {n} ({shot}): {people}")
-    if not lines:
-        for c in build.cast:
-            extras = ", ".join(x.replace("_", " ") for x in (c.expression, c.accessory) if x and x != "none")
-            if extras:  # a role with nothing to add is already described by the format
-                lines.append(f"- {c.role.replace('_', ' ')}: {extras}")
+    if lines:
+        return "\n".join(lines)
+    scene = scenes.scene_for(fmt.id)
+    if scene is not None and scene.staged:
+        lines = scenes.staging(scene)
+    else:
+        from inferno_ghostwriter.images.memes.stagings import ROLES
+
+        lines = [f"- {role.name.replace('_', ' ')}: {role.hint}" for role in ROLES.get(fmt.id, ())]
+    for c in build.cast:
+        extras = ", ".join(x.replace("_", " ") for x in (c.expression, c.accessory) if x and x != "none")
+        if extras:
+            lines.append(f"- {c.role.replace('_', ' ')}, for this joke: {extras}")
     return "\n".join(lines)
+
+
+def paints_homage(fmt: MemeFormat) -> bool:
+    """Whether a painting of this format is a homage of a famous original (its cast is the original's)."""
+    return fmt.id in FIXED_CAST
 
 
 def paint_prompt(
@@ -413,23 +446,41 @@ def paint_prompt(
     art: ArtDirection,
     concept: MemeConcept | None = None,
     cast_kind: str = "person",
+    named: bool = True,
 ) -> str:
-    """The painting brief for a whole meme: the format as the internet knows it, the joke, who does what, and every
-    word quoted exactly in its place."""
+    """The painting brief for a whole meme: the format as the internet knows it, the original's scene from the scene
+    bible (setting, light, who is in it, every beat's camera and staging), the joke and its one remix, and every word
+    quoted exactly in its place.
+
+    A famous format is painted as a homage of its original's cast (``likeness.HOMAGE``). ``named=False`` is the
+    description-only brief tried when the painter turns that down: the same scene with no meme name, no source and
+    our own cast."""
     texts = {t.slot: t.text.strip() for t in build.texts}
     words = "\n".join(f'- {slot.name} ({slot.hint}): "{texts[slot.name]}"' for slot in fmt.slots if texts.get(slot.name))
-    who = _who(build)
+    who = _who(fmt, build)
+    scene = scenes.scene_for(fmt.id)
+    staged = scene is not None and scene.staged
+    homage = named and paints_homage(fmt)
+    original = scenes.look(fmt.id, named=named) if staged else ""
+    remix = concept.remix.strip() if concept else ""
     subject = (
-        f"A meme in the '{paint_name(fmt)}' format"
+        f"A meme in the '{paint_name(fmt, named=named)}' format"
         + (f", for a technical blog post titled '{title}'" if title else "")
-        + f". The format, used exactly the way the internet uses it: {fmt.recognizable}"
-        + (f"\nWhat must read: {'; '.join(fmt.signature)}." if fmt.signature else "")
+        + (
+            f". It must read at a glance as the original, used exactly the way the internet uses it.\n{original}"
+            if staged
+            else f". The format, used exactly the way the internet uses it: {fmt.recognizable}"
+        )
+        + (f"\nWhat must read: {'; '.join(fmt.signature)}." if fmt.signature and not staged else "")
+        + (f"\nWho does what, beat by beat:\n{who}" if who else "")
+        + (f"\n{scenes.guard(fmt.id)}\n{scenes.SCENE_WINS}" if staged else "")
         + (f"\nThe joke: {concept.premise}" if concept and concept.premise else "")
         + (f" (it pays off: {concept.callback})" if concept and concept.callback else "")
-        + (f"\nWho does what:\n{who}" if who else "")
+        + (f"\nThe remix, the one change from the original: {remix}" if remix else "")
         + f"\nThe words, each in its place in the format, lettered exactly:\n{words}"
     )
     width, height = fmt.size
+    lead = FIXED_CAST.get(fmt.id, "person")
     return raster.prompt_for(
         subject,
         shape=raster.aspect(width, height),
@@ -439,8 +490,9 @@ def paint_prompt(
         style=art.paint_style,
         motif=art.motif,
         taste=art.taste,
-        cast=casting.cast_line(cast_kind),
+        cast=casting.homage_cast_line(cast_kind, lead) if homage else casting.cast_line(cast_kind),
         art_direction=concept.art_direction if concept else "",
+        rules=raster.MEME_HOMAGE_RULES if homage else "",
     )
 
 
@@ -464,7 +516,8 @@ class MemeMaker:
         self.llm = llm
         self.settings = settings
         # The cast and scene kit ride in the cached system prompt; the post follows in its own block (``with_post``).
-        self.system = [SystemBlock(raw("meme_system") + "\n\n## The cast and the scene kit\n" + _kit_menu(), cache=True, ttl="1h")]
+        system = render("meme_system", homage=likeness.HOMAGE)
+        self.system = [SystemBlock(system + "\n\n## The cast and the scene kit\n" + _kit_menu(), cache=True, ttl="1h")]
         self.references = ReferenceLibrary(settings.image_reference_dir)
         configure_settings(settings.image_reference_dir)
 
@@ -602,12 +655,29 @@ class MemeMaker:
     ) -> Painted | None:
         """GPT paints the whole meme from ``build`` (or from a stored ``prompt``); returns what was painted, the prompt
         to store and who plays the main character, or None when painting is off or fails. ``note`` with ``current``
-        changes that picture; otherwise GPT also sees the format's setting and the house style sheets."""
+        changes that picture; otherwise GPT also sees the format's setting and the house style sheets, and with a brief
+        that names its original the original meme itself (its composition, never its pixels or words).
+
+        A homage brief the painter turns down gets one more try from the description alone: no meme name, no original
+        attached, our own cast. Only then does the caller fall back to code drawing. A refusal cannot be told from
+        another failure, except by the clock: a painting that ran out of time (``RETRY_WITHIN``) is not tried again."""
         kind = cast_kind or paint_cast(fmt, concept.premise if concept else build.alt, art)
         base = prompt or paint_prompt(fmt, build, title=title, sch=sch, art=art, concept=concept, cast_kind=kind)
-        library = paint_refs.for_painting(self.settings, "meme", cast_kind=kind, meme_format=fmt.id)
-        text, shown = raster.change_request(base, note=note, current=current, reference=art.reference, library=library, kept=art.edits)
-        painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
+
+        async def attempt(brief: str) -> tuple[bytes, int, int] | None:
+            library = paint_refs.for_painting(
+                self.settings, "meme", cast_kind=kind, meme_format=fmt.id, composition=scenes.names_original(brief)
+            )
+            text, shown = raster.change_request(brief, note=note, current=current, reference=art.reference, library=library, kept=art.edits)
+            return await raster.paint(self.llm, text, attachments=shown, usage=usage)
+
+        started = time.monotonic()
+        painted = await attempt(base)
+        quick = time.monotonic() - started < RETRY_WITHIN
+        if painted is None and quick and likeness.is_homage(base) and await can_paint(self.llm):
+            log.info("Meme %s: the homage brief was not painted; trying the description alone.", fmt.id)
+            base = paint_prompt(fmt, build, title=title, sch=sch, art=art, concept=concept, cast_kind=kind, named=False)
+            painted = await attempt(base)
         if painted is None:
             return None
         png, width, height = painted
@@ -666,7 +736,13 @@ class MemeMaker:
             refs, ref_note = [*refs, art.reference], (ref_note + "; " if ref_note else "") + "the last one is the author's style reference"
         await stage(*JUDGING)
         shared = post_block(post.markdown)
-        lines = [f"[{c.fmt.name}] {c.concept.premise}" + (GPT_LABEL if c.prompt else "") for c in drawn]
+        lines = [
+            f"[{c.fmt.name}] {c.concept.premise}"
+            + (f" (remix asked for: {c.concept.remix.strip()})" if c.concept.remix.strip() else "")
+            + (GPT_LABEL if c.prompt else "")
+            for c in drawn
+        ]
+        names = {c.fmt.id: c.fmt.name for c in drawn}
         sheet = await judge_sheet(
             self.llm,
             self.settings,
@@ -678,15 +754,18 @@ class MemeMaker:
             kinds=painted_kinds(["meme"] * len(drawn), [bool(c.prompt) for c in drawn]),
             usage=usage,
             post=shared,
+            checklist=scenes.checklist([c.fmt.id for c in drawn], names),
         )
         if sheet is not None:
             for k, cand in enumerate(drawn):
                 cand.score, cand.reads_as, cand.fix = round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k]
             best = [drawn[k] for k in sheet.order()[:keep]]
-            state["review"] = {"why": sheet.why, "candidates": [c.index for c in drawn]}
+            state["review"] = {"why": sheet.why, "candidates": [c.index for c in drawn], "fidelity": list(sheet.fidelity)}
 
             async def keep_better(cand: _Candidate, before: Built) -> None:
-                """One small look at both versions: the fix stays only if it helped; the kept one gets its own score."""
+                """One small look at both versions, beside the original: the fix stays only if it helped (a fix that made
+                it less like its original did not); the kept one gets its own score."""
+                own_refs, own_note = self._meme_references([cand.fmt.id])
                 second = await rejudge(
                     self.llm,
                     self.settings,
@@ -697,6 +776,9 @@ class MemeMaker:
                     after=cand.built[1],
                     usage=usage,
                     post=shared,
+                    references=own_refs,
+                    reference_note=own_note,
+                    checklist=scenes.checklist([cand.fmt.id], names),
                 )
                 if second is None:
                     return
@@ -1057,6 +1139,7 @@ class MemeMaker:
             data = "; ".join(f"{d.label}: {d.value:g}" for d in c.data)
             lines.append(
                 f"[{fmt.name if fmt else c.format}] {c.premise}\n   Riffs on: {c.anchor or c.callback}\n   Words: {words}"
+                + (f"\n   Remix of the original: {c.remix.strip()}" if c.remix.strip() else "")
                 + (f"\n   Chart data: {data}" if data else "")
                 + (f"\n   Format limits: {', '.join(f'{sl.name} <= {sl.max_chars}' for sl in fmt.slots)}" if fmt else "")
             )
@@ -1149,7 +1232,10 @@ class MemeMaker:
         *,
         sch: Scheme | None = None,
     ) -> Built | None:
-        """Change a code-drawn meme: Claude changes the words, the casting or the comic panels; code redraws it."""
+        """Change a code-drawn meme: Claude changes the words, the casting, a role's beats (pose, expression, accessory,
+        prop) or the comic panels; code redraws it."""
+        from inferno_ghostwriter.images.memes.stagings import beats_menu, pin_beats
+
         snapshot = {
             "texts": [t.model_dump() for t in current.texts],
             "cast": [c.model_dump() for c in current.cast],
@@ -1159,6 +1245,7 @@ class MemeMaker:
             "meme_restage",
             instruction=instruction.strip(),
             spec=build_spec(fmt),
+            beats=beats_menu(fmt.id) or "(a comic: its beats are its panels, change them in `panels`)",
             current=json.dumps(snapshot, indent=1),
             kit=KIT_IN_SYSTEM,
         )
@@ -1178,7 +1265,7 @@ class MemeMaker:
         build = current.model_copy(
             update={
                 "texts": edit.texts or current.texts,
-                "cast": edit.cast or current.cast,
+                "cast": pin_beats(fmt.id, edit.cast, current.cast) if edit.cast else current.cast,
                 "panels": edit.panels if fmt.family == "comic" and edit.panels else current.panels,
             }
         )

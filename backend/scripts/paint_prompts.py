@@ -3,12 +3,16 @@
     uv run python scripts/paint_prompts.py                    # the house briefs, without style sheets
     uv run python scripts/paint_prompts.py --refs ../examples # also attach the reference library's style sheets
     uv run python scripts/paint_prompts.py --only meme        # one room: opening, body or meme
+    uv run python scripts/paint_prompts.py --only meme --format distracted   # one meme format
 
-Runs the opening room (a visual metaphor, data art and a cheat sheet), an in-body illustration and icon, and two memes
-(a famous format and a paint-only one) against the demo model with every painting share at 100%, so nothing is drawn
-and nothing costs money. Writes each brief, the request Codex receives (``llm/secondary.paint_request``) and the
-attached pictures to data/paint-prompts/ with an index.html (git-ignored). Use it to review prompt changes and to
-check the crop boxes of the character kit and the meme settings (``images/paint_refs.py``, ``images/memes/settings.py``).
+Runs the opening room (a visual metaphor, data art and a cheat sheet), an in-body illustration and icon, and every meme
+format GPT can paint (the famous classics, the comics, the caption meme and the paint-only formats) against the demo
+model with every painting share at 100%, so nothing is drawn and nothing costs money. Each meme is shown once: the
+brief of its first candidate, which carries the format's whole scene from the scene bible (``images/memes/scenes.py``),
+its internet name and, with ``--refs``, the original meme as a ``composition`` picture. Writes each brief, the request
+Codex receives (``llm/secondary.paint_request``) and the attached pictures to data/paint-prompts/ with an index.html
+(git-ignored). Use it to review prompt changes and to check the crop boxes of the character kit and the meme settings
+(``images/paint_refs.py``, ``images/memes/settings.py``).
 """
 
 from __future__ import annotations
@@ -26,6 +30,8 @@ from inferno_ghostwriter.demo import DRAFT, FakeLLM
 from inferno_ghostwriter.images import raster
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker
+from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, paint_name
+from inferno_ghostwriter.images.memes.generate import PAINTED_FAMILIES
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom
 from inferno_ghostwriter.images.opening.styles import STYLES
 from inferno_ghostwriter.llm.secondary import paint_request
@@ -97,22 +103,32 @@ RUNS: dict[str, list[tuple[str, Any, str]]] = {
         ("Opener: cheat sheet", opening, "cheat_sheet"),
     ],
     "body": [("In-body illustration", body, "illustration"), ("In-body icon", body, "icon")],
-    "meme": [("Meme: Nope / Yep", meme, "nope_yep"), ("Meme: the double-take blink (paint-only)", meme, "blinking")],
+    # Every format GPT may paint whole: famous, comic and caption formats plus the paint-only ones.
+    "meme": [
+        (f"Meme: {paint_name(f)} (`{f.id}`{', paint-only' if f.paint_only else ''})", meme, f.id)
+        for f in ALL_FORMATS
+        if f.paint_only or f.family in PAINTED_FAMILIES
+    ],
 }
 
 
-async def collect(settings: Settings, only: str | None) -> list[tuple[str, dict[str, Any]]]:
+async def collect(settings: Settings, only: str | None, meme_format: str | None = None) -> list[tuple[str, dict[str, Any]]]:
     out: list[tuple[str, dict[str, Any]]] = []
     for room in ROOMS:
         if only and room != only:
             continue
         for label, run, arg in RUNS[room]:
+            if room == "meme" and meme_format and arg != meme_format:
+                continue
             log: list[dict[str, Any]] = []
             token = raster.paint_log.set(log)
             try:
                 await run(settings, arg)
             finally:
                 raster.paint_log.reset(token)
+            if room == "meme":
+                # One brief per format says it all: the other candidates differ only in the demo's canned joke.
+                log = log[:1]
             out += [(f"{label} #{n}", entry) for n, entry in enumerate(log, 1)]
     return out
 
@@ -149,12 +165,16 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--refs", type=Path, help="A reference library to attach style sheets from (e.g. ../examples).")
     parser.add_argument("--only", choices=ROOMS, help="Only this room.")
+    parser.add_argument("--format", dest="meme_format", help="Only this meme format id (with or without --only meme).")
     parser.add_argument("--out", type=Path, default=ROOT / "backend" / "data" / "paint-prompts")
     args = parser.parse_args(argv)
     if args.refs is not None and not args.refs.is_dir():
         print(f"No reference library at {args.refs}", file=sys.stderr)
         return 1
-    entries = asyncio.run(collect(settings_for(args.refs), args.only))
+    if args.meme_format and args.meme_format not in {arg for _, _, arg in RUNS["meme"]}:
+        print(f"GPT does not paint a meme format called {args.meme_format!r}.", file=sys.stderr)
+        return 1
+    entries = asyncio.run(collect(settings_for(args.refs), args.only, args.meme_format))
     page = write(args.out, entries)
     for label, entry in entries:
         roles = ", ".join(role for role, _ in entry["attachments"]) or "none"

@@ -64,9 +64,14 @@ class WinnerCard(_Diagram):
 
 class Pipeline(_Diagram):
     template: Literal["pipeline"] = "pipeline"
-    steps: list[Item] = Field(min_length=3, max_length=6, description="The steps in order, left to right.")
+    steps: list[Item] = Field(min_length=3, max_length=8, description="The steps in order (3-8; seven or more are drawn as a list).")
     highlight: int | None = Field(default=None, description=HIGHLIGHT)
-    edge_labels: list[str] = Field(default_factory=list, max_length=5, description=EDGE + " One per arrow: steps minus one.")
+    edge_labels: list[str] = Field(default_factory=list, max_length=7, description=EDGE + " One per arrow: steps minus one.")
+    layout: Literal["row", "list"] = Field(
+        default="row",
+        description="'row': cards left to right (best for 3-5 steps). 'list': a numbered column, one wide row per step, "
+        "with room for a full note each (best for 6-8 steps or long notes).",
+    )
 
 
 class LayerStack(_Diagram):
@@ -110,8 +115,13 @@ class Event(Item):
 
 class Timeline(_Diagram):
     template: Literal["timeline"] = "timeline"
-    events: list[Event] = Field(min_length=3, max_length=7, description="In time order, earliest first.")
+    events: list[Event] = Field(min_length=3, max_length=8, description="In time order, earliest first (3-8; eight are drawn as a list).")
     highlight: int | None = Field(default=None, description=HIGHLIGHT)
+    layout: Literal["line", "list"] = Field(
+        default="line",
+        description="'line': cards alternating above and below a horizontal line (best for 3-6 events). 'list': a dated "
+        "column, one wide row per event, with room for a full note each (best for 7-8 events or long notes).",
+    )
 
 
 class Venn(_Diagram):
@@ -121,8 +131,104 @@ class Venn(_Diagram):
     highlight: int | None = Field(default=None, description="Set index to emphasize, or null.")
 
 
+class Outcome(Item):
+    answer: str = Field(description="The answer on the branch that leads here, 1-3 words: 'Yes', 'No', 'Under 1k rows'.")
+
+
+class Branch(Outcome):
+    children: list[Outcome] = Field(
+        default_factory=list,
+        max_length=2,
+        description="Empty when this branch ends in an outcome (its label is the recommendation). Two entries when it asks a "
+        "follow-up question (its label is that question) and each child is an outcome.",
+    )
+
+
+class DecisionTree(_Diagram):
+    template: Literal["decision_tree"] = "decision_tree"
+    question: str = Field(description="The question the reader starts from, short: 'How much data do you have?'.")
+    branches: list[Branch] = Field(min_length=2, max_length=3, description="The answers to the first question, left to right.")
+    highlight: int | None = Field(
+        default=None,
+        description="Index (0-based) of the outcome the post recommends, counting the outcomes left to right; null for none.",
+    )
+
+
+class Side(BaseModel):
+    title: str = Field(description="What this side is, 1-3 words: 'Before', 'Random folds', 'With a holdout'.")
+    points: list[Item] = Field(min_length=2, max_length=5, description="What is true on this side; the same count on both sides.")
+
+
+class BeforeAfter(_Diagram):
+    template: Literal["before_after"] = "before_after"
+    before: Side = Field(description="The old, wrong or costly way (drawn muted).")
+    after: Side = Field(description="The new, right or better way (drawn in color). Point i answers before's point i.")
+    change: str = Field(default="", description="What turns one into the other, 1-4 words on the arrow between them; empty for none.")
+
+
+class Cycle(_Diagram):
+    template: Literal["cycle"] = "cycle"
+    steps: list[Item] = Field(min_length=3, max_length=6, description="The steps of the loop in order, clockwise from the top.")
+    center: str = Field(default="", description="What the loop is or produces, 1-3 words in the middle; empty for none.")
+    highlight: int | None = Field(default=None, description=HIGHLIGHT)
+
+
+class Row(BaseModel):
+    label: str = Field(description="The criterion this row compares, 1-4 words: 'Setup time', 'Handles drift'.")
+    cells: list[str] = Field(
+        description="One short value per option, in option order (at most about 24 characters): a number, a word or two, or "
+        "exactly 'yes' / 'no' (drawn as a check or a cross)."
+    )
+
+
+class ComparisonTable(_Diagram):
+    template: Literal["comparison_table"] = "comparison_table"
+    options: list[str] = Field(min_length=2, max_length=4, description="The things compared, one column each (1-3 words).")
+    rows: list[Row] = Field(min_length=2, max_length=6, description="The criteria, one row each, the most telling first.")
+    winner: int | None = Field(default=None, description="Index (0-based) of the option the post recommends; null when none wins.")
+
+
+class Stage(Item):
+    value: float | None = Field(
+        default=None, description="How many reach this stage (same unit for every stage); null for all when the post gives no numbers."
+    )
+
+
+class Funnel(_Diagram):
+    template: Literal["funnel"] = "funnel"
+    stages: list[Stage] = Field(min_length=3, max_length=6, description="Widest (first) stage on top, narrowest last.")
+    unit: str = Field(default="", description="Unit printed after each value, e.g. '%' or ' users'; empty for none.")
+    highlight: int | None = Field(default=None, description="Stage to notice (where most is lost); null picks the biggest drop.")
+
+
+class LaneStep(BaseModel):
+    label: str = Field(description="What happens in this step, 1-3 words (about 20 characters): the cards are small.")
+    lane: int = Field(ge=0, description="Index (0-based) of the lane (who does this step).")
+
+
+class Swimlane(_Diagram):
+    template: Literal["swimlane"] = "swimlane"
+    lanes: list[str] = Field(min_length=2, max_length=4, description="Who acts, one lane each, top to bottom (1-3 words).")
+    steps: list[LaneStep] = Field(min_length=3, max_length=6, description="The steps in order; each sits in its actor's lane.")
+    highlight: int | None = Field(default=None, description=HIGHLIGHT)
+
+
 DiagramSpec = Annotated[
-    NestedRings | RadialBars | WinnerCard | Pipeline | LayerStack | HubSpoke | Matrix2x2 | Timeline | Venn,
+    NestedRings
+    | RadialBars
+    | WinnerCard
+    | Pipeline
+    | LayerStack
+    | HubSpoke
+    | Matrix2x2
+    | Timeline
+    | Venn
+    | DecisionTree
+    | BeforeAfter
+    | Cycle
+    | ComparisonTable
+    | Funnel
+    | Swimlane,
     Field(discriminator="template"),
 ]
 DIAGRAM_ADAPTER: TypeAdapter[DiagramSpec] = TypeAdapter(DiagramSpec)
@@ -144,19 +250,31 @@ def parse_diagram(data: object) -> DiagramSpec:
 __all__ = [
     "DIAGRAM_ADAPTER",
     "Axis",
+    "BeforeAfter",
+    "Branch",
+    "ComparisonTable",
+    "Cycle",
+    "DecisionTree",
     "Diagram",
     "DiagramSpec",
     "Event",
+    "Funnel",
     "Glyph",
     "HubSpoke",
     "Item",
+    "LaneStep",
     "LayerStack",
     "Matrix2x2",
     "NestedRings",
     "Option",
+    "Outcome",
     "Pipeline",
     "Point",
     "RadialBars",
+    "Row",
+    "Side",
+    "Stage",
+    "Swimlane",
     "Timeline",
     "ValueItem",
     "Venn",

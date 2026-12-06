@@ -9,7 +9,7 @@ Claude designs every image itself; code draws it, and nothing a model writes is 
 | **hero** | Opening image and thumbnail, in one of nine [styles](#opening-images) | Claude SVG, a data-art engine, a code template with Claude's words and verified data, or the meme room (16:9) |
 | **illustration** | A conceptual image or visual metaphor for a section | Claude SVG (16:9), with [library figures](#the-figure-library) where a person helps |
 | **icon** | One concept icon, or a row of 2-4, anchoring a list of steps or principles | Claude SVG |
-| **diagram** | Concepts, workflows, architectures, comparisons, decision trees | One of nine [code templates](#diagram-templates) Claude fills, or Claude SVG |
+| **diagram** | Concepts, workflows, architectures, comparisons, decision trees | One of fifteen [code templates](#diagram-templates) Claude fills, or Claude SVG |
 | **chart** | Data visualization (real numbers from the post, or labeled illustrative data) | Claude Vega-Lite spec with inline data |
 | **screenshot** | The post shows what a screen looks like (an app page, settings, a chat, an editor, a terminal) | Claude SVG: a faithful mock of that screen with the post's real content; **Replace** it with a real capture if you have one |
 | **meme** | The closing joke | One of 29 [meme formats](#memes), drawn by code from Claude's pitch |
@@ -30,7 +30,7 @@ The judge is one model setting (`image_judge`, `model:effort`, default `opus:med
 
 ### On every card
 
-Every image has the same calm action bar (`ImageCard.tsx`) and the same ideas board (`ImageRoomDialog.tsx`). The primary row is **Ideas**, **Redraw** (with the *Redraw options* caret), **Edit** and **Versions (N)** (once there is more than one picture); everything else lives in the **More** menu (`Menu` in `components/ui.tsx`: arrow keys, Home/End, Esc returns focus to the button, theme tokens only), so the row never wraps on a phone. More holds *Next idea*, *Words*, the chart-data switch, *Rerun code* (hands-on), *Replace*, *Builds on*, *Caption*, *View full size* (a lightbox), *Download PNG*, *Download SVG* (only when the image has an SVG source: Claude SVG, a diagram template or an SVG opener; `GET /api/images/{id}/svg`, `ImageOut.has_svg`), *Move up* / *Move down* and *Remove image*. Every item carries its hint as visible text, so nothing important is tooltip-only on touch screens. The notes under the picture (why the judge picked it, what the last redraw tried, the style reference, the shape, sources) are folded into an **About this image** disclosure.
+Every image has the same calm action bar (`ImageCard.tsx`) and the same ideas board (`ImageRoomDialog.tsx`). The primary row is **Ideas**, **Redraw** (with the *Redraw options* caret), **Edit** and **Versions (N)** (once there is more than one picture); everything else lives in the **More** menu (`Menu` in `components/ui.tsx`: arrow keys, Home/End, Esc returns focus to the button, theme tokens only), so the row never wraps on a phone. More holds *Next idea*, *Words*, **Source** (see and edit what made the picture: [Source, Freeform and your own colours](#source-freeform-and-your-own-colours)), the chart-data switch, *Rerun code* (hands-on), *Replace*, *Builds on*, *Caption*, *View full size* (a lightbox), *Download PNG*, *Download SVG* (only when the image has an SVG source: Claude SVG, a diagram template, an SVG opener or an SVG you uploaded; `GET /api/images/{id}/svg`, `ImageOut.has_svg`), *Download chart spec* (a chart's Vega-Lite spec with its colours and fonts, `GET /api/images/{id}/source/file`), *Move up* / *Move down* and *Remove image*. Every item carries its hint as visible text, so nothing important is tooltip-only on touch screens. The notes under the picture (why the judge picked it, what the last redraw tried, the style reference, the shape, Freeform, its own colours, the colours you asked to keep, sources) are folded into an **About this image** disclosure.
 
 - **Remove image** (`DELETE /api/images/{id}`) takes the placeholder out of the text as an `image` revision and drops the slot; the revision keeps the image's row and slot (`removed_image`), and its files stay, so the card's Undo (or restoring that revision) brings it back exactly. The opening image and the closing meme cannot be removed. Later images that built on it stop building on it.
 - **Move up / Move down** (`POST /api/images/{id}/move`, `{direction}`) moves the placeholder to the previous or next safe break (`writer/add_image.move_placeholder`: never right after a heading, another image, a lead-in or a code block that has its own picture, and never past the opening image or the meme) as an `image` revision, so Undo works. A hands-on data viz stays under its code.
@@ -43,7 +43,7 @@ Every image has the same calm action bar (`ImageCard.tsx`) and the same ideas bo
   - The board **stays open** while a round or a format runs: a spinner says what is running and the new pitches appear on the same board. Every pick and round says what it costs (a picked meme: no model call; a picked idea: one design call; a new round: a pitch call, the candidates and the judge).
   - New rounds are **added** to the board (`images/board.py`, `batch`), never swapped in, so an index you see keeps its idea. The board holds 18; when full, the oldest ideas nobody drew make room.
 - **Finalists** swap the picture with no call to Claude.
-- **Redraw** is one click: the same idea, drawn better ([Redraw that improves](#redraw-that-improves)). The caret beside it opens **Redraw options**: quick steers, your own note, *Experiment with…* (pin colours, cast, staging, medium), *Critique first*, *Who makes it*, **Compare models** and the **style reference** (*make it like this*: `POST`/`DELETE /api/images/{id}/reference`, `ProjectImage.reference`, `ImageOut.reference_url`; the designer and the judge see it on every later draw; it steers the look, never the content). Remix is folded into Redraw options.
+- **Redraw** is one click: the same idea, drawn better ([Redraw that improves](#redraw-that-improves)). The caret beside it opens **Redraw options**: quick steers, your own note, *Experiment with…* (pin colours, cast, staging, medium), *Critique first*, *Who makes it*, **Compare models** and the **style reference** (*make it like this*: `POST`/`DELETE /api/images/{id}/reference`, `ProjectImage.reference`, `ImageOut.reference_url`; the designer and the judge see it on every later draw; it steers the look, never the content), **Freeform** and **Colors for this image** ([below](#source-freeform-and-your-own-colours)). Remix is folded into Redraw options. A steer or an edit instruction can be up to 2,000 characters.
 - **Undo** appears after any new version (a redraw, edit, pick, finalist swap, restore, upload or words change) and brings back the version that was on show before (`revert`, no model call). There is one restore path: *Versions* marks the version on show (`ImageHistoryOut.current`) and every restore offers the same Undo.
 - **Edit** changes the picture on show by instruction ("make the arrows orange"); the rest stays, and so do earlier edits (an edit of an edit never goes back to the original).
 - **Words** retypes the text of a code-drawn image (memes, opening templates; `PUT /api/images/{id}/words`) with no call to Claude. Numbers and sources cannot be changed this way.
@@ -58,7 +58,7 @@ The opening image sits right under the title and is also the post's thumbnail. I
 | Style | What it is | Built by | Suits |
 | --- | --- | --- | --- |
 | **Visual metaphor** (`editorial`) | The post's core mechanism acted out as one physical scene: marketing spend as coins through a plinko board into channel buckets | Claude SVG (linted, snapped to the scheme), library figures where a person helps | every post (always in the running) |
-| **Data art** (`data_art`) | Abstract and beautiful: flowing lines, particle fields, soft networks. Never literal objects; the subject shows only in structure, rhythm and colour, and it shows no numbers | A [data-art engine](#data-art-engines): Claude picks the engine and its dials | every post, best for data science, ML, analytics and finance |
+| **Data art** (`data_art`) | Colourful art made only of data marks, shaped like the topic: a skyline whose buildings are bars, a pie chart as a wheel of colour, a time series as a sea of waves, sparkles gathering into a silhouette. Never a drawn object, a character or clip art, and it shows no numbers | A [data-art engine](#data-art-engines): Claude picks the engine and its dials, code draws three takes for the judge | every post, best for data science, ML, analytics and finance |
 | **Opening meme** (`meme`) | A joke that sets up the tension the post resolves; with the closing meme it makes a *meme sandwich* | The meme room | opinion, lessons learned, listicles, joke openers; humor 3+ |
 | **Cheat sheet** (`cheat_sheet`) | 4-9 numbered tiles: the steps, rules or commands a reader would save | Code template | how-to, tutorial, listicle |
 | **Data story chart** (`data_chart`) | One factual chart that makes a big point | Code templates + verified data | case study, comparison, explainer, news peg, surprising number |
@@ -71,7 +71,7 @@ Choose a style per post (*Opening image* on the new-post form and in *Edit brief
 
 **How one is made.** On Auto, Claude pitches six concepts across at least three styles, **at least two open visual metaphors and one data art**, so imaginative ideas always compete with literal ones (a pitch that misses the mix is sent back once); with a style chosen it pitches four in that style. The room is told the styles of the author's last three openings. Data styles research the winning claim's numbers with web search (`opening_max_searches`, default 4). Code-drawn styles get their words and data from Claude (`OpeningBuild`) and are laid out in code. An opening meme goes to the meme room with the winning premise as its brief. A build that fails validation is retried once with the problems quoted. A concept that cannot be built (no verifiable numbers, a drawing that fails twice) gives way to the next best one, up to three; the last resort is a visual metaphor, and the card says which style was tried first (`fallback_from`).
 
-**Data art stays abstract** in four places: the style's rules (`SVG_RULES`), the pitching prompt, a check on the pitch (`room.literal_objects` sends a pitch that names coins, dice, people and the like back once), and the judge.
+**Data art is built only from data marks.** The rule: shapes are made of points, sparkles, bars, lines, waves and slices; a recognizable silhouette made of those marks is welcome (a skyline of bars, a face traced in sparkles); a drawn object, a character, an icon or clip art is not. It is kept in five places: the pitching prompt (`opening_ideas.md`, with a topic-to-engine table), a check on the pitch (`room.literal_objects`: an object is fine only when the same sentence builds it from marks, and icons, logos, clip art, cartoons, people and hands never are; a pitch that fails is sent back once), the engines themselves (they can draw nothing but marks), the painter's brief (the `glow` look) and the judge (`KIND_CRITERIA["data_art"]`, which also marks down a muddy or one-hue piece). A data-art pitch names its `engine` (`OpeningConcept.engine`), so the pitch and the build agree.
 
 ### Facts
 
@@ -99,14 +99,33 @@ Opening charts are drawn by code too (not Vega-Lite), so scales, labels and colo
 
 ### Data-art engines
 
-`images/art/` holds deterministic generative engines that Claude only parameterizes: it picks one of `ENGINES` (`network_mesh`, `fan_streams`, `fluid_ribbons`, `radial_digits`, `particle_wave`, `glow_candles`, `rings`) and fills a `DataArtSpec` (`prompts/opening_build_art.md`); `render_art` draws it as layered SVG (glows, depth of field, gradients) in the scheme's colours. The same spec and scheme always give the same picture, the focal structure sits in the crop band, and the credit names provider `claude-art`. An edit changes the spec, not freehand SVG.
+`images/art/` holds deterministic generative engines that Claude only parameterizes: it picks one of `ENGINES` and fills a `DataArtSpec` (`prompts/opening_build_art.md`); `render_art` draws it as layered SVG (glows, depth of field, gradients). The same spec and scheme always give the same picture, the focal structure sits in the crop band, and the credit names provider `claude-art`. An edit changes the spec, not freehand SVG.
 
-The dials (`DataArtSpec`): `engine`, `seed`, `density`, `energy`, `focus` (wide: 0 puts the focal structure near the left edge, 1 near the right), `inputs`/`outputs` (real counts from the post; each engine line says what it counts: bundles, vortices, arms, strands, series, hubs, rings), `background` (`dark` or `light`, both real options), and two that make a piece read at thumbnail size:
+Six engines are **topic-shaped** (`art.TOPIC`): their marks are a kind of chart or a silhouette, so the piece hints at what the post is about. They come first in every menu.
 
-- `accent` (default 0.4): one element that breaks the pattern in the hottest colour at the focus. Every engine draws it its own way: one strand carried across the field (`fan_streams`), the ribbon nearest the main vortex (`fluid_ribbons`), a few whole rays (`radial_digits`), a spike in one wave (`particle_wave`), a breakout run of candles (`glow_candles`), a lit path (`network_mesh`), a slice lifted out of the wheel (`rings`).
+| Engine | The picture | Suits |
+| --- | --- | --- |
+| `bar_city` | A skyline at night whose buildings are the bars of a bar chart, in three layers of depth, mirrored in water; the accent is one tower with a beacon | rankings, comparisons, benchmarks, growth |
+| `color_wheel` | A pie chart as a wheel of every colour, each slice a fan of slivers; the accent pulls the biggest slice out | shares, segments, categories, cycles |
+| `wave_field` | A time series as a sea of layered ridgelines, cool far away and hot in front; the accent is one rogue wave | trends, forecasting, seasonality, drift |
+| `constellation` | Streams of sparkles gathering into a silhouette traced only in points and fine lines (`shape`) | AI, ideas, search, trade-offs, anything with a clear emblem |
+| `scatter_bloom` | A scatter plot in bloom: clusters of points, each its own colour; the accent is one ringed outlier | clustering, embeddings, segmentation, anomalies |
+| `flow_map` | One source branching again and again into many ends as ribbons of threads; the accent lights one route | pipelines, agents, decision paths, lineage |
+
+The others draw structure with no topic shape: `fan_streams`, `fluid_ribbons`, `radial_digits`, `particle_wave`, `glow_candles`, and `network_mesh` (the weaker one, listed last). `rings` was reworked into `color_wheel`; a stored piece that names it still draws (`art.LEGACY_ENGINES`).
+
+**Silhouettes** (`images/art/masks.py`): `robot_face`, `brain`, `rocket`, `magnifier`, `tree`, `balance`, `funnel`, `globe`, `lightbulb`, `heart`. A mask is geometry only (closed outlines, inner strokes, hot spots) inside a unit square. The `constellation` engine samples it into points (`edge_points`, `stroke_points`, `fill_points`) and draws only those marks, never the outline as an icon. A piece whose spec names no shape takes the one its concept's words name (`masks.for_text`). Add a mask as a function that returns a `Mask` and list it in `MASKS`.
+
+**Colour** (`canvas.ArtPalette`): data art is rich in colour on purpose. A piece uses its scheme's whole ramp plus a partner ramp (`Scheme.partner`: viridis beside inferno or magma, inferno beside viridis) and an accent that is the partner colour furthest from everything the main ramp shows, so the focal element truly contrasts. `hue()` walks up one ramp and down the other, which makes a full colour wheel out of the house palettes. The `colour` dial picks the treatment: `auto`/`duo` (two families), `turbo` (a loud full spectrum), `plasma` (violet, pink and yellow beside green) or `ramp` (the post's one family). `plasma` and `turbo` are in `palettes.ART_RAMPS` and exist **only for data art**: they are not schemes, so the rotation, charts, diagrams and SVG snapping never use them (tested). A brand palette always stays alone (`ramp`).
+
+The dials (`DataArtSpec`): `engine`, `shape` (a silhouette, `constellation` only), `colour`, `seed`, `density`, `energy`, `focus` (wide: 0 puts the focal structure near the left edge, 1 near the right), `inputs`/`outputs` (real counts from the post; each engine line says what it counts: slices, series, clusters, branches, bundles, vortices, arms, strands, hubs, rings), `background` (`dark` or `light`, both real options), and two that make a piece read at thumbnail size:
+
+- `accent` (default 0.4): one element that breaks the pattern in the contrast colour at the focus. Every engine draws it its own way: a tower with a beacon (`bar_city`), a slice pulled out of the wheel (`color_wheel`), a rogue wave (`wave_field`), the silhouette's hot spots (`constellation`), a ringed outlier (`scatter_bloom`), one lit route (`flow_map`), one strand carried across the field (`fan_streams`), the ribbon nearest the main vortex (`fluid_ribbons`), a few whole rays (`radial_digits`), a spike in one wave (`particle_wave`), a breakout run of candles (`glow_candles`), a lit path (`network_mesh`).
 - `contrast` (default 0.5): how hard the focus stands out; code lays a spotlight over the finished piece (`canvas.spotlight`) that lights the focus and lets the edges fall into the background.
 
-The prompt describes each engine's look, the dials that matter for it and a striking setting, calibrates every dial and shows three worked specs. A judge's fix or a redraw critique ("too busy", "nothing stands out", "too dark") is turned into dial targets by code first (`art/tune.py`: `dial_changes`, worded into the prompt by `describe`, and `enforce` moves a dial the new spec left behind when the engine stayed). Alt text says what the piece is of (the concept's takeaway) and, once judged, what it reads as (`room.art_alt`).
+**Three takes, one call.** When the opening room builds a data-art concept for the judge, the one model call sets the dials and code draws three takes of them (`art.variants`, `room.ART_VARIANTS`): the spec as given, another seed with the focus mirrored, and another seed in the other colour treatment (on the other surface when the spec named one). The picture judge sees all three as candidates and the best one stands; the finalists show each concept's best take first. A redraw, an edit and a judge's fix draw one take.
+
+The prompt describes each engine's look, the dials that matter for it and a striking setting, has a topic-to-engine table, calibrates every dial and shows four worked specs. A judge's fix or a redraw critique ("too busy", "nothing stands out", "too dark") is turned into dial targets by code first (`art/tune.py`: `dial_changes`, worded into the prompt by `describe`, and `enforce` moves a dial the new spec left behind when the engine stayed). Alt text says what the piece is of (the concept's takeaway) and, once judged, what it reads as (`room.art_alt`).
 
 ### Meme sandwich
 
@@ -118,9 +137,52 @@ Choosing **Opening meme** (or Auto picking one) opens the post with a meme as we
 
 For each draw Claude reads the text around the image, the author's *Images & Captions* guidance from the voice profile and the post's brand kit, then returns a structured design: SVG markup, a chart spec or a filled diagram template, plus alt text and a caption in the author's caption style (`prompts/image_system.md`).
 
+A code-drawn **illustration** may carry up to four short teaching callouts (1-4 words each, on a pill or beside a leader line that touches what it names) when naming the parts makes the idea land; it never carries a headline or a sentence. A painted illustration still has no words in the picture.
+
+### What the picture has to deliver
+
+The planner writes each image's brief before the text exists, so the brief is a guess at what the section will say. Once the draft is written, one batched low-effort call (`images/briefs.py`, `ImageBriefs`, `prompts/image_briefs.md`, `Settings.effort_image_briefs`, task `image briefs`) reads every in-body slot where it sits in the finished post and says:
+
+| Field | What it is |
+| --- | --- |
+| `claim` | The one thing a reader should understand from the picture alone, as a full sentence that states a point |
+| `parts` | The 2-8 named things the picture must show, in the post's own words and order |
+| `relation` | How the parts relate: `sequence`, `hierarchy`, `comparison`, `cause`, `decision`, `cycle`, `tradeoff`, `composition` or `quantity` |
+| `anchor` | The passage it serves, copied from the post (a made-up one is dropped, like a pitch's anchor) |
+
+It is stored on `ProjectImage.brief_detail` with the brief it was read for, so a brief the author rewrites later is never contradicted by an old claim (`briefs.detail_for`). The call never fails a post: on an error the planned briefs stand, as before. *Add image* gets the same fields from its own placement call (no extra call). The opening image, the closing meme and Real-data charts have their own rooms and get none.
+
+Every step of the room then works from it:
+
+- **Pitch** (`image_ideas.md`): the room is told the claim, the parts and the relation, and which diagram templates were built for that relation.
+- **The relation picks the template** (`briefs.RELATION_TEMPLATES`, `body.settle_templates`): a diagram idea that named no template takes the first one built for the relation that no other idea uses, and a slot drawn straight from its brief uses the relation's first template. With no relation, or none left, the idea is drawn freehand as before.
+- **Candidates differ** (`body.spread`): the ideas drawn are one of each kind and template before a second of any, so the judge compares a tree with a table or a diagram with a chart, not one diagram twice.
+- **Two layouts from one fill** (`diagrams.variants`, `BodyRoom.with_layouts`): a filled pipeline or timeline is also drawn as a list, a funnel with numbers as radial bars, a layer stack as nested rings. Code draws the second layout from the same fill with no model call, and both are judged; the finalist strip says which layout each is.
+- **Judge** (`judge.py`): pitches for a diagram or chart are ranked on story fit 0.5, clarity 0.4, surprise 0.1 (every other pitch keeps 0.4 / 0.35 / 0.25). The picture judge scores `concept_fit` (does what the picture reads as deliver the claim?), which is 40% of the total for a diagram, illustration or chart. A winner whose `concept_fit` is below 7 is always rebuilt with the judge's fix, whatever its overall score, and the second look keeps the rebuilt picture only if it is better. A diagram is judged first on whether it is the right structure for the idea and whether a skim reader learns the point from the picture alone. An image with no stored claim is judged against its planned purpose.
+
 ### Diagram templates
 
-`images/diagrams/` draws diagrams in code, in the clean style of the author's own diagrams: `pipeline`, `layer_stack`, `hub_spoke`, `matrix_2x2`, `timeline`, `venn`, `nested_rings`, `radial_bars`, `winner_card`. A diagram idea names a `template`; Claude fills a typed `DiagramDesign` (`prompts/image_diagram.md`) and code lays it out and fits the text, in the post's scheme (provider `claude-diagram`). An edit changes the filled spec. A diagram idea with no template is drawn as Claude SVG.
+`images/diagrams/` draws diagrams in code, in the clean style of the author's own diagrams. A diagram idea names a `template`; Claude fills a typed `DiagramDesign` (`prompts/image_diagram.md`) and code lays it out and fits the text, in the post's scheme (provider `claude-diagram`). An edit changes the filled spec. A diagram idea with no template is drawn as Claude SVG.
+
+| Template | Shows (relation) | Holds |
+| --- | --- | --- |
+| `pipeline` | sequence, cause | 3-8 steps; 7-8 (or `layout: list`) are drawn as a numbered list |
+| `timeline` | sequence | 3-8 events; 8 (or `layout: list`) are drawn as a dated list |
+| `swimlane` | sequence, with who does each step | 2-4 lanes, 3-6 steps |
+| `layer_stack` | hierarchy | 3-6 layers |
+| `nested_rings` | hierarchy, composition | 2-6 rings |
+| `hub_spoke` | composition | a hub and 3-8 spokes |
+| `venn` | composition | 2-3 sets and their overlap |
+| `comparison_table` | comparison | 2-4 options on 2-6 criteria, optional winner; `yes`/`no` cells become check and cross badges |
+| `before_after` | comparison, cause, tradeoff | two sides of 2-5 matching points and what changed |
+| `winner_card` | comparison | 3-5 options, one wins |
+| `decision_tree` | decision | one question, 2-3 answers, each an outcome or one follow-up question (up to 6 outcomes) |
+| `matrix_2x2` | tradeoff, decision | two axes, four quadrants, up to 8 points |
+| `cycle` | cycle | 3-6 steps around a ring, what the loop is in the middle |
+| `funnel` | quantity, sequence | 3-6 stages, with or without numbers (with numbers: the share kept at each stage, the biggest drop called out) |
+| `radial_bars` | quantity | 3-7 values |
+
+`decision_tree`, `before_after`, `cycle`, `comparison_table`, `funnel` and `swimlane` live in `images/diagrams/flows.py` with the list layouts; the first nine are in `templates.py`, which also holds the catalog. A board is 1400 px wide; a template whose height follows its content (a table's rows, a swimlane's lanes, a list's steps, a tree with a second question) says so through `Template.height_of`, read with `Template.height_for(spec)`. `Template.fits` names the relations a template shows, and the menu Claude reads prints them (`Shows: ...`).
 
 Each template's catalog entry says when to use it and what it looks like (`Template.looks`), and the prompt asks for a rich fill: 4-6 items with parallel labels and a specific note each, a `highlight` always set, and a one-line `takeaway` (a full claim, not a label), with worked good and weak fills. Two optional fields draw more: `takeaway` grows the board by `TAKEAWAY_H` and sits under the drawing in a tinted band (`board.takeaway_band`), and `edge_labels` put words on a pipeline's arrows or a hub's spokes (what moves, how often). Everything is fitted with Pillow like the rest of the text.
 
@@ -129,8 +191,15 @@ Each template's catalog entry says when to use it and what it looks like (`Templ
 `images/figures/` is a small library of polished figures that Claude-authored SVG places with `<use href="#fig-...">`, so people in illustrations and visual metaphors are never freehand:
 
 - Styles: `bean` (flat rounded people for editorial scenes), `line` (line-art people with expressive faces, outfits and hair, for memes) and `dog` (a four-legged cartoon dog in a natural fur colour with a floppy ear, snout, collar and tail; it stands on four legs for standing, walking, pointing and looking back, and sits up with its front paws free for the poses that need a paw). Older designs that name the retired `ghost` or `robot` styles still draw: those ids are read as the `bean` figure in the same pose (`figures.LEGACY_STYLES`).
-- Eleven poses (standing, pointing, looking back, sweating, flashlight, at a laptop, shrug, arms crossed, nope, yep, walking) and named expressions, including `cool` (sunglasses).
-- A figure id reads `fig-<style>-<pose>[-<expression>][-<outfit>][-<hair>][-left]`; `catalog_text` is the menu a drawing prompt reads, and `inject` adds the symbols after lint, so the figures keep their natural colours while the rest is snapped to the scheme.
+- Nineteen poses (`figures/poses.py`): standing, pointing, looking back, sweating, flashlight, at a laptop, shrug, arms crossed, nope, yep, walking, and the ones a meme needs to be acted out: `sitting` (on a stool the figure brings with it), `sitting_at_table` (forearms on a small table; the `table` anchor is its top), `floating`, `reaching`, `facepalm`, `holding`, `presenting` and `arms_up`. The dog really sits up for the seated and paw poses.
+- Twenty-three expressions (`figures/faces.py`), each its own drawing: besides the basics, `blank_stare`, `frozen_smile` (teeth, wide eyes, sweat), `glare`, `hopeful`, `deadpan`, `unbothered` (the "this is fine" face), `puzzled`, `worried`, `thinking`, `glad`, `love` and `cool` (sunglasses). The dog's eyes and mouth follow the expression too.
+- **Worn and held** (`figures/extras.py`), on people and dogs alike. Accessories: `sunglasses`, `glasses`, `bowler`, `party_hat`, `crown`, `bow`, `scarf`, `hood`, `beard`, `space_suit` (suit and bubble helmet). Props in the front hand: `mug`, `sign`, `phone`, `cloth`. A dog wears an outfit as a knitted coat.
+- **Framing**: `crop` `bust` (head and shoulders) or `waist` (waist up) makes the symbol's viewBox that part of the figure, so a panel can hold a close-up (the rest of the body hangs below for the panel to clip); `gaze` `front` looks at the camera; `view` `three_quarter` turns a line figure's body the way it faces; `bare` leaves out the figure's own stool, table and ground shadow so a scene can seat it on its own furniture.
+- A figure id reads `fig-<style>-<pose>[-<expression>][-<outfit>][-<hair>][-<accessory>][-<prop>][-<crop>][-front][-turned][-bare][-left][-<tag>]`; `catalog_text` is the menu a drawing prompt reads, and `inject` adds the symbols after lint, so the figures keep their natural colours while the rest is snapped to the scheme.
+
+**How memes act with it.** `memes/cast.py` maps the meme vocabulary one to one onto these figures: every cast expression and pose has its own drawing (they used to share a handful), and `cast.draw` draws all of a pick (expression, pose, accessory, prop, close-up, gaze). `ROLE_LOOKS` dresses a role like the original meme's character (outfit, hair, shirt, skin), each role's default accessory lives in `stagings.ROLES` (the bowler of *This is fine*, the beard of *Nope / Yep*, the scarf of the four-step plan, the glasses of *Is this a...?*, the space suits of *Always has been*), and a dog cast in a role keeps the role's colours as its coat and wears the same accessory. Each classic in `memes/stagings.py` copies the original's composition and camera: close-ups for *Right? Right?*, *Nope / Yep*, *Panik / Kalm* and the bell curve's portraits, a thigh-up trio for *Distracted*, a seated debater behind a folding table for *Change my mind*, the dog in its armchair beside the round table and mug for *This is fine*, two suited astronauts over the Earth for *Always has been*. Backdrops are code (`images/kit/props.py`: `lakeside`, `campus`, `warehouse`, `lair`, `earth`, the armchair and round table, next to the older ones) or, with the Cartoon Character Kit on the machine, its painted tiles.
+
+**Restaging by beat.** A classic's beats are listed in `stagings.BEATS` (one per panel or moment, with who is in it and how they act). An *Edit* or a judge's fix (`MemeStagingEdit`, `prompts/meme_restage.md`) may change a role's `pose`, `expression`, `accessory` and `prop`: a `CastPick` with `beat` 0 recasts the role for the whole meme, one with `beat` N changes only that beat ("in the last panel she holds a phone"). `stagings.cast_overrides` turns the picks into what the stagings read, and `pin_beats` spreads a whole-meme change of expression or pose over every beat, so "make the dog look worried" works without naming one. Words, the layout and the camera stay the format's.
 
 **Who plays the characters** (`images/casting.py`, code rolls, not the model): in code-drawn images, people about 75% of the time and dogs 25%, one kind per meme, re-rolled on each redraw. The figure library draws only people and dogs: no ghosts, robots, mascots or other creatures, even if a visual style or brand motif mentions one. Paintings have a wider house cast (mostly people, now and then a dog, cat or robot; see [Painting with ChatGPT](#painting-with-chatgpt)). The author can ask for people or dogs (a *Redraw options* cast pin, an image note that names them, or a `cast:` preference in Priorities); an older ghost or robot ask is ignored. A random redraw cast twist follows the same 75/25 split (`remix.RANDOM_CAST`). Real people's likenesses and other creators' characters are never drawn. `tests/unit/test_casting.py` checks that no prompt, figure menu, code-drawn meme format brief or cast tweak offers a ghost or robot, and that no painting look or paint-only format offers a ghost unasked.
 
@@ -189,18 +258,18 @@ It is always `none` while running code is off or the post has no code (`include_
 
 ## Memes
 
-The meme is the last thing a reader sees and the thing they share. `images/memes/` holds the catalog (`formats.py`, 29 formats drawn by code plus 8 that only GPT paints), the room (`generate.py`), the stagings, the cast and the composer. With ChatGPT signed in most memes are painted whole instead, words included; see [Painting with ChatGPT](#painting-with-chatgpt).
+The meme is the last thing a reader sees and the thing they share. `images/memes/` holds the catalog (`formats.py`, 29 formats drawn by code plus 8 that only GPT paints), the [scene bible](#the-scene-bible-and-the-homage-rule) (`scenes.py`: what each original shows and why its joke works), the room (`generate.py`), the stagings, the cast and the composer. With ChatGPT signed in most memes are painted whole instead, words included; see [Painting with ChatGPT](#painting-with-chatgpt).
 
-1. **Writers' room** (`prompts/meme_ideas.md`, effort `effort_meme_ideas`, default high). Claude reads the whole post (a very long post keeps its opening and its ending), the plan's closing joke, running jokes and key concepts, the humor dial and the voice profile's *Humor* section, then pitches six or more concepts across format families, each with the final words for every slot, chart data where the format needs it, a caption and its anchor. The room is told which formats the author's last memes used and the post's [formula](formulas.md#the-closing-meme), because the meme lands straight after the closer: it must add a beat, not repeat it.
-2. **Draw** (no drawing call). Every format is drawn by code from the pitch. The famous formats and comics are staged in `stagings.py` (`STAGINGS`, `ROLES`): the panels, framing, who stands where and each beat's pose and expression are fixed, so *Right? Right?* is always the two-shot, the hopeful close-up, the blank stare and the frozen smile. Claude only casts the roles (`MemeConcept.cast`) and, for comics, picks each panel (`PanelPick`). The cast is drawn with the figure library (`memes/cast.py`): people in clean line art, dressed the way the original meme dresses that role (the plaid shirt and the red dress of *Distracted*, the orange puffer jacket of *Nope / Yep*), or a four-legged dog (25% of memes). Older meme states that cast a ghost, robot or cat draw a person in that role. Backdrops come from the [Cartoon Character Kit](#the-cartoon-character-kit) when it is on the machine, else from code (`images/kit/props.py`).
+1. **Writers' room** (`prompts/meme_ideas.md`, effort `effort_meme_ideas`, default high). Claude reads the whole post (a very long post keeps its opening and its ending), the plan's closing joke, running jokes and key concepts, the humor dial and the voice profile's *Humor* section, then pitches six or more concepts across format families, each with the final words for every slot, chart data where the format needs it, a caption and its anchor. The room is told which formats the author's last memes used and the post's [formula](formulas.md#the-closing-meme), because the meme lands straight after the closer: it must add a beat, not repeat it. Every format in the menu says why its joke works and what a remix may change, and a famous-format pitch names its one `remix` (or none).
+2. **Draw** (no drawing call). Every format is drawn by code from the pitch. The famous formats and comics are staged in `stagings.py` (`STAGINGS`, `ROLES`): the panels, framing, who stands where and each beat's pose and expression are fixed, so *Right? Right?* is always the two-shot, the hopeful close-up, the blank stare and the frozen smile. Claude only casts the roles (`MemeConcept.cast`) and, for comics, picks each panel (`PanelPick`). The cast is drawn with the figure library (`memes/cast.py`): people in clean line art, dressed the way the original meme dresses that role (the plaid shirt and the red dress of *Distracted*, the orange puffer jacket of *Nope / Yep*), or a four-legged dog. A famous format keeps its original's cast (`generate.FIXED_CAST`: people, and the dog of *This is fine*), so only comics and the caption meme roll people or a dog (25% dogs); the author can still ask for another cast. Older meme states that cast a ghost, robot or cat draw a person in that role. Backdrops come from the [Cartoon Character Kit](#the-cartoon-character-kit) when it is on the machine, else from code (`images/kit/props.py`).
 3. **Compose** (`compose.py`). Code draws the layout, panel frames, speech bubbles, charts and chrome in the meme's scheme, and typesets every string with Pillow in the bundled fonts: each one sized to the largest font that fits its box, parallel slots sharing one size. Text cannot overflow.
-4. **Judge and refine**: the shared [room](#one-room-for-every-image), with the original meme from the reference library beside each candidate; the finalists' fixes are applied by restaging (`MemeStagingEdit`, `prompts/meme_restage.md`).
+4. **Judge and refine**: the shared [room](#one-room-for-every-image), with the original meme from the reference library beside each candidate and the original's written scene as a fidelity checklist (`scenes.checklist`), so a famous format is checked even when the library has no picture of it; the finalists' fixes are applied by restaging (`MemeStagingEdit`, `prompts/meme_restage.md`), and the before-and-after judge sees the same original and checklist, so a fix that looks nicer but reads less like the original is not kept.
 
 If a pitch still cannot be drawn, the meme becomes the best other pitch, and only then a classic top/bottom caption meme over a reacting person; the card says which format could not be drawn (`fallback_from`).
 
 | Family | Formats |
 | --- | --- |
-| Famous formats, staged with our own cast | Nope / Yep, pointing twins, distracted, expanding brain, This is fine (one or two panels), two buttons, midwit bell curve, four-step plan, **Right? Right?**, always has been, change my mind, shocked strip, is this a...?, Panik / Kalm / Panik, running-away balloon |
+| Famous formats, staged as their originals | Nope / Yep, pointing twins, distracted, expanding brain, This is fine (one or two panels), two buttons, midwit bell curve, four-step plan, **Right? Right?**, always has been, change my mind, shocked strip, is this a...?, Panik / Kalm / Panik, running-away balloon |
 | Chart jokes | joke pie, terrible 3D exploded pie, deadpan bar chart, labeled map, spurious correlation, Venn diagram |
 | Comics | three-panel strip, four-panel grid |
 | Fake artifacts | team chat thread, terminal session, Nutrition Facts label, alignment chart |
@@ -209,7 +278,34 @@ If a pitch still cannot be drawn, the meme becomes the best other pitch, and onl
 
 Chart jokes are captioned *(data: entirely made up)*. The meme's state (`ProjectImage.spec`, version 2: concepts, chosen, tried, format, build, scheme) keeps every pitch, so Redraw draws the same joke again, *Words* retypes it with no model call, and *Edit* restages it.
 
-**Adding a format:** add a `MemeFormat` to `FORMATS` in `formats.py` (text slots with boxes and character limits, `groups` for slots that share a size). A famous format gets a staging function in `stagings.py` (`STAGINGS`, its roles in `ROLES`, `signature` beats and `fit_tags`), its role outfits in `cast.ROLE_LOOKS`, and its original in `references.MEME_REFERENCES`. If the template draws anything (frames, charts, chrome), add a scene function to `SCENES` in `compose.py`. Add canned words to `DEMO_MEME_TEXTS` in `demo.py`; the tests render every format.
+### The scene bible and the homage rule
+
+A famous meme only works when the reader knows the picture at a glance, so `images/memes/scenes.py` describes every original once (`SCENES`, one `FormatScene` per format) and everyone who touches a meme reads the same text:
+
+| Part of the scene | What it holds |
+| --- | --- |
+| `internet_name`, `source` | the name the internet knows it by (*Drake Hotline Bling*, *Distracted Boyfriend*) and what kind of picture the original is |
+| `setting`, `light` | the place, what is behind the cast, where the light comes from |
+| `players` | each role's wardrobe, hair, build and props, in prose; role names match `stagings.ROLES` |
+| `beats` | one per panel or moment: the camera (framing and angle), then where each role stands, which way the body turns, where the eyes go, the pose and the face, and where the words sit |
+| `why_it_works` | the joke's logic, so a pitch that does not run on it picks another format |
+| `may_change`, `must_keep` | what a remix may touch and what it never may |
+| `common_failures` | how a recreation usually goes wrong |
+
+Charts, fake artifacts and the free-form comics have no single original: they carry only `why_it_works` and the remix rule.
+
+| Who | Gets | From |
+| --- | --- | --- |
+| Writers' room | why it works and the remix rule on every menu line; a pitch fills `MemeConcept.remix` | `scenes.writers`, `formats.menu` |
+| Painter (GPT) | the meme's internet name, the original's setting, light and cast, every beat's camera and staging, what must stay and how it fails, then the joke, the remix and the quoted words | `generate.paint_prompt` (`scenes.look`, `scenes.staging`, `scenes.guard`) |
+| Edit and restage calls | the same scene in the format's spec | `formats.build_spec` (`scenes.brief`) |
+| Judge | the fidelity checklist, with or without a reference picture | `scenes.checklist` |
+
+**The homage rule** (`images/likeness.py`). A famous format is painted as a clearly stylized cartoon homage of its original's cast: the same wardrobe, hair, build, pose and expression, never photoreal, never a traced copy, no logos. That one sentence (`likeness.HOMAGE`) is the *Rules* line of a famous meme's brief, part of the writers' room's system prompt and of the painted-medium note, and `casting.homage_cast_line` replaces the house-cast *Characters* line (the house roll of a dog, cat or robot would contradict the scene). Everything that is not a famous meme (comics, the caption meme, every illustration, opener and icon) keeps the old rule, `likeness.OWN_CAST`: our own cast, no real person's likeness and nobody else's character. Remixes stay small: one change, inside the format's `may_change`.
+
+**When the painter says no.** A homage brief that is not painted (refused, or failed for any reason short of running out of time: `generate.RETRY_WITHIN`) is tried once more from the description alone (`paint_prompt(named=False)`): the same setting, staging and words, with no meme name, no source line, no original attached and our own cast. Only if that fails too does code draw the same pitch. The brief that worked is the one stored, so a redraw does not ask for the refused one again.
+
+**Adding a format:** add a `MemeFormat` to `FORMATS` in `formats.py` (text slots with boxes and character limits, `groups` for slots that share a size) and its `FormatScene` to `scenes.SCENES` (a full scene for a famous format, with `lead` set to who the original stars; the tests fail without one). A famous format gets a staging function in `stagings.py` (`STAGINGS`, its roles in `ROLES`, `signature` beats and `fit_tags`), its role outfits in `cast.ROLE_LOOKS`, and its original's file-name prefix in `references.MEME_REFERENCES`. If the template draws anything (frames, charts, chrome), add a scene function to `SCENES` in `compose.py`. Add canned words to `DEMO_MEME_TEXTS` in `demo.py`; the tests render every format.
 
 ## Painting with ChatGPT
 
@@ -227,7 +323,7 @@ code-drawn chart opener. The author's per-job choice wins: *painted* forces pain
 
 **Pitching for the medium** (`images/medium.py`). A room that will be painted is told so (`$medium` in
 `opening_ideas.md`, `image_ideas.md` and `meme_ideas.md`): rich comic scenes where a character acts out the
-mechanism, glowing abstract structure with one luminous focal element, cheat-sheet cards short enough to letter
+mechanism, glowing data art whose marks take a shape that hints at the topic, cheat-sheet cards short enough to letter
 exactly. Each pitch then fills `art_direction` (medium, composition, light, focal point, mood; clipped to 400
 characters). A room that code draws keeps the drawing rules and leaves it empty.
 
@@ -240,41 +336,50 @@ picked by `raster.look_for`), written from the author's favourite ChatGPT pictur
 | --- | --- | --- |
 | `comic` | scenes with characters | bold, even ink outlines, cel shading, saturated colour, very expressive faces, warm key light and rim light |
 | `editorial` | scenes without characters | a rich illustration with depth, directional light, texture and one focal point |
-| `glow` | data art | abstract chart forms on a deep dark ground, layered translucent planes, glow and bokeh, one luminous focal element in the ramp's hottest colour, no literal objects or text |
+| `glow` | data art | rich colour, made only of data marks whose shape hints at the subject (a skyline of bars, a wheel of slices, a silhouette traced in sparkles), layered translucent planes, glow and bokeh, one luminous focal element in the accent colour; a silhouette made of marks is welcome, drawn objects, characters, clip art and text are not |
 | `cheat_sheet` | cheat-sheet openers | a white page, a thin accent bar, a bold title and subtitle, numbered cards with hairline borders and tiny wordless icons; every quoted word lettered exactly |
 | `meme` | memes | the comic render, the whole meme painted with its lettering, every word spelled exactly |
 | `icon` | icons | one bold subject, chunky shapes, readable at 64 px |
 
 The author's or brand kit's visual style replaces the comic, editorial and icon render; the glow, cheat-sheet and meme
 looks keep theirs and add the style as a note. The house default style ("clean, polished flat-vector") is never sent to
-GPT. Colours are the post's ramp from end to end (`_spread`, so the hottest colour is in the list) on its surface, data
-art on a dark surface and cheat sheets on white; a brand palette wins, and a meme only takes accents so a famous
-format keeps its own colours.
+GPT. Colours are the post's ramp from end to end (`_spread`, so the hottest colour is in the list) on its surface, cheat
+sheets on white. Data art keeps the post's surface (dark or light) and is sent two colour families, the post's ramp and
+its partner ramp, plus the same accent code-drawn data art uses; a brand palette wins, and a meme only takes accents
+so a famous format keeps its own colours. A data-art brief also says which form the marks take (the pitch's engine).
 
 **The art director** (`llm/secondary.paint_request`). Codex is asked to act as an art director first: expand the brief
-into a 120-250 word image prompt (moment, composition and camera, focal point, light, medium, exact palette), copy every
-quoted text character for character, and treat each attached picture by its role. It runs at reasoning effort `high`
+into a 120-250 word image prompt (up to 400 words for a meme with several panels, so each panel's staging survives;
+moment, composition and camera, focal point, light, medium, exact palette), copy every quoted text character for
+character, follow the brief's likeness rule, and treat each attached picture by its role. It runs at reasoning effort `high`
 (`PAINT_EFFORT`) with an 8-minute limit. It is still one Codex call per painting.
 
 **Attached pictures** (`raster.Attachment`, `raster.change_request`). Each picture has a role the brief names: the
 *current* picture (an edit, a judge's fix, new words), the author's *style reference*, a *house style sheet*, a meme
-*setting*, a *layout* reference. At most three. A change shows the current picture (and the author's reference) only;
-a new painting shows the author's reference, then the library's style sheets.
+*setting*, a *layout* reference, and for a famous meme the *original meme* (role `composition`: match its composition,
+camera, poses, expressions and where the words sit; never trace it or keep its words). At most three. A change shows
+the current picture (and the author's reference) only; a new painting shows the author's reference, then the
+library's pictures, the original first.
 
 **Style sheets from the reference library** (`images/paint_refs.py`, `ImageRouting.style_refs`, on by default). When
 the [reference library](#the-reference-library) is on the machine, GPT also sees the matching sheet, to match its look
 and never its content: the `comic` and `meme` looks get the character kit's people panel (plus the dog, cat or robot
 panel when one is cast), `glow` gets one of the author's ChatGPT data-art pictures (a stable pick per image), and
 `cheat_sheet` gets the data-viz cheat sheet at 640 px (its layout, not its words). A painted meme also gets its
-format's setting from the kit (`memes/settings.PAINT_SETTINGS`, a plain crop). Never shown: the meme photos (real
-people), the chart jokes and the kit's pose sheet (`paint_refs.NEVER`). Without the library, or with the setting off,
-paintings go out with the brief alone.
+format's setting from the kit (`memes/settings.PAINT_SETTINGS`, a plain crop), and a famous meme whose brief names
+its original is shown that original from the library's `Meme` folder as the `composition` picture
+(`for_painting(composition=True)`). Never shown: the chart jokes, the kit's pose sheet (`paint_refs.NEVER`), and a
+meme original to anything but that meme's own painting. Without the library, or with the setting off, paintings go
+out with the brief alone: the written scene carries the original.
 
 **Who is in it** (`images/casting.paint_kind`). Paintings use the house cast of the author's character kit, focused on
 people: a person about 80% of the time, then a dog (8%), a cat (6%) or a robot (6%), rolled by code per image and
 redraw. A ghost appears only when the author asks (a cast pin, a note, a `cast:` priority). The *Characters* line
 describes the kind the way the kit draws it, and every character is original: no real person's likeness and nobody
-else's character. Code-drawn figures stay people and dogs.
+else's character. The one exception is a famous meme, which keeps its original's cast under
+[the homage rule](#the-scene-bible-and-the-homage-rule): no roll, a stylized cartoon of the original's people (or the
+dog of *This is fine*), unless the author asks for another cast, who then wears the original's clothes and strikes
+its poses. Code-drawn figures stay people and dogs.
 
 **Words in the picture.** Illustrations, icons, metaphors and data art have none. A meme and a cheat sheet are painted
 whole with every word quoted; the judge sees them larger, is told to check the spelling (`judge.KIND_CRITERIA`
@@ -288,8 +393,9 @@ the grid `templates.cheat_columns` gives. *Words* retypes them and GPT paints ag
 
 **Paint-only memes** (`memes/formats.PAINT_ONLY`). Eight famous formats exist only as paintings, because code has no
 staging for them: the double-take blink, putting on the clown makeup, they don't know, smiling through the pain, waiting
-alone, shocked by the obvious, yelling at the cat and putting on the clown mask. Their descriptions name the
-composition, never the original's person or show. They are offered to the writers' room only when the meme will be
+alone, shocked by the obvious, yelling at the cat and putting on the clown mask. The catalog's own names and
+descriptions stay neutral (they are what the description-only brief uses); the painting brief names each by its
+internet name from the scene bible. They are offered to the writers' room only when the meme will be
 painted (marked "(painted)" in the menu), always painted when picked while ChatGPT is signed in, and refused up front
 otherwise (`api/projects._require_painter`, 422). The image menus list them with `ImageFormatOut.paint_only` and show
 them, marked *(ChatGPT)*, only while ChatGPT is signed in (`lib/imageRoom.forPainter`).
@@ -299,10 +405,11 @@ and exports pad it (`thumbnail_fit` returns `contain` for a `gpt-image` opener).
 look, cast and seed for a body painting, the build for a cheat sheet, `painted: {prompt, cast}` in a meme's state), so
 Redraw, Edit and *Words* paint again from it.
 
-**Checking prompts for free.** `uv run python scripts/paint_prompts.py [--refs ../examples] [--only opening|body|meme]`
+**Checking prompts for free.** `uv run python scripts/paint_prompts.py [--refs ../examples] [--only opening|body|meme] [--format ID]`
 runs each room against the demo model with every share at 100% and writes every brief, the request Codex receives and
-the attached pictures to `data/paint-prompts/index.html`. Use it to review a prompt change and to check the kit's
-crop boxes.
+the attached pictures to `data/paint-prompts/index.html`. The meme room prints one brief for every format GPT can
+paint (27: the classics, the comics, the caption meme and the paint-only eight); `--format distracted` prints one. Use
+it to review a prompt or scene change and to check the kit's crop boxes.
 
 ## Colours, rendering and lint
 
@@ -346,11 +453,18 @@ One failed image never fails the post: it shows its error and a **Redraw** butto
 ## Redraw, new idea, replace, versions
 
 - **Edit**: the model gets the current design (SVG, chart spec, filled template, data-art settings or meme staging) and changes only what you describe (`POST /api/images/{id}/edit`, `prompts/image_edit.md`). Your edits are remembered (`ProjectImage.edits`) and **chain**: a second edit starts from the first one's picture, and a painting's edit tells GPT that the attached picture (not the original brief) is the starting point and lists the earlier changes that must stay (`raster.change_request(kept=)`, fed from `ProjectImage.edits` via `ArtDirection.edits`). A **Redraw steer** ("bolder") sticks the same way: it is added to `edits`, so the next redraw or edit builds on that picture instead of the original idea. A later **Redraw** builds on the edited picture and applies only the new look. Picking another idea, style or format, *Draw next idea*, a new round, or an upload starts over.
+  - **An edit keeps the image's colours.** The edit is designed in the scheme the picture was drawn in (`_edit` passes `scheme`), so an edited chart or diagram does not fall back to another ramp.
+  - **Colours you ask for are kept.** A hex colour named in an edit ("make the arrows #ff7700"), or one the edit adds that is not in the palette, is stored in `ProjectImage.kept_colors` (`houserules.named_in`, `ImageService._kept_after_edit`, at most 24). The palette snap leaves those colours alone in every later redraw (`houserules.allowed`), and the designer is told they stay. During an edit nothing is snapped at all (`houserules.editing()`), so the colour you asked for is the colour you get. Rethinking the idea or picking another one clears them; the card lists them under *About this image*.
+  - **Each finalist has its own edits.** Picking a finalist no longer wipes what you asked for: an edit is stored with the finalist it changed (`_refreshed_finalists`, `FINALIST_FIELDS` plus `edits` and `kept_colors`), and picking a finalist brings back that finalist's own chain.
+  - **A painting you edited is redrawn from the picture.** A Redraw of an edited painting attaches the picture on show (`raster.starting_from`) and tells GPT it is the starting point and which changes stay, instead of painting the original brief again.
+  - A redraw's steer reaches every drawing prompt, the opening image's drawn styles included.
 - **Redraw**: makes the image better, not just different. See below.
 - **Draw next idea**: the next untried pitch, or a new round once all are used.
 - **Builds on**: draw this image from an earlier one (a drawn image or your upload) so both share data, colours and shapes. See *Images that build on each other*.
 - **Replace**: upload your own image (PNG, JPEG, WebP, ...; converted to PNG). It is on show at once; a job then reads it (one vision call, `ImageService.describe_upload`, `prompts/image_describe.md`, `ImageDescription`) so its alt text fits and the text around it can follow (see *Text that follows the image*). The upload clears the old finalists and twist; the board keeps its pitches (none is "on show") and has no *Words*. Your picture stays fully usable (`ImageService._adopt`, one call):
-  - **Edit** and **Redraw** recreate it from the picture itself. With ChatGPT signed in, an illustration, icon, opening image or meme is changed directly by GPT image generation (shown the upload). Otherwise Claude redraws it as SVG, or a chart as Vega-Lite with the values read off the picture (`prompts/image_adopt.md`), in the post's colours. From then on it is a normal drawn image.
+  - **An SVG you upload stays an SVG.** Its sanitized source is kept beside the PNG (`ProjectImage.upload_svg`, in `HISTORY_FIELDS`), so *Source* shows and edits it, *Download SVG* gives it back, and **Edit** changes that SVG (one design call) instead of redrawing the picture from its pixels; the result is a normal `claude-svg` drawing.
+  - **Edit** on any other upload changes the pixels when ChatGPT may paint (signed in, painting not ruled out): GPT is shown your picture and told this is an edit of it, not a new picture, whatever the image's kind. Without ChatGPT, Claude recreates it with the change as SVG, or a chart as Vega-Lite with the values read off the picture (`prompts/image_adopt.md`), in the post's colours.
+  - **Redraw** recreates it from the picture itself in this post's style: GPT paints an illustration, icon, opening image or meme (shown the upload); otherwise Claude redraws it as above. From then on it is a normal drawn image.
   - **Builds on** may use it as the base: the later image is shown your picture.
 - **Versions** (a button on the card): every picture the image has had, newest first, each saying how it was made (`ImageHistoryOut.how`, e.g. "Edit: bolder arrows · ChatGPT", "Idea: …", "Runner-up: …"). Nothing is ever lost: the finalists of a run that were not put on show are kept as **runner-ups** (`runner_up`; `ImageService._new_versions`, which also never stores one file twice), and when the post is written again each slot keeps the versions drawn for its earlier drafts (`earlier_draft`; `writer/pipeline._create_image_rows`, up to `MAX_EARLIER_VERSIONS`). Click one to put it back on show; *Undo* goes back.
 
@@ -359,6 +473,54 @@ One failed image never fails the post: it shows its error and a **Redraw** butto
 Every image dialog (Ideas, Redraw options, Edit, Image studio) has the same **Who makes it** choice (`lib/makers.ts`), which lists every way to make the picture and greys out the ones that need a model you have not signed in to (with *Sign in under Settings → Optional models*): *Auto* (Settings → Image work decide), *Claude designs, code draws*, *ChatGPT paints it*, *ChatGPT designs, code draws*, *Gemini designs, code draws* and *Gemini pitches, ChatGPT paints*. Painting is only offered for kinds GPT can paint (opening image, meme, illustration, icon). Each choice is two fields on the request: `model` (who pitches and designs; `auto|claude|codex|gemini`) and `medium` (`auto|paint|draw`; `config.ImageMedium`, set with `llm.router.image_model(model, medium)`, read by `raster.use_native` and `router.painting_refused`). The judge stays as set in Settings, so no model grades its own work alone.
 
 **Compare models** (Redraw options): tick two or more choices and the same idea is drawn once with each, from the same starting picture, with no critique and no twist (`RedrawIn.compare`, `ImageService.compare`). The results sit side by side under the image as finalists labelled by who made them (`choice_label`), and each is also a version.
+
+## Source, Freeform and your own colours
+
+Three tools for the moment the app's choices are not yours. They work on every image and each can be undone.
+
+### Source: see and edit what made the picture
+
+**More → Source** opens what the picture on show was made from, the brief, and what the judge said (`SourceDialog.tsx`, `lib/source.ts`, `GET /api/images/{id}/source` → `ImageSourceOut`; `ImageOut.source` says what kind it is, `service.source_of` is the only place that decides).
+
+| The picture | Its source | What Apply does |
+| --- | --- | --- |
+| Claude drawing (illustration, icon, screenshot, visual-metaphor or receipt opener, freehand diagram), an SVG you uploaded | the SVG (`svg`) | sanitized and rendered exactly as written: no colour snap, no lint, words allowed |
+| Chart | the Vega-Lite spec (`vega`) | the same preparation as a designed chart: inline data only, the post's colours and fonts, the Illustrative-data label |
+| Diagram template | the filled `DiagramDesign` (`diagram`) | validated and laid out by code |
+| Data-art opener | the `DataArtSpec` dials (`art`) | validated and drawn by the engine |
+| Template opener (big number, versus, framework, data chart, cheat sheet) | the `OpeningBuild` (`template`) | validated, laid out by code, numbers fact-checked as always |
+| Code-drawn meme | words, cast and panel picks (`meme`) | validated against the format and drawn by code |
+| GPT painting | the prompt it was painted from (`paint_prompt`) | painted from your words **verbatim**: no art direction pass, no style sheets (`llm.secondary.paint_verbatim`), in a job |
+
+A Real-data chart has no Source: its source is the code in the post (*Edit code*, *Rerun code*).
+
+- **No model call** for anything code draws: `PUT /api/images/{id}/source` (`ImageSourceIn`: `text`, `palette`) validates, draws and answers with the new image at once. A source that is not valid is a 422 whose message says where and why (*pipeline.steps: List should have at least 3 items*); it is shown beside the editor, what you typed stays, and nothing is changed. A chart with no inline rows, a missing `mark`, or data loaded from a URL is refused the same way.
+- **A form for diagrams and charts.** The dialog opens on *Form* (every label, note and number of a diagram; a chart's titles and its data table) with *Source* beside it for the JSON; both edit the same text. Drawings, memes, layouts and prompts open on the text itself. A minified SVG is shown one element per line (`service._readable_svg` adds line breaks between tags, never inside text).
+- **A version like any other.** The picture you had stays in *Versions* (the new one is labelled *Edited source*) and the card's **Undo** brings it back. When what the picture shows changed, the text around it follows ([Text that follows the image](#text-that-follows-the-image)). The request is refused (409) while the image is being drawn.
+- **A hand edit sticks.** It joins the image's edits (`service.HAND_EDIT`), so a later Redraw builds on the design you edited, and colours you put into an SVG by hand are kept (`kept_colors`). A painting's new prompt replaces the brief, so earlier edits end there.
+- **The brief** (`ImageOut.prompt`, `PATCH /api/images/{id}`) is editable in the same dialog with its own *Save brief*: new pitches are made from it, and saving it changes no picture. The **judge's score**, what it read the picture as, and the fix it asked for (which the next Redraw applies) sit on top.
+- **Download** (`GET /api/images/{id}/source/file`): the SVG, the chart as a themed `.vl.json` that opens in any Vega editor, a diagram, layout or meme as JSON, a painting's prompt as text.
+
+### Freeform: the house style rules off for one image
+
+A switch in **Redraw options** and **Edit** (`FreeformSwitch` in `ImageRules.tsx`; `RedrawIn.freeform`, `ImageEditIn.freeform`, stored as `ProjectImage.freeform`, which stays on for that image until you turn it off). The rules live in one place, `images/houserules.py` (a context variable set per image in `ImageService.create`), and everything that enforces a house rule asks it:
+
+| House rule | With Freeform |
+| --- | --- |
+| Model SVG is snapped to the palette (`snap_svg`) | no snap: any colour |
+| A shape budget per kind (`lint`) | 1,500 shapes (`FREEFORM_SHAPES`) |
+| No words in a drawing; text only in the centre band | words allowed, anywhere |
+| Characters only from the figure library; people or dogs only | any character, drawn freehand |
+| A diagram is one of the code templates | an Edit may redraw it freehand as SVG |
+| The opening image is 16:9 | a drawn (SVG) opener may take 3:2, 1:1 or 4:5 (*Shape*) |
+| The judge marks down what breaks the house style | the judge is told the rules are off (`FREEFORM_JUDGE`) and judges only whether the picture makes its point |
+| A painting's brief carries the house look and rules | it carries `raster.FREEFORM_RULES` instead |
+
+Every pitching room is told the same in one line (`FREEFORM_PITCH`). What Freeform never turns off, because it is not style: SVG sanitizing, never running model code, the fact check on a data opener's numbers, and the Illustrative-data label on a chart of made-up values. Freeform is kept with each version, so Undo brings back the rules the earlier picture was drawn under.
+
+### Colors for this image
+
+A field in **Redraw options** and in **Source**: three to eight hex colours (`RedrawIn.palette`, `ImageSourceIn.palette`, `ProjectImage.palette`, validated by `houserules.normalize`; a bad list is a 422). The image is drawn in them from then on, with or without Freeform, over the post's brand kit (`ImageService._kit`); an empty list goes back to the post's colours. Where code colours the picture (a chart, a diagram, data art, an opening layout, a code-drawn meme) *Source → Apply* redraws it in them at once with no model call (a version labelled *New colors*); a drawing or painting takes them at its next Redraw or Edit. The colours belong to the version: restoring an earlier version restores the colours it had.
 
 ## Image studio: steer every image in one place
 
@@ -436,17 +598,17 @@ All of them go through one helper, `writer/image_text.follow_image_change(before
 
 The author's own Cartoon Character Kit (sheets in the reference library's `Cartoon Character Kit/` folder) is used for two things:
 
-- **Painted meme settings** (`images/memes/settings.py`). The kit's meme setting sheet paints the places famous memes happen: the street of *Distracted*, the garden of *Is this a...?*, the burning room of *This is fine*, the meadow of *Right? Right?*, the basement of *Pointing twins*. A staged format with a setting is drawn over that painting, enlarged and softly blurred like a photo's background, with the code-drawn cast in front.
+- **Painted meme settings** (`images/memes/settings.py`). The kit's meme setting sheet paints the places famous memes happen: the street of *Distracted*, the garden of *Is this a...?*, the burning room of *This is fine*, the meadow of *Right? Right?*, the basement of *Pointing twins*. A staged format with a setting is drawn over that painting, enlarged and only lightly softened (`SETTING_BLUR`), so it still reads as the place the meme happens, with the code-drawn cast in front.
 
 - **Style sheets for paintings** (`images/paint_refs.py`). When GPT paints a scene with characters or a meme, it is shown a crop of the kit's people panel (plus the dog, cat or robot panel when one is cast) to match the kit's bold inked comic look, never its characters; a painted meme is also shown its format's setting tile, unblurred (`PAINT_SETTINGS`, `setting_png`).
 
-The code-drawn cast never comes from the kit (it is our own figure library), and the kit's characters are never sent to the designer or the judge. The kit's meme sheets, which show real people, are only cut for their painted settings; the pose sheet is never shown to anyone, and no one's likeness is drawn. Without the kit on the machine, every format keeps its code backdrop and paintings go out with the brief alone.
+The code-drawn cast never comes from the kit (it is our own figure library), and the kit's characters are never sent to the designer or the judge. The kit's meme sheets, which show real people, are only cut for their painted settings, and the pose sheet is never shown to anyone. Nobody's likeness is drawn photographically: a famous meme is a stylized cartoon homage of its original ([the homage rule](#the-scene-bible-and-the-homage-rule)), and everything else uses our own cast. Without the kit on the machine, every format keeps its code backdrop and paintings go out with the brief alone.
 
 ## Quality loop
 
 ### The reference library
 
-`images/references.py` (`ReferenceLibrary`) reads a folder of example images the author collected as the quality bar: `Settings.image_reference_dir`, by default `examples/` at the repository root in development (`%LOCALAPPDATA%\Inferno Ghostwriter\references` in the packaged app). One subfolder per category: `Meme`, `Data Art`, `Data Viz Jokes` (chart jokes; `Cartoon Jokes` is the old name), `Cheatsheets`, `Others` (diagrams) and `Cartoon Character Kit`. Besides being the judge's references, the character kit, the author's ChatGPT data art and the cheat sheet are shown to GPT as style sheets when it paints. `MEME_REFERENCES` maps each meme format to the file that shows its original. The images are third-party memes and art, so the folder is **git-ignored and never shipped**; nothing depends on it. Without it, the judge simply has no references and the compare galleries show only our side.
+`images/references.py` (`ReferenceLibrary`) reads a folder of example images the author collected as the quality bar: `Settings.image_reference_dir`, by default `examples/` at the repository root in development (`%LOCALAPPDATA%\Inferno Ghostwriter\references` in the packaged app). One subfolder per category: `Meme`, `Data Art`, `Data Viz Jokes` (chart jokes; `Cartoon Jokes` is the old name), `Cheatsheets`, `Others` (diagrams) and `Cartoon Character Kit`. Besides being the judge's references, the character kit, the author's ChatGPT data art and the cheat sheet are shown to GPT as style sheets when it paints. `MEME_REFERENCES` maps every famous meme format to the file-name prefix (or prefixes) of the picture that shows its original; a format with no such file is judged and painted from its written scene alone. The images are third-party memes and art, so the folder is **git-ignored and never shipped**; nothing depends on it. Without it, the judge simply has no references and the compare galleries show only our side.
 
 ### Galleries
 
@@ -454,12 +616,12 @@ Each gallery is free (no model calls) and writes into `data/` (git-ignored):
 
 | Command (in `backend/`) | Shows |
 | --- | --- |
-| `uv run python scripts/meme_gallery.py [--compare] [--refs DIR]` | every meme format; `--compare` puts each next to its original from the reference library. `--real --yes` makes real memes for your latest posts (costs money). |
-| `uv run python scripts/art_gallery.py [--compare]` | every data-art engine in light and dark schemes, the crop band marked; `--compare` adds the `Data Art` references |
-| `uv run python scripts/diagram_gallery.py [--compare]` | every diagram template with sample content; `--compare` adds the `Others` references |
-| `uv run python scripts/figure_sheet.py` | every figure style in every pose, expression, outfit and hair |
+| `uv run python scripts/meme_gallery.py [--compare] [--refs DIR]` | every meme format; `--compare` puts each next to its original from the reference library with the scene checklist the judge scores it against, says which originals the library lacks, and lists the paint-only formats. `--real --yes` makes real memes for your latest posts (costs money). |
+| `uv run python scripts/art_gallery.py [--compare]` | every data-art engine in light and dark schemes, the crop band marked; `--compare` adds the `Data Art` references; `--shapes all` gives every silhouette a row, `--colour turbo` (or `plasma`, `ramp`) sets the colour dial, `--tile 1600` renders full size |
+| `uv run python scripts/diagram_gallery.py [--compare] [--extras]` | every diagram template with sample content; `--compare` adds the `Others` references, `--extras` the list layouts and each new template's smallest and largest fills |
+| `uv run python scripts/figure_sheet.py` | three pages (`--page poses\|expressions\|extras`): every figure style in every pose and expression, then every accessory, prop, close-up, outfit, hair and meme look |
 | `uv run python scripts/opening_gallery.py` | every opening template with canned words, the crop band marked; `--palette "#0b1d2a #38bdf8 #f472b6"` shows a brand palette |
-| `uv run python scripts/paint_prompts.py [--refs DIR] [--only opening\|body\|meme]` | every painting brief, the request Codex receives and the pictures attached (style sheets, settings, layouts) |
+| `uv run python scripts/paint_prompts.py [--refs DIR] [--only opening\|body\|meme] [--format ID]` | every painting brief (one per paintable meme format), the request Codex receives and the pictures attached (originals, style sheets, settings, layouts) |
 
 Review them by eye after any change to a format, engine, template or figure.
 
@@ -479,14 +641,17 @@ Each run writes a contact sheet with the finalists, the judge's readings, scores
 uv run python scripts/usage_report.py --actions   # free: every card action once on a demo post, through the real API
 ```
 
-It prints the model calls each card action makes (Redraw, Redraw options, each Ideas action, Edit, Words, finalist pick, Replace, editing and redrawing an upload, Builds on, Undo). Run it before and after a change that touches the image flow. `tests/api/test_image_actions.py` pins the budgets that matter:
+It prints the model calls each card action makes (Redraw, Redraw options, each Ideas action, Edit, Words, Source, a Freeform redraw, finalist pick, Replace, editing and redrawing an upload, Builds on, Undo). Run it before and after a change that touches the image flow. `tests/api/test_image_actions.py` pins the budgets that matter:
 
 - a picked meme idea makes no drawing call, and a picked in-body idea makes one
 - a plain Redraw makes no text call
 - the first Redraw after a fresh run uses the judge's saved fix
 - editing or redrawing an upload takes one call
 - every room ranks its pitches (one text call) and judges what it draws, even a single picture (one vision call); a refined winner costs one more small vision call
+- a diagram's second layout costs nothing (code draws it from the same fill), and a new post makes one `image briefs` call for all its in-body images
 - Replace reads the picture once (one vision call) and checks the text at most once
+
+`tests/api/test_image_source.py` pins the rest: applying a hand-edited source or new colours to a code-drawn picture makes no model call (only the text check when what it shows changed), a painting's prompt is painted once as written, and an Edit of an uploaded SVG or photo takes one call.
 
 ## The kind table
 
@@ -496,5 +661,6 @@ It prints the model calls each card action makes (Redraw, Redraw options, each I
 
 - **An opening style:** add an `OpeningStyle` to `STYLES` in `images/opening/styles.py` (`builder`: `svg`, `template` or `meme`; `suits`; `templates`; `needs_data`; `thumbnail_fit`). An SVG style also needs its drawing rules in `SVG_RULES` in `room.py`. Add canned pitch words to `_DEMO_OPENING_CONCEPTS` in `demo.py`.
 - **An opening template:** a layout function in `templates.py` (or a chart in `charts.py`) that draws on a `Canvas`, a `Template` entry with its limits, listed on its style, and a canned build in `DEMO_OPENING_BUILDS` in `demo.py`. The tests render every template and check its text stays in the crop-safe band.
-- **A diagram template:** a typed spec in `images/diagrams/specs.py`, a layout in `templates.py` registered in `TEMPLATES` with its "use when" and "looks" lines, and sample content in `samples.py` (with a takeaway).
-- **A data-art engine:** a module in `images/art/` and an entry in `ENGINES` with the one line Claude reads when choosing.
+- **A diagram template:** a typed spec in `images/diagrams/specs.py`, a layout in `templates.py` or `flows.py` registered in `TEMPLATES` with its "use when" and "looks" lines, the relations it shows in `_FITS` (and in `briefs.RELATION_TEMPLATES`, best first, so a slot with that relation reaches it), sample content in `samples.py` (with a takeaway) and its smallest and largest fills in `EXTRAS`. Give it a `*_height` function if its height follows its content. Then run `uv run python scripts/diagram_gallery.py --extras --schemes inferno:light_gray viridis:white magma:near_black` and look at every picture: the tests check that text fits its box and stays on the canvas, not that the drawing is balanced.
+- **A data-art engine:** a module in `images/art/` that draws only data marks with `palette_for(params, scheme)` colours, an entry in `ENGINES` (the one line Claude reads when choosing), `_DRAW` and `specs.EngineId`, a paragraph in `prompts/opening_build_art.md`, and a row in the topic tables there and in `opening_ideas.md` when its shape hints at a topic (`TOPIC`).
+- **A silhouette:** a function in `images/art/masks.py` that returns a `Mask`, listed in `MASKS`, `specs.ShapeId` and `masks._HINTS`.

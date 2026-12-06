@@ -162,6 +162,15 @@ class ImagePlacement(BaseModel):
     kind: Literal["illustration", "diagram", "chart", "icon"] = Field(description="The image that adds the most value here.")
     purpose: str = Field(description="The value this image adds for the reader, in one sentence.")
     brief: str = Field(description="What the image should show, concretely enough to draw, mirroring the passage's own terms.")
+    # What the passage needs from the picture (``images/briefs.py``); optional so older payloads still load.
+    claim: str = Field("", description="The ONE thing a reader should understand from this picture alone, as a full sentence.")
+    parts: list[str] = Field(
+        default_factory=list, description="The named things the picture must show: 2-8 short labels in the passage's own words."
+    )
+    relation: str = Field(
+        "",
+        description="How the parts relate: sequence, hierarchy, comparison, cause, decision, cycle, tradeoff, composition or quantity.",
+    )
     anchor_text: str = Field(
         description="The exact paragraph or sentence (copied from the post) the image goes right after: the nearest sensible break."
     )

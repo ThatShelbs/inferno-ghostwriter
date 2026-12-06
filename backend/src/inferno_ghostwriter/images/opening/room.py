@@ -32,7 +32,9 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from inferno_ghostwriter.config import Settings, fanout
-from inferno_ghostwriter.images import board, casting, medium, paint_refs, raster
+from inferno_ghostwriter.images import art as art_engines
+from inferno_ghostwriter.images import board, casting, houserules, medium, paint_refs, raster
+from inferno_ghostwriter.images.art import DataArtSpec, render_art, tune
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -77,6 +79,8 @@ FIXED_COUNT = 4
 VETO = 5
 # Concepts tried before falling back to a visual metaphor drawn from scratch.
 MAX_BUILDS = 3
+# Takes of one data-art piece that code draws for the judge (one model call sets the dials; the rest are free).
+ART_VARIANTS = 3
 JUDGES = ("scroller", "art_director", "fact_checker", "author")
 NOT_AN_OPENING = "This image was made before opening styles existed; click New idea to pitch openings for it."
 # Opening styles GPT may paint, each with its own roll (kind for the share, seed suffix): candidates of these styles
@@ -96,16 +100,6 @@ SVG_RULES = {
         "metaphor specific to this post; up to four short labels (one or two words each, from the post) are allowed only "
         "where they make the metaphor click, such as the buckets of a plinko board. No headline or title text."
     ),
-    "data_art": (
-        "Abstract data art, the kind of image a data visualization studio hangs on the wall: flowing lines, fields of "
-        "particles, soft networks, layered contours, ribbons, grids of cells, gradients and glows. It is ABSTRACT. Draw "
-        "no literal objects or scenes (no coins, dice, cards, flags, cups, people, hands, devices, icons or logos), no "
-        "metaphor-as-picture (that is the visual metaphor style) and no chart that could be read as a real measurement. "
-        "The subject shows only as a quiet hint: its structure (many sorting into few, one node holding the network "
-        "together, a stream splitting in two), the rhythm of its data (bursts, drift, clusters, a break in a trend) and a "
-        "colour story (the focal element in the warm colours, the rest cool and deep). A viewer who knows the post should "
-        "feel the subject; a viewer who does not should simply see something beautiful. No text, no numbers, no axis values."
-    ),
     "receipt": (
         "An oversized, crisp mock of the one screen that proves the post's point: a code editor, a terminal, a prompt and "
         "its answer, a diff. Show 3-8 lines of the real content from the post at 34px or more (monospace "
@@ -115,22 +109,46 @@ SVG_RULES = {
 }
 
 
-# Things data art never draws: they make it a visual metaphor (a different style) and pull in clip art.
+# Data art is built only from data marks. A recognizable silhouette is welcome when the marks form it (a skyline of
+# bars, a face of sparkles); a drawn object, a character, an icon or clip art is not.
+# Never data art, however it is worded: drawn characters and ready-made pictures.
+DRAWN_THINGS = re.compile(
+    r"\b(icons?|logos?|clip[- ]?art|emojis?|stickers?|mascots?|cartoons?|photos?|photographs?|"
+    r"people|person|man|woman|hands?|fingers?|ghosts?|dogs?|cats?)\b",
+    re.IGNORECASE,
+)
+# Objects a pitch may name only as a shape the marks form, in the same sentence.
 LITERAL_OBJECTS = re.compile(
-    r"\b(coins?|dice|die|cards?|poker|flags?|cups?|mugs?|people|person|man|woman|hands?|fingers?|faces?|robots?|ghosts?|dogs?|cats?|"
+    r"\b(coins?|dice|die|cards?|poker|flags?|cups?|mugs?|faces?|robots?|"
     r"laptops?|phones?|screens?|computers?|brains?|lightbulbs?|rockets?|trophy|gears?|clocks?|keys?|locks?|shields?|"
-    r"flips?|flipping|tosses?|slot machines?|roulette|casino|buckets?|plinko|arrows?|logos?|icons?)\b",
+    r"flips?|flipping|tosses?|slot machines?|roulette|casino|buckets?|plinko|arrows?)\b",
+    re.IGNORECASE,
+)
+DATA_MARKS = re.compile(
+    r"\b(points?|dots?|sparkles?|particles?|bars?|lines?|curves?|waves?|nodes?|links?|slices?|slivers?|ribbons?|cells?|pixels?|"
+    r"marks?|stars?|streams?|contours?|rings?|threads?|trails?|data)\b",
+    re.IGNORECASE,
+)
+FORMED = re.compile(
+    r"\b(made|built|formed|composed|drawn|traced|woven|assembled|sketched|outlined|form(?:s|ing)?|trac(?:e|es|ing)|"
+    r"gather(?:s|ing)?|assembl(?:e|es|ing)|arrang(?:e|es|ed|ing)|resolv(?:e|es|ing)|shaped?|silhouettes?|outlines?|"
+    r"constellations?|skylines?)\b",
     re.IGNORECASE,
 )
 
 
 def literal_objects(text: str) -> list[str]:
-    """Literal objects a data-art pitch names (data art is abstract, so these are a sign it is really a visual metaphor)."""
+    """What a data-art pitch pictures that data art may not show: drawn characters, icons and clip art always, and any
+    object that the same sentence does not build from data marks ('a face made of sparkles' is fine, 'a face' is not)."""
     found: list[str] = []
-    for match in LITERAL_OBJECTS.finditer(text):
-        word = match.group(1).lower()
-        if word not in found:
-            found.append(word)
+    for sentence in re.split(r"(?<=[.!?;])\s+|\n+", text):
+        from_marks = bool(DATA_MARKS.search(sentence) and FORMED.search(sentence))
+        words = [m.group(1) for m in DRAWN_THINGS.finditer(sentence)]
+        if not from_marks:
+            words += [m.group(1) for m in LITERAL_OBJECTS.finditer(sentence)]
+        for word in words:
+            if word.lower() not in found:
+                found.append(word.lower())
     return found
 
 
@@ -178,6 +196,9 @@ class _Built:
     alt: str
     caption: str
     state: dict[str, Any] = field(default_factory=dict)
+    # Other takes of the same concept that code drew with no model call (data art: another seed, another colour
+    # treatment); the judge sees them beside this one.
+    alternates: list[_Built] = field(default_factory=list)
 
 
 def load_state(spec: str) -> dict[str, Any] | None:
@@ -300,7 +321,7 @@ def _concept_text(concept: OpeningConcept) -> str:
 def art_alt(concept: OpeningConcept, reads_as: str = "") -> str:
     """Alt text for a piece of data art: what it is of (the concept) and, once judged, what it reads as."""
     idea = (concept.reader_takeaway or concept.concept).strip().rstrip(".")
-    alt = f"Abstract data art: {idea[:1].lower() + idea[1:]}." if idea else "Abstract generative data art in the post's colors."
+    alt = f"Data art: {idea[:1].lower() + idea[1:]}." if idea else "Generative data art in the post's colors."
     seen = reads_as.strip().rstrip(".")
     if seen and seen.lower() not in alt.lower():
         alt += f" It reads as {seen[:1].lower() + seen[1:]}."
@@ -446,6 +467,8 @@ class OpeningRoom:
                 tried_now = set(state.get("tried_parallel", []))
                 order = [i for i in order if i not in tried and i not in tried_now]
         plan = await self.paint_plan(ctx) if order else set()
+        # A redraw's steer in the author's words reaches the drawing itself (it used to reach only pitches and paintings).
+        steer = f"\nThe author asked for this in the redraw: {art.note.strip()}\n" if redraw and art.note.strip() else ""
         for attempt, i in enumerate(order[:MAX_BUILDS]):
             concept = load_concepts(state)[i]
             tried.add(i)
@@ -458,7 +481,7 @@ class OpeningRoom:
                 redraw=redraw and attempt == 0,
                 usage=usage,
                 meme_format=meme_format if attempt == 0 else None,
-                fix=self._edited_note(state, concept, art) if redraw and attempt == 0 and i == state.get("chosen") else "",
+                fix=(self._edited_note(state, concept, art) if redraw and attempt == 0 and i == state.get("chosen") else "") + steer,
                 keep_research=bool(art.edits),
                 paint=concept.style in plan,
             )
@@ -537,22 +560,30 @@ class OpeningRoom:
                 painted = await self._paint(concept, ctx, art, sch, usage=usage)
                 if painted is not None:
                     return painted
-            return await self._build(concepts[i], scratch[k], ctx, art, sch, redraw=False, usage=usage)
+            return await self._build(concepts[i], scratch[k], ctx, art, sch, redraw=False, usage=usage, art_variants=ART_VARIANTS)
 
         results = await asyncio.gather(*(make_one(k, i) for k, i in enumerate(picks)))
         tried.update(picks)
         options = [[i, b, scratch[k]] for k, (i, b) in enumerate(zip(picks, results, strict=True)) if b is not None]
         if not options:
             return None
+        # A data-art piece comes with other takes of itself (drawn in code): the judge sees them as candidates of their
+        # own, listed after every concept's first take, so the order still stands when nobody can judge the pictures.
+        takes = [1] * len(options)
+        for o in list(options):
+            for n, other in enumerate(o[1].alternates, start=2):
+                options.append([o[0], other, json.loads(json.dumps(o[2]))])
+                takes.append(n)
         keep = max(1, self.settings.image_finalists)
         labels = [
             f"[{'Generated by GPT' if o[1].provider == raster.PROVIDER else BY_ID[concepts[o[0]].style].label}] {concepts[o[0]].concept}"
+            + (f" (take {take} of the same idea: another arrangement and colour treatment)" if take > 1 else "")
             + (
                 SPELL_CHECK + ": " + _quoted(OpeningBuild.model_validate(o[1].state["build"]))
                 if o[1].provider == raster.PROVIDER and o[1].state.get("build")
                 else ""
             )
-            for o in options
+            for o, take in zip(options, takes, strict=True)
         ]
         refs, note = self._references([concepts[o[0]].style for o in options], [o[2] for o in options])
         if art.reference is not None:
@@ -582,10 +613,13 @@ class OpeningRoom:
         scores = list(sheet.scores) if sheet is not None else []
         reads = list(sheet.reads_as) if sheet is not None else []
         if sheet is not None:
-            ranked = sheet.order()[:keep]
-            review = {"why": sheet.why, "candidates": [o[0] for o in options]}
-            for k, o in enumerate(options):
-                state["concepts"][o[0]]["reads_as"] = sheet.reads_as[k]
+            # The finalists show different ideas first: each concept's best take, then any other takes.
+            order = sheet.order()
+            best = [k for n, k in enumerate(order) if all(options[j][0] != options[k][0] for j in order[:n])]
+            ranked = (best + [k for k in order if k not in best])[:keep]
+            review = {"why": sheet.why, "candidates": list(dict.fromkeys(o[0] for o in options))}
+            for k in reversed(order):  # a concept with several takes keeps its best take's reading
+                state["concepts"][options[k][0]]["reads_as"] = sheet.reads_as[k]
 
             async def keep_better(k: int, before: _Built, fix_text: str) -> None:
                 """One small look at both versions: the fix stays only if it helped; the kept one gets its own score."""
@@ -796,18 +830,7 @@ class OpeningRoom:
         if template is None:
             raise ImageProviderError("This opening image has no words to retype.")
         build = templates.apply_words(OpeningBuild.model_validate(state["build"]), words)
-        if BY_ID[template.style].needs_data:
-            research = state.get("research") or {}
-            problems = facts.check(
-                build,
-                research=str(research.get("text", "")),
-                citations=[Citation(**c) for c in research.get("citations", [])],
-                post=str(state.get("post_numbers", "")),
-                steps=template.id == "waterfall",
-                percent=build.unit.strip() == "%",
-            )
-            if problems:
-                raise ImageProviderError("New words cannot add numbers that were not researched: " + " ".join(problems[:2]))
+        self._check_numbers(state, template, build, "New words")
         sch = scheme_of(state, art.palette)
         if state.get("medium") == "raster" and template.style == "cheat_sheet":
             note = "Replace the words with the ones quoted above, each in its place; keep the picture otherwise exactly as it is."
@@ -820,10 +843,40 @@ class OpeningRoom:
                     "GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let code draw it."
                 )
             return self._finish(state, painted)
-        png, width, height = templates.draw(template, build, art.palette, sch)
+        return self._drawn_build(state, template, build, art)
+
+    @staticmethod
+    def _check_numbers(state: dict[str, Any], template: templates.Template, build: OpeningBuild, what: str) -> None:
+        """A data opener never prints a number that was not researched, however its words were changed."""
+        if not BY_ID[template.style].needs_data:
+            return
+        research = state.get("research") or {}
+        problems = facts.check(
+            build,
+            research=str(research.get("text", "")),
+            citations=[Citation(**c) for c in research.get("citations", [])],
+            post=str(state.get("post_numbers", "")),
+            steps=template.id == "waterfall",
+            percent=build.unit.strip() == "%",
+        )
+        if problems:
+            raise ImageProviderError(f"{what} cannot add numbers that were not researched: " + " ".join(problems[:2]))
+
+    def _drawn_build(self, state: dict[str, Any], template: templates.Template, build: OpeningBuild, art: ArtDirection) -> OpeningResult:
+        png, width, height = templates.draw(template, build, art.palette, scheme_of(state, art.palette))
         state["build"] = build.model_dump()
         caption = self._caption(build.caption, build)
         return OpeningResult(png, width, height, "claude-opening", json.dumps(state), build.alt, caption)
+
+    def redraw_build(self, spec: str, build: OpeningBuild, art: ArtDirection) -> OpeningResult:
+        """Draw a code-drawn opening image again from a build the author edited by hand (Source): no model call, and
+        the same fact check as retyped words."""
+        state = load_state(spec)
+        template = templates.get_template(str((state or {}).get("template", "")))
+        if state is None or template is None:
+            raise ImageProviderError("This opening image has no layout to edit.")
+        self._check_numbers(state, template, build, "An edited layout")
+        return self._drawn_build(state, template, build, art)
 
     def with_meme(self, spec: str, meme: MemeResult) -> OpeningResult:
         """Store a changed opening meme (retyped words, another pitch) back into the opening state."""
@@ -870,6 +923,14 @@ class OpeningRoom:
             styles=_style_menu(styles),
             templates=templates.menu(styles) or "(none of the chosen styles uses a template)",
             mix_rule=mix_rule,
+            art_engines=(
+                "   The data art engines:\n"
+                + art_engines.engine_menu()
+                + "\n   The silhouettes `constellation` can form:\n"
+                + art_engines.masks.menu()
+            )
+            if "data_art" in styles
+            else "",
             recent=(
                 f"\nThis author's last opening images were: {recent}. Vary the look unless one of these is clearly best.\n"
                 if recent and not fixed
@@ -969,7 +1030,8 @@ class OpeningRoom:
             if style is None or style_id not in styles:
                 continue
             template = concept.template if concept.template in style.templates else (style.templates[0] if style.templates else "")
-            out.append(concept.model_copy(update={"style": style_id, "template": template}))
+            engine = concept.engine if style_id == "data_art" and concept.engine in art_engines.ENGINES else ""
+            out.append(concept.model_copy(update={"style": style_id, "template": template, "engine": engine}))
         return out
 
     @staticmethod
@@ -985,8 +1047,9 @@ class OpeningRoom:
         for i, concept in enumerate(concepts):
             if concept.style == "data_art" and (objects := literal_objects(f"{concept.concept} {concept.content}")):
                 problems.append(
-                    f"Concept {i} (`data_art`) pictures {', '.join(objects[:4])}. Data art is abstract: describe only structure, "
-                    "flow, rhythm and colour (streams, particles, networks, contours); literal objects belong in `editorial`."
+                    f"Concept {i} (`data_art`) pictures {', '.join(objects[:4])}. Data art is built only from data marks (points, "
+                    "bars, lines, waves, slices, sparkles): say which marks form each shape (a skyline of bars, a silhouette "
+                    "traced in sparkles). Drawn objects, characters, icons and clip art belong in `editorial`."
                 )
         return problems
 
@@ -1047,9 +1110,11 @@ class OpeningRoom:
         meme_format: str | None = None,
         paint: bool = False,
         for_painting: bool = False,
+        art_variants: int = 1,
     ) -> _Built | None:
         """Build one concept. ``paint`` (its style rolled painted) has GPT paint it, code building it only when that
-        fails; ``for_painting`` asks a cheat sheet's words to suit a painting (fewer, shorter cards)."""
+        fails; ``for_painting`` asks a cheat sheet's words to suit a painting (fewer, shorter cards); ``art_variants``
+        is how many takes of a data-art piece code draws for the judge."""
         style = BY_ID.get(concept.style) or BY_ID[FALLBACK]
         sch = sch or scheme_of(state, art.palette)
         if redraw and state.get("medium") == "raster" and style.id in PAINTED_STYLES:
@@ -1075,7 +1140,9 @@ class OpeningRoom:
                 previous = str(state.get("meme") or "") if redraw and state.get("style") == "meme" and not meme_format else ""
                 return await self._build_meme(concept, previous, ctx, art, usage, meme_format)
             if style.id == "data_art":
-                return await self._build_art(style, concept, state, ctx, art, sch, redraw=redraw, fix=fix, usage=usage)
+                return await self._build_art(
+                    style, concept, state, ctx, art, sch, redraw=redraw, fix=fix, usage=usage, variants=art_variants
+                )
             if style.builder == "svg":
                 return await self._build_svg(style, concept, ctx, art, sch, redraw=redraw, fix=fix, usage=usage)
             return await self._build_template(
@@ -1114,7 +1181,10 @@ class OpeningRoom:
         direction = concept.art_direction
         look: raster.Look
         if concept.style == "data_art":
-            look, subject = "glow", f"{lead}\nAbstract data art; its idea: {concept.concept} {concept.content}".strip()
+            look = "glow"
+            subject = f"{lead}\nData art built only from data marks; its idea: {concept.concept} {concept.content}".strip()
+            if concept.engine in art_engines.TOPIC:
+                subject += f"\nThe form the marks take: {art_engines.ENGINES[concept.engine]}"
         elif concept.style == "cheat_sheet" and build is not None:
             look, subject = "cheat_sheet", cheat_subject(ctx.title, build)
         else:
@@ -1191,10 +1261,10 @@ class OpeningRoom:
         redraw: bool,
         fix: str,
         usage: UsageSink | None,
+        variants: int = 1,
     ) -> _Built:
-        """Data art from a code engine: Claude picks the engine and its dials (one small call), code draws it."""
-        from inferno_ghostwriter.images.art import ENGINES, DataArtSpec, render_art, tune
-
+        """Data art from a code engine: Claude picks the engine and its dials (one small call), code draws it.
+        ``variants`` above 1 also draws that many takes of the same settings in code (``alternates``), for the judge."""
         previous = state.get("art") if redraw else None
         variation = ""
         if previous:
@@ -1215,7 +1285,13 @@ class OpeningRoom:
             concept=_concept_text(concept),
             variation=variation,
             fix=fix + tune.describe(changes, current),
-            engines="\n".join(f"- `{k}`: {v}" for k, v in ENGINES.items()),
+            engines=art_engines.engine_menu(),
+            shapes=art_engines.masks.menu(),
+            pitched=(
+                f"\nThe pitch named the engine `{concept.engine}`: use it unless the concept plainly needs another.\n"
+                if concept.engine in art_engines.ENGINES and not current
+                else ""
+            ),
             post=IN_SYSTEM,
         )
         spec = await self.llm.structured(
@@ -1228,19 +1304,22 @@ class OpeningRoom:
             usage=usage,
         )
         spec = tune.enforce(spec, changes, current)
+        if art_engines.engine_of(spec) == "constellation" and not spec.shape:
+            # The silhouette is the whole point of this engine: one the concept names, never a default face.
+            spec = spec.model_copy(update={"shape": art_engines.masks.for_text(f"{concept.concept} {concept.content}")})
         if previous and spec.seed == previous.get("seed"):
             spec = spec.model_copy(update={"seed": (spec.seed * 7919 + 13) % (2**31 - 1)})
-        png, width, height = svg_to_png(render_art(spec, sch), width=1600)
         alt = art_alt(concept)
-        return _Built(
-            png,
-            width,
-            height,
-            "claude-art",
-            alt,
-            "",
-            {"style": style.id, "template": "", "svg": None, "build": None, "art": spec.model_dump()},
-        )
+
+        def draw(take: DataArtSpec) -> _Built:
+            png, width, height = svg_to_png(render_art(take, sch), width=1600)
+            art_state = {"style": style.id, "template": "", "svg": None, "build": None, "art": take.model_dump()}
+            return _Built(png, width, height, "claude-art", alt, "", art_state)
+
+        # The extra takes cost no model call: the same engine and shape with another seed and colour treatment.
+        first, *others = await asyncio.gather(*(asyncio.to_thread(draw, take) for take in art_engines.variants(spec, max(1, variants))))
+        first.alternates = list(others)
+        return first
 
     async def _build_svg(
         self,
@@ -1255,12 +1334,6 @@ class OpeningRoom:
         usage: UsageSink | None,
     ) -> _Built:
         allowed = dimensions_for("hero", style.id)
-        if style.id == "data_art":
-            fix += (
-                "\nThis is abstract data art. If the concept above names literal objects or actions (coins, flips, dice, people, "
-                "buckets), do not draw them: translate each into abstract structure (coins become particles, a flip becomes a "
-                "stream splitting in two, buckets become lanes) and keep the subject only as a subtle hint.\n"
-            )
         if style.id == "editorial":
             fix += "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
         prompt = render(
@@ -1308,15 +1381,15 @@ class OpeningRoom:
 
         def draw(made: SvgSpec, last: bool) -> tuple[bytes, int, int]:
             # Free checks first (stray marks, dead references, text out of the crop band), and colors snapped to the scheme.
-            report = lint(
-                made.svg, size=(1600, 900), allowed_colors=sch.allowed, safe_band=(SAFE_TOP, SAFE_BOTTOM), what="the opening image"
-            )
+            # (The author's kept colors pass the snap; Freeform and an edit being drawn are not snapped: houserules.)
+            colors = houserules.allowed(sch.allowed)
+            report = lint(made.svg, size=(1600, 900), allowed_colors=colors, safe_band=(SAFE_TOP, SAFE_BOTTOM), what="the opening image")
             if report.problems and not last:
                 raise ImageProviderError("\n".join(report.problems))
             # Library figures are added after the color snap, so skin and hair keep their natural tones.
             made.svg = inject_figures(report.svg, FigureColors.from_scheme(sch))
             png, width, height = svg_to_png(made.svg, width=1600)
-            if not _png_aspect_ok(width, height):
+            if not _png_aspect_ok(width, height) and not houserules.freeform():  # Freeform lifts the 16:9 lock
                 raise ImageProviderError("Use viewBox `0 0 1600 900`: the opening image must be 16:9.")
             return png, width, height
 

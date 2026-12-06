@@ -11,6 +11,9 @@ import subprocess
 import tempfile
 import time
 import tomllib
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
@@ -63,16 +66,22 @@ PAINT_TIMEOUT = 480.0
 PAINT_DIRECTIONS = """You are the art director and the illustrator for one picture. Make exactly one image with your image generation tool.
 
 First turn the brief below into the image prompt a senior art director would hand an illustrator: one detailed paragraph
-(120-250 words) that states, in order, the subject and the single moment shown; composition and camera (framing, angle,
-where the focal point sits, what stays empty); lighting; medium and rendering, following the brief's Look exactly; the
+(120-250 words; up to 400 for a meme with several panels, so that every panel's staging survives) that states, in
+order, the subject and the single moment shown; composition and camera (framing, angle, where the focal point sits,
+what stays empty); lighting; medium and rendering, following the brief's Look exactly; the
 palette (the brief's exact hex colours and which goes where); and the text rules. Keep every requirement in the brief.
 Copy every quoted text character for character, inside quotes, and say where it goes; add no other words, logos,
-signatures or watermarks. Never depict real people, celebrities, brands or other people's characters.
+signatures or watermarks. Follow the brief's Rules on likeness exactly: a meme brief may ask for a stylized cartoon
+homage of a famous meme's original cast (their wardrobe, hair, build, poses and expressions), which is then what you
+make, never photoreal and never a traced copy; in every other case never depict real people, celebrities, brands or
+other people's characters.
 
 If the brief lists attached pictures, they are given to you in that order:
 - the current picture: edit that picture and keep everything the change does not touch;
 - a style reference or house style sheet: match its look (line, shading, colour handling, faces, light, typography),
   never its content, characters, names, poses, layout or words;
+- the original meme: match its composition, camera, poses, expressions and where the words sit, redrawn as the
+  brief's stylized cartoon with the brief's own words; never trace it or copy it photographically;
 - a setting: stage the scene in that place, redrawn in the brief's look;
 - a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use.
 Pass the attached pictures to your image tool when it can take them; otherwise describe in your prompt what you need
@@ -81,8 +90,29 @@ from them.
 Do not write code or files. When the image is made, reply only with the word done."""
 
 
+# The author's own prompt (Source: edit the paint prompt) is painted as written, with no art-direction pass.
+PAINT_VERBATIM = """Make exactly one image with your image generation tool from the prompt below. Use the prompt exactly as
+written: do not rewrite, shorten, extend or art-direct it, and add nothing it does not ask for.
+
+Do not write code or files. When the image is made, reply only with the word done."""
+_verbatim: ContextVar[bool] = ContextVar("paint_verbatim", default=False)
+
+
+@contextmanager
+def paint_verbatim() -> Iterator[None]:
+    """Paintings asked for inside this block are painted from the prompt as written (see ``paint_request``)."""
+    token = _verbatim.set(True)
+    try:
+        yield
+    finally:
+        _verbatim.reset(token)
+
+
 def paint_request(brief: str) -> str:
-    """What Codex is asked for one painting: art-direct the brief (the way ChatGPT does in chat), then paint it."""
+    """What Codex is asked for one painting: art-direct the brief (the way ChatGPT does in chat), then paint it. An
+    author's own prompt (``paint_verbatim``) is painted as written instead."""
+    if _verbatim.get():
+        return f"{PAINT_VERBATIM}\n\n<prompt>\n{brief.strip()}\n</prompt>"
     return f"{PAINT_DIRECTIONS}\n\n<brief>\n{brief.strip()}\n</brief>"
 
 

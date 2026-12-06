@@ -20,12 +20,14 @@ from inferno_ghostwriter.db import Persona, Project, ProjectImage, Sample, Voice
 from inferno_ghostwriter.experiments.compose import writer_notes
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageService
+from inferno_ghostwriter.images import briefs as image_briefs
 from inferno_ghostwriter.images.codeblocks import code_blocks
 from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
 from inferno_ghostwriter.ingest import parse_markdown
 from inferno_ghostwriter.ingest.stylometrics import compute, fidelity
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
+from inferno_ghostwriter.llm.base import UsageSink
 from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.sandbox import Sandbox
 from inferno_ghostwriter.sources.format import format_source_material, source_material_check
@@ -755,6 +757,18 @@ async def _generate(
     finished = 0
     # An experiment's charts were already drawn by the code that ran; the side-by-side image waits for all of them.
     charts = {s.slot_id: s for s in experiment.scenarios if s.slot_id} if experiment is not None else {}
+    # The planner briefed each image before the text existed: now that it is written, say what each in-body picture
+    # has to deliver (one short call for all of them; without it the planned briefs stand).
+    await refresh_image_briefs(
+        engine,
+        llm,
+        settings,
+        project.id,
+        title=title or plan.chosen_title,
+        markdown=draft,
+        slots=[s for s in slots if s.slot_id not in charts],
+        usage=ctx.add_usage,
+    )
     after = {experiment.montage_slot: list(charts)} if experiment is not None else {}
 
     async def make(job: ImageJob) -> None:
@@ -887,6 +901,47 @@ def _save(engine: Engine, project_id: int, **fields: Any) -> None:
         project.updated_at = utcnow()
         session.add(project)
         session.commit()
+
+
+async def refresh_image_briefs(
+    engine: Engine,
+    llm: LLM,
+    settings: Settings,
+    project_id: int,
+    *,
+    title: str,
+    markdown: str,
+    slots: list[ImageSlot],
+    usage: UsageSink | None = None,
+) -> int:
+    """Read from the written post what each in-body image must deliver (``images/briefs.py``) and store it on the
+    image rows; returns how many were stored. Never fails the post: on any error the planned briefs stand."""
+    from inferno_ghostwriter.images.service import image_context
+
+    asks = [
+        image_briefs.SlotAsk(s.slot_id, s.kind, s.purpose, s.brief, image_context(markdown, s.slot_id, 1200, 600))
+        for s in slots
+        if image_briefs.wants_detail(s.kind)
+    ]
+    if not asks:
+        return 0
+    try:
+        details = await image_briefs.refresh(llm, settings, title=title, markdown=markdown, slots=asks, usage=usage)
+    except (LLMError, ValueError) as exc:  # a schema the model could not fill is no reason to lose the post
+        log.info("Image briefs were not refreshed: %s", exc)
+        return 0
+    if not details:
+        return 0
+    with Session(engine) as session:
+        rows = session.exec(select(ProjectImage).where(ProjectImage.project_id == project_id)).all()
+        stored = 0
+        for row in rows:
+            if row.slot_id in details:
+                row.brief_detail = details[row.slot_id]
+                session.add(row)
+                stored += 1
+        session.commit()
+    return stored
 
 
 # Versions of a slot carried into a new draft of the post (the newest; older ones stay on disk).

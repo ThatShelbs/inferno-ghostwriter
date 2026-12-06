@@ -578,8 +578,11 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         match = re.search(r"Format `([a-z0-9_]+)`", prompt)
         return meme_build_payload(match.group(1) if match else "classic_caption")
     if name == "DataArtSpec":
+        pitched = re.search(r"The pitch named the engine `([a-z_]+)`", prompt)
         return {
-            "engine": "fan_streams",
+            "engine": pitched.group(1) if pitched else "fan_streams",
+            "shape": "",
+            "colour": "auto",
             "seed": 7,
             "density": 0.6,
             "focus": 0.5,
@@ -593,7 +596,15 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return pitch_ranking_payload(prompt)
     if name == "SheetVerdict":
         return sheet_verdict_payload(prompt)
+    if name == "ImageBriefs":
+        return image_briefs_payload(prompt)
     if name == "DiagramDesign":
+        asked = re.search(r"(?:Fill the|Edit this) `([a-z0-9_]+)` diagram", prompt)
+        if asked and asked.group(1) != "pipeline":
+            from inferno_ghostwriter.images.diagrams.samples import SAMPLES
+
+            if asked.group(1) in SAMPLES:
+                return {"diagram": SAMPLES[asked.group(1)], "caption": "The idea at a glance"}
         return {
             "diagram": {
                 "template": "pipeline",
@@ -824,6 +835,9 @@ def _image_placement(prompt: str) -> dict[str, Any]:
         "kind": "diagram",
         "purpose": "Show the idea the highlighted passage describes",
         "brief": "A flow diagram of: " + selection[:200],
+        "claim": "The highlighted passage is a sequence of steps, and the order matters.",
+        "parts": ["First step", "Second step", "Third step"],
+        "relation": "sequence",
         "anchor_text": paragraph,
         "edits": [{"find": paragraph, "replace": paragraph + DEMO_PLACEMENT_EDIT}] if paragraph else [],
         "summary": "Added a diagram after that paragraph and pointed to it.",
@@ -1040,6 +1054,14 @@ DEMO_MEME_TEXTS: dict[str, dict[str, str]] = {
     "surprised_face": {"setup": "Uses 14 slices in one pie chart", "consequence": "Nobody can tell which slice is biggest"},
     "yelling_at_cat": {"left": "Bars are easier to compare!", "right": "But the pie is round"},
     "clown_mask": {"p1": "Ignore the chart advice", "p2": "Pick a pie chart anyway", "p3": "Add a 3D tilt"},
+    # The later classics (added last, so the demo's format rotation keeps its order).
+    "this_is_fine_2": {"fire": "A 14-slice pie chart", "bubble": "This is fine."},
+    "panik_kalm_panik": {
+        "row1": "The board wants a pie chart",
+        "row2": "It only has two slices",
+        "row3": "They want it in 3D",
+    },
+    "running_away_balloon": {"balloon": "A sorted bar chart", "chaser": "Me", "holder": "The 2019 slide template"},
 }
 
 DEMO_MEME_DATA: dict[str, list[dict[str, Any]]] = {
@@ -1134,6 +1156,7 @@ def meme_ideas_payload(prompt: str, is_showcase: bool = False) -> dict[str, Any]
             "anchor": "",
             "cast": [{"role": "calm_one", "kind": "dog", "expression": "", "accessory": ""}] if fmt.startswith("this_is_fine") else [],
             "panels": DEMO_COMIC_PANELS[: 4 if fmt == "comic_grid_4" else 3] if fmt.startswith("comic_") else [],
+            "remix": "A tiny bar chart is stitched on the jacket." if fmt in ("nope_yep", "distracted", "two_buttons") else "",
             "scores": {"relevance": 5, "recognizability": 4, "surprise": 4, "clarity": 5, "voice_fit": 4, "standalone": 4 - i % 2},
         }
         for i, fmt in enumerate(formats)
@@ -1179,11 +1202,33 @@ def sheet_verdict_payload(prompt: str) -> dict[str, Any]:
                 "reads_as": "A clear, friendly picture of the post's point.",
                 "score": max(5, 8 - i),
                 "fidelity": 0,
+                # Asked only when the sheet has a claim; the same for every candidate, so the order stays by score.
+                "concept_fit": 8 if "`concept_fit` 1-10" in prompt else 0,
                 "fix": "",
             }
             for i in range(max(1, _candidate_count(prompt)))
         ],
         "why": "The clearest picture at a glance.",
+    }
+
+
+_BRIEF_RELATIONS = {"diagram": "sequence", "chart": "quantity"}
+
+
+def image_briefs_payload(prompt: str) -> dict[str, Any]:
+    """What each in-body image must deliver: one entry per listed slot, a sequence for a diagram, quantities for a
+    chart, parts of a whole otherwise. The anchor is left empty (the fake does not quote the post)."""
+    return {
+        "briefs": [
+            {
+                "slot_id": slot,
+                "claim": "The steps only work in this order, and the middle one carries the most weight.",
+                "parts": ["Frame it", "Build it", "Check it", "Ship it"],
+                "relation": _BRIEF_RELATIONS.get(kind, "composition"),
+                "anchor": "",
+            }
+            for slot, kind in re.findall(r"^### `([^`]+)` \(([a-z_]+)\)", prompt, flags=re.MULTILINE)
+        ]
     }
 
 
@@ -1214,17 +1259,26 @@ def body_ideas_payload(prompt: str) -> dict[str, Any]:
 
 
 def meme_staging_edit_payload(prompt: str) -> dict[str, Any]:
-    """A staged meme edit: keeps the words; 'dog' or 'person' in the request recasts the first role."""
+    """A staged meme edit: keeps the words; 'dog' or 'person' in the request recasts the first role, and a mood
+    ('worried', 'shocked', 'calm'), 'mug' or 'glasses' restages its first beat."""
     current = re.search(r"<current>\s*(\{.*?\})\s*</current>", prompt, flags=re.DOTALL)
     state = json.loads(current.group(1)) if current else {"texts": [], "cast": [], "panels": []}
     found = re.search(r"<instruction>\s*(.*?)\s*</instruction>", prompt, flags=re.DOTALL)
     instruction = found.group(1).lower() if found else ""
     kind = next((k for k in ("dog", "person") if k in instruction), "")
     cast = state.get("cast") or []
+    roles = re.search(r"Cast roles: `([a-z_]+)`", prompt)
+    role = cast[0]["role"] if cast else (roles.group(1) if roles else "star")
     if kind:
-        roles = re.search(r"Cast roles: `([a-z_]+)`", prompt)
-        role = cast[0]["role"] if cast else (roles.group(1) if roles else "star")
         cast = [{"role": role, "kind": kind, "expression": "", "accessory": ""}, *cast[1:]]
+    restaged = {
+        "expression": next((e for e in ("worried", "shocked", "calm") if e in instruction), ""),
+        "prop": "mug" if "mug" in instruction else "",
+        "accessory": "glasses" if "glasses" in instruction else "",
+    }
+    if any(restaged.values()):
+        played = kind or (cast[0]["kind"] if cast else "person")
+        cast = [*(cast or [{"role": role, "kind": played}]), {"role": role, "kind": played, "beat": 1, **restaged}]
     return {"texts": state.get("texts", []), "cast": cast, "panels": state.get("panels", []), "note": ""}
 
 
@@ -1474,7 +1528,8 @@ _DEMO_OPENING_CONCEPTS: dict[str, dict[str, str]] = {
     },
     "data_art": {
         "hook": "Messy slices sorting themselves into clean bars is oddly satisfying.",
-        "concept": "Streams of coloured particles pour out of a pie and settle into sorted, glowing bars.",
+        "concept": "A wheel of coloured slices breaks apart and its slivers settle into a skyline of sorted, glowing bars.",
+        "engine": "bar_city",
     },
     "meme": {"hook": "Every analyst has been asked for this chart.", "concept": "A stakeholder asking for a 14-slice pie chart."},
     "cheat_sheet": {"hook": "Save this before your next dashboard review.", "concept": "Six rules for picking the right chart."},
@@ -1518,6 +1573,7 @@ def opening_ideas_payload(
                 "concept": f"{words['concept']} (idea {i + 1})",
                 "content": content,
                 "data_claim": data_claim if BY_ID.get(style) and BY_ID[style].needs_data else "",
+                "engine": words.get("engine", "") if style == "data_art" else "",
             }
         )
     return {"concepts": concepts}

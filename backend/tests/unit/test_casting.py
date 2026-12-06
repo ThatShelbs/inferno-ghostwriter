@@ -117,6 +117,32 @@ def test_paintings_never_offer_a_ghost_unasked() -> None:
     assert found == {}
 
 
+def test_a_famous_meme_is_a_homage_and_everything_else_keeps_our_own_cast() -> None:
+    from inferno_ghostwriter.images import likeness, medium
+    from inferno_ghostwriter.images.memes.generate import MemeMaker
+    from inferno_ghostwriter.llm.secondary import PAINT_DIRECTIONS
+
+    # One rule, worded once, wherever a famous meme is pitched or painted.
+    assert casting.HOMAGE is likeness.HOMAGE and likeness.HOMAGE_MARK in likeness.HOMAGE
+    assert likeness.HOMAGE in raster.MEME_HOMAGE_RULES and likeness.HOMAGE in medium.meme_note(True)
+    from inferno_ghostwriter.config import Settings
+    from inferno_ghostwriter.demo import FakeLLM
+
+    assert likeness.HOMAGE in MemeMaker(FakeLLM(), Settings()).system[0].text
+    assert "stylized cartoon" in PAINT_DIRECTIONS and "never photoreal" in PAINT_DIRECTIONS
+    for text in (likeness.HOMAGE, raster.MEME_HOMAGE_RULES):
+        assert "Never photoreal" in text and "never a traced copy" in text
+    # Every other painting, and a meme with no famous original, keeps the rule it always had.
+    assert likeness.OWN_CAST in raster.LOOKS["meme"].rules and not likeness.is_homage(raster.LOOKS["meme"].rules)
+    assert not any(likeness.is_homage(f"{look.render} {look.rules}") for look in raster.LOOKS.values())
+    assert "No real person" in casting.cast_line("person") and not likeness.is_homage(raster.CHARACTERS)
+    # Who plays a homage: the original's own cast, unless the author asked for someone else to wear its clothes.
+    assert "The original meme's own cast" in casting.homage_cast_line("person")
+    assert "The original meme's own cast" in casting.homage_cast_line("dog", "dog")
+    recast = casting.homage_cast_line("cat")
+    assert recast.startswith("Recast") and "cat" in recast and "wardrobe" in recast
+
+
 def test_old_ghost_and_robot_figures_still_draw() -> None:
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">'

@@ -27,6 +27,8 @@ from inferno_ghostwriter.api.schemas import (
     ImageOut,
     ImagePrioritiesIn,
     ImagePrioritiesOut,
+    ImageSourceIn,
+    ImageSourceOut,
     ImageUpdate,
     InterviewAnswer,
     InterviewIn,
@@ -62,13 +64,14 @@ from inferno_ghostwriter.evolution import change_stage, edit_rate, start_analysi
 from inferno_ghostwriter.experiments.models import Experiment, Scenario, default_scenarios
 from inferno_ghostwriter.experiments.service import rerun as rerun_experiment
 from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post, missing_alt
-from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, kinds, priorities, raster
+from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, houserules, kinds, priorities, raster
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.memes import get_format
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
-from inferno_ghostwriter.images.render import upload_to_png
+from inferno_ghostwriter.images.render import looks_like_svg, sanitize_svg, upload_to_png
 from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
+from inferno_ghostwriter.images.service import EDITED_SOURCE, judged, source_of
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.router import can_paint, image_model
@@ -769,10 +772,11 @@ async def redraw_image(image_id: int, body: RedrawIn, session: SessionDep, servi
     if len(body.compare) >= 2:
         return await _compare_job(services, session, image_id, body)
     await _require_painter(services, body.format, body.model, body.medium)
+    await _require_model(services, body.model, body.medium)
+    _set_rules(session, image, freeform=body.freeform, palette=body.palette)
     if body.aspect is not None and body.aspect != image.aspect:
-        if body.aspect and (not shapes.accepts(image.kind) or image.provider == "upload"):
+        if body.aspect and (not shapes.accepts(image.kind, bool(image.freeform)) or image.provider == "upload"):
             raise HTTPException(422, "This image keeps its own shape.")
-        await _require_model(services, body.model)
         image.aspect = body.aspect
         session.add(image)
         session.commit()
@@ -955,6 +959,133 @@ def image_svg(image_id: int, session: SessionDep, services: ServicesDep) -> Resp
         raise HTTPException(404, "This picture has no SVG source: download the PNG instead.")
     name = f"{image.slot_id or 'image'}.svg"
     return Response(svg, media_type="image/svg+xml", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+def _palette_or_422(palette: list[str]) -> list[str]:
+    """An image's own colors as the author typed them: 3-8 hex colors, or none (the post's)."""
+    if any(not houserules.HEX.fullmatch(str(color).strip()) for color in palette):
+        raise HTTPException(422, "Palette colors must be hex colors like #f98e09.")
+    colors = houserules.normalize(palette)
+    if colors and not 3 <= len(colors) <= 8:
+        raise HTTPException(422, "A palette needs 3 to 8 different colors (or none, to use the post's colors).")
+    return colors
+
+
+def _set_rules(session: Session, image: ProjectImage, *, freeform: bool | None = None, palette: list[str] | None = None) -> bool:
+    """Save what the author chose for this image from now on (Freeform, its own palette) before a job draws it; returns
+    whether the palette changed. A bad palette is a 422 and saves nothing."""
+    colors = _palette_or_422(palette) if palette is not None else None
+    recolored = colors is not None and colors != list(image.palette or [])
+    toggled = freeform is not None and bool(image.freeform) != freeform
+    if toggled:
+        image.freeform = bool(freeform)
+        if not freeform and image.kind == "hero":
+            image.aspect = ""  # the opening image's 16:9 lock is back
+    if recolored:
+        image.palette = colors or []
+    if toggled or recolored:
+        session.add(image)
+        session.commit()
+        session.refresh(image)
+    return recolored
+
+
+def _check_image_idle(services: Services, image: ProjectImage) -> None:
+    """A picture that is being drawn right now cannot be changed by hand (409)."""
+    busy = any(image.id in ids for _, ids, _ in services.jobs.images_in_progress(image.project_id))
+    if busy or image.status == "pending":
+        raise HTTPException(409, "This image is being drawn right now. Wait for that to finish.")
+
+
+@router.get("/images/{image_id}/source", response_model=ImageSourceOut)
+def image_source(image_id: int, session: SessionDep, services: ServicesDep) -> ImageSourceOut:
+    """What made the picture on show, for the author to read and change: the SVG, the Vega-Lite spec, the filled
+    diagram, the data-art dials, the opening layout, the meme's words and cast, or the prompt GPT painted from; with
+    the brief and what the judge said. 404 when the picture has no source (a photo upload, a Real-data chart)."""
+    image = image_or_404(session, image_id)
+    source = source_of(image)
+    if source is None:
+        raise HTTPException(404, "This picture has no source to show.")
+    score, reads_as, fix = judged(image)
+    return ImageSourceOut(
+        kind=source.kind,
+        label=source.label,
+        language=source.language,
+        editable=source.editable,
+        text=source.text,
+        hint=source.hint,
+        brief=image.prompt or "",
+        score=score,
+        reads_as=reads_as,
+        pending_fix=fix,
+        recolors=services.images.recolor(image),
+    )
+
+
+@router.get("/images/{image_id}/source/file")
+def image_source_file(image_id: int, session: SessionDep, services: ServicesDep) -> Response:
+    """The source as a file to take to another tool: a chart as a themed Vega-Lite spec (``.vl.json``), a drawing as
+    SVG, a diagram, layout or meme as JSON, a painting's prompt as text."""
+    image = image_or_404(session, image_id)
+    project = project_or_404(session, image.project_id)
+    found = services.images.source_download(image, project.brand_kit)
+    if found is None:
+        raise HTTPException(404, "This picture has no source to download.")
+    content, extension, media_type = found
+    name = f"{image.slot_id or 'image'}.{extension}"
+    return Response(content, media_type=media_type, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.put("/images/{image_id}/source", response_model=ImageOut)
+async def set_image_source(image_id: int, body: ImageSourceIn, session: SessionDep, services: ServicesDep) -> ImageOut:
+    """Change the picture by hand: its source (``text``), its own colors (``palette``), or both.
+
+    Code-drawn pictures are validated and drawn again at once with no model call (an invalid source is a 422 that says
+    what is wrong and changes nothing); the answer is the new image, which Undo on the card restores, and ``text_job_id``
+    when the text around it needs to follow. A painting's prompt is painted as written in a job (``job_id``). 409 while
+    the image is being drawn."""
+    image = image_or_404(session, image_id)
+    _check_image_idle(services, image)
+    project = project_or_404(session, image.project_id)
+    persona = Persona.model_validate(persona_or_404(session, project.persona_id).model_dump())
+    brand_kit = dict(project.brand_kit or {})
+    source = source_of(image)
+    if body.text is not None and (source is None or not source.editable):
+        raise HTTPException(422, "This picture has no source to edit.")
+    old_palette = list(image.palette or [])
+    recolored = _set_rules(session, image, palette=body.palette)
+    text, how, by_hand = body.text, EDITED_SOURCE, True
+    if source is None or text is None or text.strip() == source.text.strip():
+        # Only the colors changed: code colors a chart, diagram, layout or meme again at once; a drawing or painting
+        # takes its new colors at the next Redraw.
+        if source is None or not (recolored and services.images.recolor(image)):
+            return image_out(image)
+        text, how, by_hand = source.text, "New colors", False
+    before = snapshot(image)
+    if source.kind == "paint_prompt":
+        with image_model(None, "paint"):
+            if not await can_paint(services.llm):
+                raise HTTPException(422, "Only ChatGPT paints pictures. Sign in to ChatGPT under Settings -> Optional models.")
+        prompt = text
+
+        async def run(ctx):  # type: ignore[no-untyped-def]
+            await ctx.progress(0.1, "Painting from your prompt")
+            result = await services.images.apply_source(image_id, prompt, persona=persona, brand_kit=brand_kit, usage=ctx.add_usage)
+            changes = [_change(before, result)] if shows_something_else(before, result) else []
+            synced = await _sync_text(services, result.project_id, changes, ctx)
+            return {"image_id": image_id, "dependents": dependent_slots(services, result.project_id, result.slot_id), **synced}
+
+        job = await services.jobs.start("redraw_image", run, project_id=project.id, image_ids=[image_id])
+        return image_out(image).model_copy(update={"job_id": job.id})
+    try:
+        changed = await services.images.apply_source(image_id, text, persona=persona, brand_kit=brand_kit, how=how, by_hand=by_hand)
+    except ImageProviderError as exc:
+        if recolored:  # nothing changes when the source is refused, the colors included
+            image.palette = old_palette
+            session.add(image)
+            session.commit()
+        raise HTTPException(422, str(exc)) from exc
+    return await _follow(services, changed, before)
 
 
 def _image_text_change(session: Session, services: Services, image: ProjectImage) -> Project:
@@ -1414,6 +1545,8 @@ async def edit_image(image_id: int, body: ImageEditIn, session: SessionDep, serv
     painting = image.provider == raster.PROVIDER
     model: ImageRoute = "auto" if painting else body.model
     medium: ImageMedium = "auto" if painting else body.medium
+    await _require_model(services, model, medium)
+    _set_rules(session, image, freeform=body.freeform)
     return await _image_job(services, session, image_id, instruction=body.instruction, model=model, medium=medium)
 
 
@@ -1463,13 +1596,18 @@ async def upload_image(
     data = await file.read(MAX_IMAGE_BYTES + 1)
     if len(data) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "Images must be 15 MB or smaller.")
+    svg = ""
     try:
         png, width, height = upload_to_png(data)
+        if looks_like_svg(data):
+            # An SVG stays a vector: its sanitized source is kept beside the picture (Source, Download SVG, Edit).
+            svg = sanitize_svg(data.decode("utf-8", errors="replace").lstrip(chr(0xFEFF)))
     except Exception as exc:
         raise HTTPException(
             422, f"That file is not an image Inferno Ghostwriter can read ({type(exc).__name__}: {str(exc)[:120]})."
         ) from exc
-    return await _follow(services, services.images.save_upload(image_id, png, width, height, persona), before, read_upload=True)
+    saved = services.images.save_upload(image_id, png, width, height, persona, svg=svg)
+    return await _follow(services, saved, before, read_upload=True)
 
 
 @router.post("/images/{image_id}/revert", response_model=ImageOut)

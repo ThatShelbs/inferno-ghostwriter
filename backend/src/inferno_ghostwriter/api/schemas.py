@@ -795,6 +795,41 @@ class HandsOnOut(BaseModel):
     stale: bool = False
 
 
+class ImageSourceInfo(BaseModel):
+    """That an image has a source the author can read and change (the text itself: GET /api/images/{id}/source)."""
+
+    # svg | vega | diagram | art | template | meme | paint_prompt
+    kind: str
+    label: str
+    # svg | json | text: how the editor shows it.
+    language: str
+    editable: bool = True
+
+
+class ImageSourceOut(ImageSourceInfo):
+    """What made the picture on show, with what the author needs beside it to change it by hand."""
+
+    text: str
+    # What applying a change does ("Laid out again by code... No model call.").
+    hint: str = ""
+    # The brief the image was designed from (``ImageOut.prompt``; change it with PATCH /api/images/{id}).
+    brief: str = ""
+    # What the judge said about the picture on show: its score (1-10), what it reads as, and the one fix it asked for
+    # that nobody applied yet (the next Redraw applies it).
+    score: float | None = None
+    reads_as: str = ""
+    pending_fix: str = ""
+    # Whether a new palette is applied to this picture at once with no model call (code colors it).
+    recolors: bool = False
+
+
+class ImageSourceIn(BaseModel):
+    # The changed source (see ``ImageSourceOut.kind`` for what it is); None leaves the source as it is.
+    text: str | None = Field(default=None, max_length=400_000)
+    # This image's own colors: 3-8 hex colors, or an empty list to go back to the post's; None leaves them as they are.
+    palette: list[str] | None = Field(default=None, max_length=8)
+
+
 class ImageOut(BaseModel):
     # Where an image's numbers come from: "real" (a Real-data chart: its code ran on a real dataset), "illustrative"
     # (made-up values that show the idea), "post_numbers" (the numbers the post gives), "sourced" (an opening image's
@@ -840,8 +875,18 @@ class ImageOut(BaseModel):
     aspect: str = ""
     # The shapes the author may choose for it (Redraw options); empty = its shape is fixed (opening image, meme, code charts).
     aspects: list[str] = []
-    # Whether GET /api/images/{id}/svg has the picture as SVG (Claude's SVG or a code-drawn diagram).
+    # Whether GET /api/images/{id}/svg has the picture as SVG (Claude's SVG, a code-drawn diagram or an uploaded SVG).
     has_svg: bool = False
+    # Freeform: the house style rules are off for this image (any colors, words, characters and shape); see docs/images.md.
+    freeform: bool = False
+    # This image's own colors (3-8 hex) in place of the post's; empty = the post's.
+    palette: list[str] = []
+    # Colors the author asked for in an edit, which later redraws keep instead of snapping them to the palette.
+    kept_colors: list[str] = []
+    # The source behind the picture on show (Source on the card), or None when there is none to show.
+    source: ImageSourceInfo | None = None
+    # Only in the answer of PUT /api/images/{id}/source for a painting: the job that paints from the new prompt.
+    job_id: str | None = None
 
 
 class ImageFormatOut(BaseModel):
@@ -915,7 +960,7 @@ class RedrawIn(BaseModel):
     # (see GET /api/image-formats).
     format: str | None = None
     # The author's steer in their own words ("fewer words", "more like the original").
-    note: str = Field("", max_length=500)
+    note: str = Field("", max_length=2000)
     # Pin parts of the redraw's twist, e.g. {"palette": "viridis", "cast": "dogs"} (see GET /api/remix-options);
     # anything left out is chosen for you.
     tweaks: dict[str, str] | None = None
@@ -932,6 +977,10 @@ class RedrawIn(BaseModel):
     compare: list[ModelChoiceIn] = Field(default_factory=list, max_length=5)
     # The shape of an in-body image ("" = its kind's own; see ``ImageOut.aspects``); None keeps the shape it has.
     aspect: Literal["", "16:9", "3:2", "1:1", "4:5"] | None = None
+    # Freeform: turn the house style rules off (or back on) for this image from now on; None keeps what it has.
+    freeform: bool | None = None
+    # This image's own colors from now on: 3-8 hex colors, or an empty list to go back to the post's; None keeps them.
+    palette: list[str] | None = Field(default=None, max_length=8)
 
 
 class MoveImageIn(BaseModel):
@@ -950,7 +999,7 @@ class SlotPlanIn(BaseModel):
     pitch_hook: str | None = Field(default=None, max_length=600)
     format: str | None = None
     # This slot's own steer and look pins (palette, medium, cast, staging); None = the run's.
-    note: str | None = Field(default=None, max_length=500)
+    note: str | None = Field(default=None, max_length=2000)
     tweaks: dict[str, str] | None = None
     model: ImageRoute | None = None
     medium: ImageMedium | None = None
@@ -962,7 +1011,7 @@ class RedrawAllIn(BaseModel):
     # Pitch all-new ideas for each slot (start over); False keeps each slot's idea on show and only redraws it.
     fresh: bool = True
     # The author's feedback for the whole run, said to every slot that has no note of its own.
-    note: str = Field("", max_length=500)
+    note: str = Field("", max_length=2000)
     # Who does the image work for slots with no model of their own (see ``RedrawIn.model``).
     model: ImageRoute = "auto"
     # How the pictures are made for slots with no medium of their own (see ``RedrawIn.medium``).
@@ -1019,7 +1068,9 @@ class RemixDimensionOut(BaseModel):
 
 
 class ImageEditIn(BaseModel):
-    instruction: str = Field(min_length=3, max_length=1000)
+    instruction: str = Field(min_length=3, max_length=2000)
+    # Freeform: turn the house style rules off (or back on) for this image from now on; None keeps what it has.
+    freeform: bool | None = None
     # Who does this job's image work: "auto" follows Settings -> Image work; "claude", "codex" (ChatGPT) or "gemini"
     # sends the pitches and designs to that model (an optional model only while it is signed in). The judge is unchanged.
     model: ImageRoute = "auto"

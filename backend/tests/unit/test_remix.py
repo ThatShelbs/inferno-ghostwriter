@@ -1,4 +1,4 @@
-"""The redraw's twist catalog, data art staying abstract, and image slots that build on earlier ones."""
+"""The redraw's twist catalog, data art staying made of data marks, and image slots that build on earlier ones."""
 
 from __future__ import annotations
 
@@ -60,18 +60,44 @@ def test_the_art_direction_carries_the_critique_and_the_twist() -> None:
     assert stored["recent"][0] == "palette:ocean" and "staging:wide" in stored["recent"] and stored["brainstormed"]
 
 
-def test_data_art_is_abstract_so_literal_objects_send_the_pitch_back() -> None:
+def test_data_art_is_built_from_data_marks_so_drawn_objects_send_the_pitch_back() -> None:
     assert literal_objects("Streams of particles sort into lanes; one node glows warm.") == []
     assert literal_objects("Coins flip and land in buckets") == ["coins", "flip", "buckets"]
+    # A recognizable silhouette is welcome when the marks form it.
+    assert literal_objects("A robot face made of sparkles, its eyes two bright clusters of points.") == []
+    assert literal_objects("Analytics sparkles gather into the silhouette of a brain.") == []
+    assert literal_objects("A skyline whose buildings are the bars of a bar chart, one tower lit teal.") == []
+    assert literal_objects("Dots trace the outline of a rocket; its trail is a rising line.") == []
+    # The same object with no marks to build it from is a drawing, and so is anything ready-made or a character.
+    assert literal_objects("A glowing brain floats over a dark grid.") == ["brain"]
+    assert literal_objects("A robot face made of sparkles. Beside it sits a laptop.") == ["laptop"]
+    assert literal_objects("A cartoon robot waves from a laptop screen.") == ["cartoon", "robot", "laptop", "screen"]
+    assert literal_objects("A lightbulb icon made of dots.") == ["icon"]
+    assert literal_objects("Clip art of a rocket, traced in points.") == ["clip art"]
+    assert literal_objects("A person made of points holds a chart.") == ["person"]
     concepts = [
         OpeningConcept(style="editorial", template="", hook="h", concept="A plinko board", content="", data_claim=""),
         OpeningConcept(style="editorial", template="", hook="h", concept="Another scene", content="", data_claim=""),
         OpeningConcept(style="data_art", template="", hook="h", concept="Coin flips streaming into piles", content="", data_claim=""),
     ]
     problems = OpeningRoom._mix_problems(concepts, False, 3)
-    assert len(problems) == 1 and "Concept 2" in problems[0] and "abstract" in problems[0]
+    assert len(problems) == 1 and "Concept 2" in problems[0] and "data marks" in problems[0]
     concepts[2] = concepts[2].model_copy(update={"concept": "Streams of particles splitting into two lanes"})
     assert OpeningRoom._mix_problems(concepts, False, 3) == []
+    concepts[2] = concepts[2].model_copy(
+        update={"concept": "Sparkles gather into the outline of a machine's face", "engine": "constellation"}
+    )
+    assert OpeningRoom._mix_problems(concepts, False, 3) == []
+
+
+def test_a_data_art_pitch_keeps_only_a_real_engine() -> None:
+    def pitch(style: str, engine: str) -> OpeningConcept:
+        return OpeningConcept(style=style, template="", hook="h", concept="c", content="", data_claim="", engine=engine)
+
+    cleaned = OpeningRoom._clean(
+        [pitch("data_art", "bar_city"), pitch("data_art", "made_up"), pitch("editorial", "bar_city")], ["data_art", "editorial"], False
+    )
+    assert [c.engine for c in cleaned] == ["bar_city", "", ""]
 
 
 def test_slots_only_build_on_earlier_images_and_keep_the_link_through_renaming() -> None:

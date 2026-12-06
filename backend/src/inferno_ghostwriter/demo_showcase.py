@@ -272,7 +272,8 @@ OPENING_CONCEPTS: dict[str, dict[str, str]] = {
     },
     "data_art": {
         "hook": "Slow drift is oddly beautiful until it is your model.",
-        "concept": "Glowing particles stream in a clean band, then slowly peel away from the training distribution.",
+        "concept": "A sea of layered waves runs calm and level, then one crest slowly peels away from the rest.",
+        "engine": "wave_field",
     },
     "meme": {"hook": "Every team has shipped on a Friday.", "concept": "A Friday deploy with a calm caption and a pager."},
     "cheat_sheet": {"hook": "Save this before your next launch review.", "concept": "Six checks before a model ships."},
