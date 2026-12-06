@@ -129,6 +129,7 @@ def reference_out(row: ProjectReference, markdown: str) -> ReferenceOut:
             kind=str(entry.get("kind", "")),
             url=str(entry.get("url", "")),
             title=str(entry.get("title", "")),
+            speaker=str(entry.get("speaker", "")),
             created_at=str(entry.get("created_at", "")),
         )
         for i, entry in enumerate(row.history or [])

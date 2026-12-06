@@ -135,6 +135,9 @@ class PersonaDefaults(BaseModel):
     default_opening_style: str | None = Field(None, max_length=40)
     # Ask a few interview questions before writing each new post.
     default_interview: bool | None = None
+    # Who quotes and social posts draw on: people the author likes quoting, and people never to quote (see writer.voices).
+    favorite_voices: list[str] | None = Field(None, max_length=40)
+    blocked_voices: list[str] | None = Field(None, max_length=40)
 
 
 class PersonaUpdate(PersonaDefaults):
@@ -260,6 +263,8 @@ class PersonaOut(BaseModel):
     default_target_words: int
     default_image_count: int | None
     default_reference_count: int | None
+    favorite_voices: list[str] = Field(default_factory=list)
+    blocked_voices: list[str] = Field(default_factory=list)
     default_storytelling: int
     default_opinion: int
     default_formality: int
@@ -1087,6 +1092,8 @@ class ReferenceHistoryOut(BaseModel):
     kind: str
     url: str
     title: str
+    # Who said it, for a quote or social post.
+    speaker: str = ""
     created_at: str
 
 
@@ -1113,6 +1120,19 @@ class ReferenceOut(BaseModel):
 class ReferenceRedrawIn(BaseModel):
     # Switch to another kind (e.g. a quote instead of a source); left out = the same kind.
     kind: ReferenceKind | None = None
+    # Quotes and social posts: look for something by this person ...
+    speaker: str | None = Field(None, max_length=80)
+    # ... or by anyone but the people this reference has quoted so far.
+    other_speaker: bool = False
+
+
+class ReferenceVoiceOut(BaseModel):
+    name: str
+    role: str
+    topics: list[str]
+    platforms: list[str]
+    # This post's (or this topic's) bench: suggested first in the picker.
+    suggested: bool = False
 
 
 class EnrichIn(BaseModel):

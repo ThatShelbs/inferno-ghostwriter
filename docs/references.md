@@ -47,7 +47,7 @@ In the editor, every reference link has a small chip; click it for **Redraw**, *
 
 | Action | Route | Notes |
 | --- | --- | --- |
-| Redraw (optionally as another kind) | `POST /api/references/{id}/redraw` `{kind?}` | Job `redraw_reference`. Searches again without the tried URLs, writes the new reference into the same spot, adds a version and an undo entry. |
+| Redraw (optionally as another kind, or by person) | `POST /api/references/{id}/redraw` `{kind?, speaker?, other_speaker?}` | Job `redraw_reference`. Searches again without the tried URLs, writes the new reference into the same spot, adds a version and an undo entry. |
 | Swap a version back | `POST /api/references/{id}/revert` `{index}` | |
 | Remove | `DELETE /api/references/{id}` | The sentence goes back to how it read; an empty *Go deeper* list loses its heading. |
 | Add a link you paste | `POST /api/projects/{id}/references/url` `{url, kind?, note?}` | Job `add_reference_url`. See below. |
@@ -56,6 +56,22 @@ In the editor, every reference link has a small chip; click it for **Redraw**, *
 Both jobs are text jobs (`TEXT_JOBS`), so they never run alongside a tweak or another rewrite. *Undo last change* reverses any of them. A full regeneration replaces all references.
 
 *Add source* and *Add quote* from the section toolbar use the same checks, and what they add appears in the References card with **Redraw** too.
+
+## Who gets quoted
+
+Left to itself, a model reaches for the same two or three famous lines in every post. So code (no model call) deals each post a **bench of voices** for its quotes and social posts (`writer/voices.py`):
+
+- **The catalog** is `writer/voices.json`: about 200 people across the app's topics (researchers, practitioners, executives, authors and educators: AI lab leaders and tech CEOs, ML and causal-inference researchers, Python and data tooling builders, data visualization authors, analytics and data leaders, agentic coding practitioners), each tagged with topics, a role and where they post publicly. It is the only place a quotable person is named in code. People the model over-uses are marked `overused` and come up rarely.
+- **The bench** (10 people per kind) is a seeded, weighted pick: the post's topic counts most, a second topic read from the text counts half, and no role takes more than a third of the seats. Social posts only draw on people who post publicly.
+- **Rotation**: people quoted in the persona's last 3 posts are rested; posts 4 to 10 make them less likely. A post never quotes the same person twice (a second one fails with a Redraw button).
+- **Your lists**: on the persona page, *Voices you like to quote* are always on the bench, and *Never quote* are never used (`Persona.favorite_voices`, `blocked_voices`, up to 40 each, any name, not only catalog ones).
+- **Per post**: *Who to quote* in the post's settings (`reference_note` dial) takes a direction or names ("practitioners, not academics", "Hadley Wickham if possible").
+
+The planner names a person per slot (`ReferenceSlot.speaker`); research looks for that person first, then the bench, never the avoid list. A name is only a lead: the words must still be found by the search (`check_edit`), and a reference whose speaker is on the avoid list is left out.
+
+On a quote or social post, **Someone else** redraws it by anyone but the people it has quoted so far, and **Quote…** picks a person (the post's bench is suggested; any name can be typed). A named person's words only: when none can be verified, the job fails and the reference stays as it was. Routes: `POST /api/references/{id}/redraw` `{speaker?, other_speaker?}`, `GET /api/projects/{id}/reference-voices` (the post's bench first, then the catalog) and `GET /api/reference-voices?topic=&q=`.
+
+To add a voice, add a line to `voices.json` (topic codes are listed in its `_about`); `tests/unit/test_voices.py` checks every entry.
 
 ## Adding your own link
 
@@ -67,8 +83,9 @@ Paste a URL under **Add your own link** in the References card (optionally say w
 | --- | --- | --- |
 | References per post | automatic (at least 5) | Per post or persona; `reference_count` dial, `Persona.default_reference_count` (null = automatic, 0 = none) |
 | Kinds allowed | all five | Per post; `reference_kinds` dial |
+| Who to quote | the rotation | Per post `reference_note`; persona *Voices you like to quote* / *Never quote* |
 | `INFERNO_GHOSTWRITER_EFFORT_REFERENCES` | `medium` | Effort for planning, research and weaving |
 | `INFERNO_GHOSTWRITER_REFERENCE_MAX_SEARCHES` | `3` | Web searches per reference |
 | `INFERNO_GHOSTWRITER_CHECK_REFERENCE_LINKS` | `true` | Fetch each URL once and drop dead ones |
 
-Tests and demo mode never go online: they use `NoLinkChecker`, and `demo.FakeLLM` returns example.com links and canned quotes.
+Tests and demo mode never go online: they use `NoLinkChecker`, and `demo.FakeLLM` returns example.com links and canned quotes from invented demo voices (never words put in a real person's mouth).

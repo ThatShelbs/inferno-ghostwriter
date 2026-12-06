@@ -7,7 +7,7 @@ Post title: $title
 What it should support: $purpose
 
 Suggested search: $query
-
+$who
 <passage>
 $passage
 </passage>

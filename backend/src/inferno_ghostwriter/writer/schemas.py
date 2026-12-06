@@ -119,6 +119,11 @@ class ReferenceSlot(BaseModel):
     )
     purpose: str = Field(description="The claim, concept or next step it supports, and why the reader is better off for it.")
     query: str = Field(description="A web search query that would find it.")
+    speaker: str = Field(
+        "",
+        description="For a quote or social post: the person to look for first (a candidate voice or anyone who fits); "
+        "a different person for every slot. Empty for other kinds.",
+    )
 
 
 class ReferencePlan(BaseModel):

@@ -56,6 +56,8 @@ export interface DialsState {
   referenceCount: number | null
   /** null = every kind */
   referenceKinds: ReferenceKind[] | null
+  /** Who to quote in this post ("practitioners, not academics"); empty = the usual rotation */
+  referenceNote: string
   /** null = use the persona's default */
   humor: number | null
   /** null = use the persona's default */
@@ -82,6 +84,7 @@ export const emptyDials: DialsState = {
   imageCount: null,
   referenceCount: null,
   referenceKinds: null,
+  referenceNote: '',
   humor: null,
   education: null,
   style: {},
@@ -102,6 +105,7 @@ export function buildDials(state: DialsState): Dials {
   if (state.imageCount !== null) dials.image_count = state.imageCount
   if (state.referenceCount !== null) dials.reference_count = state.referenceCount
   if (state.referenceKinds !== null) dials.reference_kinds = state.referenceKinds
+  if (state.referenceNote.trim()) dials.reference_note = state.referenceNote.trim()
   if (state.humor !== null) dials.humor = state.humor
   if (state.education !== null) dials.education = state.education
   for (const { key } of STYLE_DIALS) {
@@ -131,6 +135,7 @@ export function dialsToState(dials: Dials | Record<string, unknown> | null | und
     imageCount: d.image_count ?? null,
     referenceCount: d.reference_count ?? null,
     referenceKinds: d.reference_kinds ?? null,
+    referenceNote: d.reference_note ?? '',
     humor: d.humor ?? null,
     education: d.education ?? null,
     style,

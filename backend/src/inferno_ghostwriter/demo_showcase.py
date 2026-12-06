@@ -239,9 +239,18 @@ CHART_SPEC = json.dumps(
     }
 )
 
+# Invented demo voices only: demo mode never puts words in a real person's mouth. Research rotates through them.
 REFERENCE_WORDS = {
-    "quote": ("All models are wrong, but some are useful.", "George Box"),
-    "social_post": ("Monitor the inputs, not just the accuracy.", "Demo MLE (@demo.mle)"),
+    "quote": [
+        ("A model you can't watch is a model you can't trust.", "Demo Statistician"),
+        ("Drift is quiet until it is expensive.", "Demo Researcher"),
+        ("The best alert is the one someone acts on.", "Demo Ops Lead"),
+    ],
+    "social_post": [
+        ("Monitor the inputs, not just the accuracy.", "Demo MLE (@demo.mle)"),
+        ("Your dashboard is green. Your users are not.", "Demo SRE (@demo.sre)"),
+        ("Log the features. Future you will say thanks.", "Demo Engineer (@demo.engineer)"),
+    ],
 }
 
 # -- Opening image -----------------------------------------------------------------------

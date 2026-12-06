@@ -8,6 +8,17 @@ import { referenceForHref } from '../../lib/references'
 import { ReferenceLink, ReferencesCard } from './ReferencesCard'
 import type { ReferenceActions } from './useReferenceActions'
 
+vi.mock('../../api/hooks', () => ({
+  useReferenceVoices: () => ({
+    data: [
+      { name: 'Hadley Wickham', role: 'practitioner', topics: [], platforms: [], suggested: true },
+      { name: 'George Box', role: 'researcher', topics: [], platforms: [], suggested: true },
+      { name: 'Stephen Few', role: 'author', topics: [], platforms: [], suggested: false },
+    ],
+    isLoading: false,
+  }),
+}))
+
 const SOURCE: ReferenceOut = {
   id: 1,
   slot_id: 'r1',
@@ -84,6 +95,33 @@ describe('ReferencesCard', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Add another' }))
     expect(a.enrich).toHaveBeenCalledWith(1)
+  })
+
+  it('redraws a quote by someone else, or by a person the author picks', async () => {
+    const a = actions()
+    render(<ReferencesCard project={project([SOURCE, QUOTE])} actions={a} />)
+    const source = screen.getByRole('listitem', { name: /Source: A paper about bars/ })
+    expect(within(source).queryByRole('button', { name: 'Someone else' })).not.toBeInTheDocument()
+
+    const quote = screen.getByRole('listitem', { name: /Quote: Box 1976/ })
+    await userEvent.click(within(quote).getByRole('button', { name: 'Someone else' }))
+    expect(a.redraw).toHaveBeenCalledWith(QUOTE, undefined, { otherSpeaker: true })
+
+    await userEvent.click(within(quote).getByRole('button', { name: 'Quote…' }))
+    // The post's suggestions, minus the person already quoted here.
+    expect(screen.queryByRole('button', { name: 'George Box' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Hadley Wickham' }))
+    expect(a.redraw).toHaveBeenCalledWith(QUOTE, undefined, { speaker: 'Hadley Wickham' })
+
+    await userEvent.click(within(quote).getByRole('button', { name: 'Quote…' }))
+    await userEvent.type(screen.getByLabelText('Or anyone else'), 'Ben Jones')
+    await userEvent.click(screen.getByRole('button', { name: 'Find a quote' }))
+    expect(a.redraw).toHaveBeenCalledWith(QUOTE, undefined, { speaker: 'Ben Jones' })
+  })
+
+  it('keeps a pasted link with its own author', () => {
+    render(<ReferencesCard project={project([{ ...QUOTE, user_supplied: true }])} actions={actions()} />)
+    expect(screen.queryByRole('button', { name: 'Someone else' })).not.toBeInTheDocument()
   })
 
   it('offers to find references for a post without any', async () => {

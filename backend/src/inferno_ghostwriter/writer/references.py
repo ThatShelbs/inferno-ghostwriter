@@ -38,6 +38,7 @@ from inferno_ghostwriter.writer.pipeline import Reporter, WriterError, measure, 
 from inferno_ghostwriter.writer.revisions import push_revision
 from inferno_ghostwriter.writer.schemas import ReferenceEdit, ReferenceEdits, ReferencePlan
 from inferno_ghostwriter.writer.tweak import finish_text, locate
+from inferno_ghostwriter.writer.voices import VOICE_KINDS, VoiceContext, avoid_list, bench, context_for, mentions, plan_block, same_person
 
 log = logging.getLogger(__name__)
 
@@ -51,9 +52,9 @@ KIND_LABEL = {
 KIND_WANT = {
     "source": "a reputable source (a paper, official documentation, a well-known report, book or benchmark) that backs up "
     "this claim or explains this concept",
-    "quote": "a famous, verifiable quote that sharpens this point, preferably from a well-known figure in statistics, causal inference, "
-    "AI/ML research or the technology industry, with who said it",
-    "social_post": "a widely shared public post (X/Twitter, Bluesky, Threads, LinkedIn or Mastodon) by a recognized AI/ML voice that makes "
+    "quote": "a sharp, verifiable quote that sharpens this point (from a book, talk, interview, paper or essay), with who said it; "
+    "an apt, less-quoted voice beats the most famous line on the topic",
+    "social_post": "a public post (X/Twitter, Bluesky, Threads, LinkedIn or Mastodon) by a recognized voice in this field that makes "
     "or illustrates this point: the post's own URL, the author and handle, and the exact words",
     "resource": "a hands-on resource the reader can use next: a tutorial, a Python package (its docs, PyPI or repository page) or a "
     "YouTube video",
@@ -85,6 +86,12 @@ class PlannedReference:
     anchor: str
     purpose: str
     query: str
+    # Quotes and social posts: who to look for first, people to look at when that fails, and people never to use.
+    speaker_hint: str = ""
+    bench: list[str] = field(default_factory=list)
+    avoid_speakers: list[str] = field(default_factory=list)
+    # The author named the person: only their words will do.
+    strict_speaker: bool = False
 
 
 @dataclass
@@ -228,6 +235,7 @@ def plan_references(
                 anchor=anchor,
                 purpose=slot.purpose.strip(),
                 query=slot.query.strip(),
+                speaker_hint=" ".join(slot.speaker.split())[:80] if kind in VOICE_KINDS else "",
             )
         )
     return out
@@ -241,6 +249,42 @@ def _existing_text(rows: list[ProjectReference]) -> str:
 
 
 # -- research ----------------------------------------------------------------------------
+
+
+def who_block(planned: PlannedReference) -> str:
+    """The research prompt's lines on whose words to look for (quotes and social posts only)."""
+    if planned.kind not in VOICE_KINDS:
+        return ""
+    lines: list[str] = []
+    if planned.speaker_hint and planned.strict_speaker:
+        lines.append(f"Only something {planned.speaker_hint} said or posted will do. If you can't verify any, report nothing.")
+    elif planned.speaker_hint:
+        lines.append(f"Look first for something {planned.speaker_hint} said or posted that fits this passage.")
+        if planned.bench:
+            lines.append("If you can't verify one, try another fitting voice, for example: " + "; ".join(planned.bench) + ".")
+    elif planned.bench:
+        lines.append("Good people to look at (anyone else who fits is welcome): " + "; ".join(planned.bench) + ".")
+    else:
+        lines.append("Prefer an apt, less-quoted voice over the most famous line on the topic.")
+    if planned.avoid_speakers:
+        lines.append("Do not use anything by: " + "; ".join(planned.avoid_speakers) + ".")
+    return "\n" + "\n".join(lines) + "\n"
+
+
+def speaker_problem(planned: PlannedReference, speaker: str, taken: list[str]) -> str | None:
+    """A woven quote or post by someone the author ruled out, already quoted in this post, or not the person asked for."""
+    if planned.kind not in VOICE_KINDS or not speaker:
+        if planned.strict_speaker and planned.kind in VOICE_KINDS:
+            return f"Couldn't verify words by {planned.speaker_hint} for this spot. Try again, or pick someone else."
+        return None
+    label = KIND_LABEL[planned.kind]
+    if planned.strict_speaker and not same_person(speaker, planned.speaker_hint):
+        return f"Couldn't verify words by {planned.speaker_hint} for this spot. Try again, or pick someone else."
+    if mentions(speaker, taken):
+        return f"This post already quotes {speaker}, so this {label} was left out. Click Redraw for someone else."
+    if mentions(speaker, planned.avoid_speakers) and not same_person(speaker, planned.speaker_hint):
+        return f"The {label} was by {speaker}, who is on the avoid list, so it was left out. Click Redraw to try again."
+    return None
 
 
 async def research_reference(
@@ -266,6 +310,7 @@ async def research_reference(
                 title=title,
                 purpose=planned.purpose or "(not given)",
                 query=planned.query or "(your choice)",
+                who=who_block(planned),
                 passage=planned.anchor or "(the end of the post: something for the reader to explore next)",
                 avoid=", ".join(avoid) or "(none)",
             ),
@@ -439,11 +484,17 @@ async def weave_references(
     existing: list[ProjectReference] | None = None,
     start_index: int = 1,
     progress: tuple[float, float] = (0.62, 0.68),
+    voices: VoiceContext | None = None,
 ) -> tuple[str, list[WovenReference]]:
-    """Plan, research and weave ``count`` new references into ``markdown``. Never raises for one bad reference."""
+    """Plan, research and weave ``count`` new references into ``markdown``. Never raises for one bad reference.
+
+    ``voices`` steers who quotes and social posts draw on (see ``writer.voices``); None = no favourites, blocks or history.
+    """
     existing = existing or []
     if count <= 0 or not kinds:
         return markdown, []
+    voices = voices or VoiceContext()
+    taken = [r.speaker for r in existing if r.speaker]
     lo, hi = progress
     await reporter.progress(lo, "Finding sources, quotes and resources to back up the post")
     plan = await llm.structured(
@@ -454,6 +505,7 @@ async def weave_references(
             count=count,
             kinds=", ".join(kinds),
             existing=_existing_text(existing),
+            voices=plan_block(topic=dials.topic, text=markdown, kinds=kinds, context=voices),
             topic=dials.topic,
             audience=dials.audience or "the author's usual readers",
             education=dials.education,
@@ -469,6 +521,14 @@ async def weave_references(
     )
     if not planned:
         return markdown, []
+    avoid_people = avoid_list(voices, taken)
+    for p in planned:
+        if p.kind in VOICE_KINDS:
+            if mentions(p.speaker_hint, avoid_people):
+                p.speaker_hint = ""  # the planner picked someone the author ruled out or quoted lately
+            others = [q.speaker_hint for q in planned if q is not p and q.speaker_hint]
+            p.bench = bench(topic=dials.topic, text=markdown, kind=p.kind, context=voices, size=6, exclude=[*avoid_people, *others])
+            p.avoid_speakers = [*avoid_people, *(n for n in others if not same_person(n, p.speaker_hint))]
     woven = [WovenReference(planned=p) for p in planned]
     avoid = [r.url for r in existing if r.url]
 
@@ -530,6 +590,8 @@ async def weave_references(
                 ref.status, ref.error = "error", f"Claude didn't work the {label} in. Click Redraw to try again."
                 continue
             error, fields = check_edit(ref.planned, edit, researched[ref.planned.slot_id])
+            if not error:
+                error = speaker_problem(ref.planned, fields["speaker"], taken)
             if error:
                 ref.status, ref.error = "error", error
                 continue
@@ -548,6 +610,8 @@ async def weave_references(
             )
             ref.heading = heading if ref.planned.placement == "go_deeper" else ""
             ref.status, ref.error = "ready", None
+            if ref.speaker and ref.planned.kind in VOICE_KINDS:
+                taken.append(ref.speaker)
         markdown = finish_text(markdown, image_plan)
         for ref in ready:
             if ref.status == "ready" and not (
@@ -707,6 +771,7 @@ async def enrich_post(
         existing=present,
         start_index=max((_slot_number(r.slot_id) for r in rows), default=0) + 1,
         progress=(0.05, 0.95),
+        voices=context_for(engine, c.persona, project_id, note=c.dials.reference_note),
     )
     added = sum(1 for r in woven if r.status == "ready")
     with Session(engine) as session:
@@ -735,10 +800,14 @@ async def redraw_reference(
     kind: str | None,
     ctx: JobContext,
     pages: PageReader | None = None,
+    speaker: str | None = None,
+    other_speaker: bool = False,
 ) -> dict[str, Any]:
     """Find a different reference for the same spot (optionally of another kind) and swap it into the text.
 
-    A link the author pasted themselves is never swapped for another: the page is read again and worked in afresh.
+    For a quote or social post, ``speaker`` asks for that person's words only, and ``other_speaker`` for anyone but the
+    people this reference has quoted so far. A link the author pasted themselves is never swapped for another: the page
+    is read again and worked in afresh.
     """
     with Session(engine, expire_on_commit=False) as session:
         row = session.get(ProjectReference, reference_id)
@@ -759,14 +828,28 @@ async def redraw_reference(
         raise WriterError("The passage this reference belonged to has changed. Remove it, or add a new reference.")
     label = KIND_LABEL[new_kind]
 
+    speaker = " ".join((speaker or "").split())[:80]
     planned = PlannedReference(
         slot_id=row.slot_id,
         kind=new_kind,
         placement=placement,
         anchor=row.original if placement != "go_deeper" else "",
         purpose=row.purpose,
-        query=row.query if new_kind == row.kind else "",
+        # A new person needs a new search; the same kind otherwise keeps the plan's query.
+        query=row.query if new_kind == row.kind and not speaker and not other_speaker else "",
     )
+    with Session(engine) as session:
+        others = [r.speaker for r in project_references(session, row.project_id) if r.id != row.id and r.speaker]
+    if new_kind in VOICE_KINDS:
+        voices = context_for(engine, c.persona, row.project_id, note=c.dials.reference_note)
+        past = [str(e.get("speaker", "")) for e in row.history if e.get("speaker")] + ([row.speaker] if row.speaker else [])
+        avoid = avoid_list(voices, [*others, *(past if other_speaker else [])])
+        if speaker:
+            avoid = [n for n in avoid if not same_person(n, speaker)]
+        planned.speaker_hint, planned.strict_speaker = speaker, bool(speaker)
+        planned.avoid_speakers = avoid
+        if not speaker:
+            planned.bench = bench(topic=c.dials.topic, text=markdown, kind=new_kind, context=voices, size=6, exclude=avoid)
     # The model sees the post as it was before this reference, so the new one replaces it rather than stacking on it.
     if present and placement != "go_deeper":
         base = markdown.replace(row.inserted, row.original, 1)
@@ -793,7 +876,7 @@ async def redraw_reference(
         except PageReadError as exc:
             raise fail(str(exc)) from exc
     else:
-        await ctx.progress(0.1, f"Looking for a different {label}")
+        await ctx.progress(0.1, f"Looking for a {label} by {speaker}" if speaker else f"Looking for a different {label}")
         research = await research_reference(
             llm=llm,
             settings=settings,
@@ -814,6 +897,8 @@ async def redraw_reference(
     if edit is None:
         raise fail(f"Claude didn't work a new {label} in. Try again.")
     error, fields = check_edit(planned, edit, research)
+    if not error and not row.user_supplied:
+        error = speaker_problem(planned, fields["speaker"], others)
     if error:
         raise fail(error)
 

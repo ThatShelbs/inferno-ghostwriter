@@ -32,6 +32,9 @@ class Persona(SQLModel, table=True):
     default_image_count: int | None = None
     # None = choose the number of references (sources, quotes, posts, resources) from the length; 0 = none.
     default_reference_count: int | None = None
+    # Who quotes and social posts draw on (see writer.voices): people the author likes quoting, and people never to quote.
+    favorite_voices: list[str] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
+    blocked_voices: list[str] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
     default_storytelling: int = 5
     default_opinion: int = 5
     default_formality: int = 5
