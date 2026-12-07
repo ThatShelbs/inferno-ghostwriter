@@ -214,6 +214,7 @@ export interface Dials {
   image_count?: number | null;
   reference_count?: number | null;
   reference_kinds?: ("source" | "quote" | "social_post" | "resource" | "related_article")[] | null;
+  reference_note?: string | null;
   humor?: number | null;
   education?: "beginner" | "intermediate" | "expert" | null;
   storytelling?: number | null;
@@ -937,6 +938,8 @@ export interface PersonaOut {
   default_target_words: number;
   default_image_count: number | null;
   default_reference_count: number | null;
+  favorite_voices?: string[];
+  blocked_voices?: string[];
   default_storytelling: number;
   default_opinion: number;
   default_formality: number;
@@ -988,6 +991,8 @@ export interface PersonaUpdate {
   default_formula?: FormulaParts | null;
   default_opening_style?: string | null;
   default_interview?: boolean | null;
+  favorite_voices?: string[] | null;
+  blocked_voices?: string[] | null;
   name?: string | null;
   display_name?: string | null;
   research_enabled?: boolean | null;
@@ -1192,6 +1197,7 @@ export interface ReferenceHistoryOut {
   kind: string;
   url: string;
   title: string;
+  speaker?: string;
   created_at: string;
 }
 
@@ -1215,6 +1221,16 @@ export interface ReferenceOut {
 
 export interface ReferenceRedrawIn {
   kind?: "source" | "quote" | "social_post" | "resource" | "related_article" | null;
+  speaker?: string | null;
+  other_speaker?: boolean;
+}
+
+export interface ReferenceVoiceOut {
+  name: string;
+  role: string;
+  topics: string[];
+  platforms: string[];
+  suggested?: boolean;
 }
 
 export interface RemixDimensionOut {

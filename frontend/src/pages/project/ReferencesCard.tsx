@@ -1,10 +1,27 @@
-import { BookOpen, Dices, Link2, History, LocateFixed, MessageSquare, Newspaper, Plus, Quote, Trash2, Wrench, type LucideIcon } from 'lucide-react'
+import {
+  BookOpen,
+  Dices,
+  Link2,
+  History,
+  LocateFixed,
+  MessageSquare,
+  Newspaper,
+  Plus,
+  Quote,
+  Trash2,
+  UserRound,
+  UserRoundSearch,
+  Wrench,
+  type LucideIcon,
+} from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 
 import type { ProjectOut, ReferenceOut } from '../../api/types.gen'
 import { Badge, Button, Card, Dialog, Input, Notice, Select, Spinner } from '../../components/ui'
 import { cx } from '../../lib/cx'
-import { domain, kindLabel, kindsFor, type ReferenceKind } from '../../lib/references'
+import { VoiceInput } from '../../components/VoicePicker'
+import { useReferenceVoices } from '../../api/hooks'
+import { byPerson, domain, kindLabel, kindsFor, pastSpeakers, type ReferenceKind } from '../../lib/references'
 import type { ReferenceActions } from './useReferenceActions'
 
 const KIND_ICON: Record<string, LucideIcon> = {
@@ -42,13 +59,106 @@ function KindSwitcher({ reference, actions }: { reference: ReferenceOut; actions
   )
 }
 
+/** "Quote…": look for words by one named person: this post's suggested voices, or any name typed. */
+function QuoteSomeoneDialog({
+  reference,
+  projectId,
+  open,
+  onClose,
+  actions,
+}: {
+  reference: ReferenceOut
+  projectId: number
+  open: boolean
+  onClose: () => void
+  actions: ReferenceActions
+}) {
+  const [name, setName] = useState('')
+  const voices = useReferenceVoices(projectId, '', open)
+  const used = pastSpeakers(reference)
+  const suggested = (voices.data ?? []).filter((v) => v.suggested && !used.some((u) => u.toLowerCase() === v.name.toLowerCase()))
+  const label = kindLabel(reference.kind).toLowerCase()
+  const pick = (speaker: string) => {
+    if (!speaker.trim()) return
+    actions.redraw(reference, undefined, { speaker: speaker.trim() })
+    setName('')
+    onClose()
+  }
+  return (
+    <Dialog open={open} onClose={onClose} title={`Find a ${label} by…`}>
+      <div className="space-y-3">
+        <p className="text-sm text-muted">
+          The app searches the web for something this person really said that fits this spot. If nothing can be verified, the {label} stays as it is.
+        </p>
+        {suggested.length > 0 && (
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-muted">Suggested for this post</p>
+            <ul className="flex flex-wrap gap-1.5">
+              {suggested.map((v) => (
+                <li key={v.name}>
+                  <Button size="sm" variant="secondary" disabled={actions.disabled} onClick={() => pick(v.name)} title={v.role || undefined}>
+                    {v.name}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {voices.isLoading && <Spinner label="Loading suggestions…" />}
+        <form
+          className="flex items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault()
+            pick(name)
+          }}
+        >
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <label htmlFor={`quote-who-${reference.id}`} className="block text-sm font-semibold">
+              Or anyone else
+            </label>
+            <VoiceInput id={`quote-who-${reference.id}`} projectId={projectId} value={name} onChange={setName} placeholder="Type a name" enabled={open} />
+          </div>
+          <Button type="submit" variant="primary" disabled={!name.trim() || actions.disabled}>
+            Find a {label}
+          </Button>
+        </form>
+      </div>
+    </Dialog>
+  )
+}
+
+/** Redraw a quote or social post by person: anyone but who it quoted so far, or someone the author names. */
+function PersonButtons({ reference, projectId, actions }: { reference: ReferenceOut; projectId: number; actions: ReferenceActions }) {
+  const [open, setOpen] = useState(false)
+  if (!byPerson(reference)) return null
+  const used = pastSpeakers(reference)
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="secondary"
+        icon={<UserRound className="size-4" />}
+        onClick={() => actions.redraw(reference, undefined, { otherSpeaker: true })}
+        disabled={actions.disabled}
+        title={used.length ? `Find one by someone other than ${used.join(', ')}` : 'Find one by someone else'}
+      >
+        Someone else
+      </Button>
+      <Button size="sm" variant="ghost" icon={<UserRoundSearch className="size-4" />} onClick={() => setOpen(true)} disabled={actions.disabled}>
+        Quote…
+      </Button>
+      <QuoteSomeoneDialog reference={reference} projectId={projectId} open={open} onClose={() => setOpen(false)} actions={actions} />
+    </>
+  )
+}
+
 function showInPost(id: number) {
   const chip = document.querySelector<HTMLElement>(`[data-reference-id="${id}"]`)
   chip?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   chip?.focus({ preventScroll: true })
 }
 
-function ReferenceItem({ reference, actions }: { reference: ReferenceOut; actions: ReferenceActions }) {
+function ReferenceItem({ reference, projectId, actions }: { reference: ReferenceOut; projectId: number; actions: ReferenceActions }) {
   const [versionsOpen, setVersionsOpen] = useState(false)
   const redrawing = actions.redrawingId === reference.id
   const label = kindLabel(reference.kind)
@@ -88,6 +198,7 @@ function ReferenceItem({ reference, actions }: { reference: ReferenceOut; action
         >
           Redraw
         </Button>
+        <PersonButtons reference={reference} projectId={projectId} actions={actions} />
         <KindSwitcher reference={reference} actions={actions} />
         {reference.in_post && (
           <Button size="sm" variant="ghost" icon={<LocateFixed className="size-4" />} onClick={() => showInPost(reference.id)} title="Show in post">
@@ -217,7 +328,7 @@ export function ReferencesCard({ project, actions }: { project: ProjectOut; acti
       {refs.length > 0 && (
         <ul className="space-y-2">
           {refs.map((ref) => (
-            <ReferenceItem key={ref.id} reference={ref} actions={actions} />
+            <ReferenceItem key={ref.id} reference={ref} projectId={project.id} actions={actions} />
           ))}
         </ul>
       )}

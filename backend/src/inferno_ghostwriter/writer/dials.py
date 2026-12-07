@@ -191,6 +191,8 @@ class Dials(FormulaParts):
     # External references worked into the post (0 = none); the kinds the mix may draw from (empty = all).
     reference_count: int | None = Field(None, ge=0, le=12)
     reference_kinds: list[ReferenceKind] | None = None
+    # Who to quote in this post, in the author's words ("practitioners, not academics"); empty = the usual rotation.
+    reference_note: str | None = Field(None, max_length=300)
     humor: int | None = Field(None, ge=0, le=10)
     education: Education | None = None
     storytelling: int | None = Field(None, ge=0, le=10)
@@ -216,6 +218,7 @@ class ResolvedDials(BaseModel):
     image_count: int
     reference_count: int
     reference_kinds: list[ReferenceKind]
+    reference_note: str = ""
     humor: int
     humor_guide: str
     education: Education
@@ -407,6 +410,7 @@ def resolve(
             n for n in (dials.reference_count, persona.default_reference_count, auto_reference_count(target_words)) if n is not None
         ),
         reference_kinds=[k for k in REFERENCE_KINDS if k in (dials.reference_kinds or REFERENCE_KINDS)],
+        reference_note=" ".join((dials.reference_note or "").split()),
         humor=humor,
         humor_guide=_guide(HUMOR_GUIDE, humor),
         education=education,
