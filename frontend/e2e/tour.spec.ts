@@ -113,6 +113,31 @@ test('idea lab: brainstorm ten ideas, order them three ways, add a search, and w
   await shot(page, 'idea-bank', { fullPage: true })
 })
 
+test('series: plan two parts, write them one after another, and open part 2', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('link', { name: 'Series' }).first().click()
+  await expect(page.getByRole('heading', { name: 'Series', exact: true })).toBeVisible()
+  await page
+    .getByRole('link', { name: /New series/ })
+    .first()
+    .click()
+
+  await page.getByLabel('What is the series about?').fill('Data visualization for analysts, from the first bar chart to dashboards people trust')
+  await page.getByLabel('Number of parts').fill('2')
+  await page.getByRole('button', { name: 'Plan the series' }).click()
+
+  // The outline comes first; nothing is written until the author says so.
+  const parts = page.getByRole('list', { name: 'Parts' })
+  await expect(parts.getByText('Planned', { exact: true })).toHaveCount(2, { timeout: 60_000 })
+  await page.getByRole('button', { name: 'Write all 2 unwritten parts' }).click()
+  await expect(page.getByRole('heading', { name: '2 of 2 parts written' })).toBeVisible({ timeout: 240_000 })
+  await shot(page, 'series', { fullPage: true })
+
+  await parts.getByRole('link').nth(1).click()
+  await expect(page.getByText(/· Part 2 of 2/).first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Part 1' })).toBeVisible()
+})
+
 test('with no files of your own: remove the example, start from a ready-made voice, write a post', async ({ page }) => {
   await page.goto('/personas')
   page.once('dialog', (dialog) => dialog.accept())

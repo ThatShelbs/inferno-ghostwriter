@@ -32,6 +32,7 @@ def make_engine(db_path: Path) -> Engine:
     rename_legacy_schema(engine)
     SQLModel.metadata.create_all(engine)
     add_missing_columns(engine)
+    add_missing_indexes(engine)
     backfill_data_origin(engine)
     move_legacy_voice_files(db_path.parent)
     return engine
@@ -99,6 +100,17 @@ def add_missing_columns(engine: Engine) -> None:
                 default = _sql_default(getattr(column.default, "arg", None))
                 conn.execute(text(f'ALTER TABLE "{table.name}" ADD COLUMN "{column.name}" {ddl_type}{default}'))
                 log.info("Added column %s.%s", table.name, column.name)
+
+
+def add_missing_indexes(engine: Engine) -> None:
+    """Indexes of columns ``add_missing_columns`` added to an older database (``create_all`` makes them only with a new
+    table). Idempotent."""
+    with engine.begin() as conn:
+        for table in SQLModel.metadata.sorted_tables:
+            for index in table.indexes:
+                columns = ", ".join(f'"{c.name}"' for c in index.columns)
+                unique = "UNIQUE " if index.unique else ""
+                conn.execute(text(f'CREATE {unique}INDEX IF NOT EXISTS "{index.name}" ON "{table.name}" ({columns})'))
 
 
 def backfill_data_origin(engine: Engine) -> None:

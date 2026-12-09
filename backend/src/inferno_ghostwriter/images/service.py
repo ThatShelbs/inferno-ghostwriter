@@ -62,7 +62,7 @@ from inferno_ghostwriter.images.opening.room import load_state as load_opening_s
 from inferno_ghostwriter.images.opening.room import scheme_of as opening_scheme_of
 from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import BY_ID as OPENING_STYLES
-from inferno_ghostwriter.images.palettes import Scheme, brand_scheme, colors_in, favored_ramp, from_id, house_ramp, scheme
+from inferno_ghostwriter.images.palettes import RAMPS, Scheme, brand_scheme, colors_in, favored_ramp, from_id, house_ramp, scheme
 from inferno_ghostwriter.images.render import (
     add_meme_text,
     mark_illustrative,
@@ -1117,7 +1117,8 @@ class ImageService:
             remixing.KIND_DIMENSIONS["meme"] if as_meme else remix_dimensions(image),
             recent=[str(e) for e in previous.get("recent", [])],
             pinned=remixing.pins_from(pins),
-            keep_palette=bool(brand_palette(brand_kit)),
+            # A brand palette or a pinned house scheme (a series' shared look) is never swapped at random.
+            keep_palette=bool(brand_palette(brand_kit)) or bool((brand_kit or {}).get("ramp")),
             house_only=kind in ("hero", "meme"),
             priorities=priorities,
         )
@@ -1424,11 +1425,16 @@ class ImageService:
         return thumbnail_png(png, 1200) if png is not None else None
 
     def _post_scheme(self, project_id: int, palette: tuple[str, ...]) -> Scheme:
-        """One color ramp for the in-body images of a post, on white: the brand palette; else the opening image's ramp
-        when it is a house favorite (inferno or viridis); else a favorite chosen per post, so posts vary."""
+        """One color ramp for the in-body images of a post, on white: the brand palette; else the ramp the post (or its
+        series) pins; else the opening image's ramp when it is a house favorite (inferno or viridis); else a favorite
+        chosen per post, so posts vary."""
         if len(palette) >= 3 and house_ramp(palette) is None:
             return brand_scheme(palette)
         with Session(self.engine) as session:
+            project = session.get(Project, project_id)
+            pinned = str(((project.brand_kit if project else None) or {}).get("ramp") or "")
+            if pinned in RAMPS:
+                return scheme(pinned, "white")
             hero = session.exec(
                 select(ProjectImage).where(col(ProjectImage.project_id) == project_id, col(ProjectImage.kind) == "hero")
             ).first()
@@ -1977,6 +1983,10 @@ class ImageService:
         words = " / ".join(str(t.get("text", "")) for t in (state.get("build") or {}).get("texts") or [] if t.get("text"))
         return f"a {fmt.name if fmt else 'meme'} meme: {premise} (words: {words})".strip()
 
+    def recent_schemes(self, persona: Persona, limit: int = 4) -> tuple[str, ...]:
+        """The color schemes of this author's latest opening images and memes, newest first (see ``_recent_schemes``)."""
+        return self._recent_schemes(persona, 0, limit)
+
     def _recent_schemes(self, persona: Persona, project_id: int, limit: int = 4) -> tuple[str, ...]:
         """The color schemes ("ramp:surface") of this author's latest opening images and memes, newest first."""
         with Session(self.engine) as session:
@@ -2043,6 +2053,8 @@ class ImageService:
             paint_style=paint_style(brand_kit, persona),
             motif=str((brand_kit or {}).get("motif") or "").strip(),
             taste=voice_section(voice_profile, "Images") if voice_profile else "",
+            ramp=str((brand_kit or {}).get("ramp") or ""),
+            surface=str((brand_kit or {}).get("surface") or ""),
         )
 
     def _siblings(self, image: ProjectImage) -> str:

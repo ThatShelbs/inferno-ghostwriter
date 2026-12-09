@@ -16,6 +16,7 @@ from inferno_ghostwriter.db import (
     ProjectImage,
     ProjectReference,
     Sample,
+    Series,
     VoiceProfile,
 )
 from inferno_ghostwriter.ingest import ParsedDocument
@@ -58,6 +59,7 @@ def delete_persona_data(session: Session, storage: Storage, persona: Persona) ->
         session.exec(delete(ProjectReference).where(col(ProjectReference.project_id).in_(project_ids)))  # type: ignore[call-overload]
         session.exec(delete(Project).where(col(Project.persona_id) == persona_id))  # type: ignore[call-overload]
     session.exec(delete(ABTest).where(col(ABTest.persona_id) == persona_id))  # type: ignore[call-overload]
+    session.exec(delete(Series).where(col(Series.persona_id) == persona_id))  # type: ignore[call-overload]
     # Idea Lab brainstorms made for this persona (the shared research base stays).
     session.exec(delete(Idea).where(col(Idea.persona_id) == persona_id))  # type: ignore[call-overload]
     session.exec(delete(IdeaSession).where(col(IdeaSession.persona_id) == persona_id))  # type: ignore[call-overload]

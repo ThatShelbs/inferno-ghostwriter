@@ -27,7 +27,9 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
     const go = (to: string) => () => navigate(to)
     const list: Command[] = [
       { id: 'new', group: 'Actions', label: 'New post', keywords: 'write create project', run: go('/projects/new') },
+      { id: 'new-series', group: 'Actions', label: 'New series', keywords: 'plan several posts parts', run: go('/series/new') },
       { id: 'posts', group: 'Go to', label: 'Posts', run: go('/') },
+      { id: 'series', group: 'Go to', label: 'Series', keywords: 'parts course chapters', run: go('/series') },
       { id: 'ideas', group: 'Go to', label: 'Idea Lab', keywords: 'ideas research brainstorm', run: go('/ideas') },
       { id: 'personas', group: 'Go to', label: 'Personas', keywords: 'voice profile', run: go('/personas') },
       { id: 'settings', group: 'Go to', label: 'Settings', keywords: 'api key connection', run: go('/settings') },

@@ -4,6 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { checkJob, initialJobState, LOST_JOB, reduceJob, RETRY_DELAYS, useJob } from './useJob'
 
 describe('reduceJob', () => {
+  it('keeps the progress of each series part apart', () => {
+    let state = reduceJob(initialJobState, { type: 'part', data: { project_id: 7, position: 1, status: 'writing', progress: 0.3, message: 'Drafting' } })
+    state = reduceJob(state, { type: 'part', data: { project_id: 8, position: 2, status: 'queued', progress: 0, message: '' } })
+    state = reduceJob(state, { type: 'part', data: { project_id: 7, status: 'written', progress: 1 } })
+    expect(state.parts[7]).toMatchObject({ position: 1, status: 'written', progress: 1 })
+    expect(state.parts[8].status).toBe('queued')
+    expect(reduceJob(state, { type: 'part', data: {} })).toBe(state)
+  })
+
   it('streams draft text, resets on revision, and finishes', () => {
     let state = reduceJob(initialJobState, { type: 'progress', data: { progress: 0.2, message: 'Writing' } })
     state = reduceJob(state, { type: 'draft_delta', data: { text: '# Hello' } })

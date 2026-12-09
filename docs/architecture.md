@@ -48,6 +48,7 @@ flowchart TB
 | `writer/` | Dials (persona defaults + per-post overrides), plan → draft → critique → revise, section regeneration (`section.py`: rewrite, compact, expand, add source or quote, custom brief), feedback tweaks (`tweak.py`), text version history (`revisions.py`), LinkedIn feed post. |
 | `abtest/` | A/B Test Mode: builds the challenger's random tweaks (`perturb.py`), splices parts of one post into the other (`blend.py`), and runs, decides, discards and adopts tests (`service.py`; see [A/B testing](ab-testing.md)). |
 | `evolution/` | Persona evolution: compares a published post with its generated baseline, reads hits for their secret sauce, and applies approved changes as a new voice profile version and playbook entries (see [evolution](evolution.md)). |
+| `series/` | Series: the kinds (`kinds.py`, the only place a kind is described), the outline and next-part planner (`outline.py`), part digests (`digest.py`), the `<series>` block every part's writer and editor see (`context.py`), the shared look and recurring template (`look.py`), and the jobs (`service.py`; see [Series](series.md)). |
 | `idealab/` | Idea Lab: the source catalog (`catalog.json`, `sources.py`), feed collectors (`collect.py`), web search scouts and the trend digest (`research.py`), the portfolio snapshot (`portfolio.py`), idea writing, duplicate removal and ranking (`ideate.py`), and the jobs (`service.py`; see [Idea Lab](idea-lab.md)). |
 | `authenticity/` | AI-generation detection: a scan calibrated to the author's own samples plus a Claude judge, combined into a 0-100 "reads as human" score. |
 | `images/` | Image design by Claude (SVG and Vega-Lite), Real-data charts made by running the post's own example code (`images/handson.py`, `sandbox.py`; opt-in), sanitizing renderers, placeholders, credits, redraw history. Every image runs one room (pitch, draw candidates, judge, refine, keep finalists): `images/opening/`, `images/memes/` (formats, stagings, the composer that owns meme layout and type, bundled fonts), `images/body.py`; shared pieces in `images/judge.py`, `images/story.py`, `images/figures/`, `images/diagrams/`, `images/art/`, `images/references.py`. See [images.md](images.md). |
@@ -72,6 +73,7 @@ backend/                           FastAPI + uv (Python 3.13)
     authenticity/  AI-generation detection: calibrated scan + Claude judge
     abtest/     A/B Test Mode: challenger tweaks, blending, deciding and adopting
     evolution/  Learn from published posts: edits vs. the generated baseline, secret sauce, playbook
+    series/     Series: kinds, outline, part digests, the writer's series context, shared look
     idealab/    Idea Lab: source catalog, feed collectors, research scouts, portfolio snapshot, ideas and ranking
     images/     Claude image design, SVG/Vega-Lite renderers, memes, credits
     export/     Medium, Substack, LinkedIn (carousel PDF/PPTX), X Article, Gumroad (PDF), Markdown/Word bundles
@@ -153,7 +155,7 @@ All calls use `claude-opus-5-5` by default with adaptive thinking and the server
 ## Frontend
 
 - `src/api/`: fetch client, TanStack Query hooks, generated types, and `useJob` (SSE job stream with a pure reducer).
-- `src/pages/`: Posts, Idea Lab (`ideas/`), New post, Post editor (`project/`), Personas, Persona detail, Settings, Welcome (setup guide).
+- `src/pages/`: Posts, Series (`series/`), Idea Lab (`ideas/`), New post, Post editor (`project/`), Personas, Persona detail, Settings, Welcome (setup guide).
 - `src/components/`: app shell, UI primitives, article renderer, connection cards, sample uploader, voice profile panel.
 - `src/theme/`: day/night/system theme with tokens defined in `src/index.css`.
 

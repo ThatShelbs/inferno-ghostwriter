@@ -446,7 +446,13 @@ class OpeningRoom:
         tried = set(state.get("tried", []))
         state.pop("fallback_from", None)
         previous_scheme = str(state.get("scheme") or "")
-        sch = pick_colors(art.palette, ctx.recent_schemes, avoid=[previous_scheme] if (redraw or rethink) and previous_scheme else ())
+        sch = pick_colors(
+            art.palette,
+            ctx.recent_schemes,
+            ramp=art.ramp or None,
+            surface=art.surface or None,
+            avoid=[previous_scheme] if (redraw or rethink) and previous_scheme else (),
+        )
         state["scheme"] = sch.id
         first_style = state["concepts"][order[0]]["style"] if order else FALLBACK
         built: _Built | None = None

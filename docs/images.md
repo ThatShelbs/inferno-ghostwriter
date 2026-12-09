@@ -430,7 +430,7 @@ Authors lead into examples ("Here is the top of the file:", "This is what it loo
 
 ## Brand kit (per post)
 
-Each post has its own image brand kit (`Project.brand_kit`): an image style, a palette of up to eight colours, a font for text in images, and a recurring motif. Set it under *Customize* when you start a post, or later in the **Image brand kit** card, where **Save and redraw images** gives every drawn image the new look (`POST /api/projects/{id}/images/redraw`; uploads stay). Empty fields fall back to the persona's visual style and the inferno palette.
+Each post has its own image brand kit (`Project.brand_kit`): an image style, a palette of up to eight colours, a font for text in images, and a recurring motif. Set it under *Customize* when you start a post, or later in the **Image brand kit** card, where **Save and redraw images** gives every drawn image the new look (`POST /api/projects/{id}/images/redraw`; uploads stay). Empty fields fall back to the persona's visual style and the inferno palette. **Color scheme** and **Background** pin one house scheme (`BrandKit.ramp`, `BrandKit.surface`) for every image in the post: `palettes.pick(ramp=, surface=)` honours them over the rotation and `_post_scheme` uses the pinned ramp for in-body images and charts, so redraws and remixes keep it (a series' matching look is copied into each part this way, see [Series](series.md)).
 
 ### Prompt caching
 

@@ -612,6 +612,9 @@ class BrandKit(BaseModel):
     palette: list[str] = Field(default_factory=list, max_length=8)
     font: str = Field("", max_length=80)
     motif: str = Field("", max_length=200)
+    # A house colour scheme every image of the post is drawn in (a series' shared look sets it); "" = rotate as usual.
+    ramp: Literal["", "inferno", "magma", "viridis"] = ""
+    surface: Literal["", "white", "paper", "light_gray", "slate", "charcoal", "near_black", "ink_black"] = ""
 
     @field_validator("palette")
     @classmethod
@@ -1142,6 +1145,8 @@ class ProjectSummary(BaseModel):
     ab_status: str | None = None
     # The Idea Lab idea the post was written from.
     idea_id: int | None = None
+    # The series the post is a part of, if any.
+    series: SeriesLink | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1260,6 +1265,8 @@ class ProjectOut(BaseModel):
     experiment: Experiment | None = None
     # The Idea Lab idea the post was written from.
     idea_id: int | None = None
+    # The series the post is a part of, if any.
+    series: SeriesLink | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1695,3 +1702,200 @@ class GitHubStatusOut(BaseModel):
     login: str
     message: str
     sign_in_command: str
+
+
+# -- series ---------------------------------------------------------------------------------------------------------------
+
+SeriesKindId = Literal["progression", "recurring", "chapters"]
+BuildMode = Literal["linear", "parallel"]
+
+
+class SeriesKindOut(BaseModel):
+    id: SeriesKindId
+    label: str
+    hint: str
+    example: str
+    default_build_mode: BuildMode
+
+
+class SeriesLink(BaseModel):
+    """Where a post sits in its series (for the post page and the posts list)."""
+
+    id: int
+    title: str
+    kind: SeriesKindId
+    position: int
+    count: int
+    prev_id: int | None = None
+    next_id: int | None = None
+
+
+class SeriesLook(BaseModel):
+    """The look every part shares: a house colour scheme, an opening style and brand-kit fields."""
+
+    enabled: bool = True
+    ramp: Literal["", "inferno", "magma", "viridis"] = ""
+    surface: Literal["", "white", "paper", "light_gray", "slate", "charcoal", "near_black", "ink_black"] = ""
+    opening_style: str = Field("auto", max_length=40)
+    brand_kit: BrandKit = Field(default_factory=BrandKit)
+
+
+class TemplateSectionIn(BaseModel):
+    heading: str = Field(min_length=1, max_length=120)
+    role: str = Field("", max_length=300)
+
+
+class SeriesTemplate(BaseModel):
+    """The recurring template: the sections every part has, in order (the formula is pinned in the series dials)."""
+
+    enabled: bool = False
+    sections: list[TemplateSectionIn] = Field(default_factory=list, max_length=12)
+    notes: str = Field("", max_length=2000)
+
+
+class SeriesPartPlan(BaseModel):
+    """What the outline asks of one part (all optional: a post grouped by hand has none)."""
+
+    title: str = Field("", max_length=200)
+    level: str = Field("", max_length=12)
+    subject: str = Field("", max_length=80)
+    brief: str = Field("", max_length=4000)
+    covers: list[str] = Field(default_factory=list, max_length=8)
+    avoids: list[str] = Field(default_factory=list, max_length=8)
+    key_concepts: list[str] = Field(default_factory=list, max_length=8)
+    callbacks: list[str] = Field(default_factory=list, max_length=8)
+    setups: list[str] = Field(default_factory=list, max_length=8)
+    examples: list[str] = Field(default_factory=list, max_length=8)
+    article_type: str = "auto"
+    education: Literal["beginner", "intermediate", "expert"] | None = None
+
+
+class SeriesPartOut(BaseModel):
+    project_id: int
+    position: int
+    title: str
+    prompt: str
+    # planned (never written) | writing | written | error
+    state: Literal["planned", "writing", "written", "error"]
+    stage: str
+    outcome: str | None
+    error: str | None
+    thumbnail_url: str | None
+    plan: SeriesPartPlan
+    # What the part covered, once written and read (summary and what it taught).
+    covered: str = ""
+    taught: list[str] = Field(default_factory=list)
+    active_job_id: str | None = None
+    active_job_kind: str | None = None
+    updated_at: datetime
+
+
+class SeriesSummary(BaseModel):
+    id: int
+    persona_id: int
+    persona_name: str
+    title: str
+    description: str
+    kind: SeriesKindId
+    status: str
+    part_count: int
+    planned: int
+    written: int
+    thumbnails: list[str]
+    updated_at: datetime
+
+
+class SeriesOut(BaseModel):
+    id: int
+    persona_id: int
+    persona_name: str
+    title: str
+    description: str
+    kind: SeriesKindId
+    brief: str
+    part_count: int
+    dials: dict[str, Any]
+    look: SeriesLook
+    template: SeriesTemplate
+    bible: dict[str, Any]
+    build_mode: BuildMode
+    status: str
+    job_id: str | None
+    error: str | None
+    stop_requested: bool
+    parts: list[SeriesPartOut]
+    created_at: datetime
+    updated_at: datetime
+
+
+class SeriesCreate(BaseModel):
+    """Plan a new series from a brief, or group existing posts (``project_ids``) into one."""
+
+    brief: str = Field("", max_length=8000)
+    title: str = Field("", max_length=200)
+    kind: SeriesKindId = "progression"
+    part_count: int = Field(5, ge=2, le=10)
+    persona_id: int | None = None
+    dials: Dials = Field(default_factory=Dials)
+    look: SeriesLook = Field(default_factory=SeriesLook)
+    template: SeriesTemplate | None = None
+    build_mode: BuildMode | None = None
+    # Group these posts (2 or more, same persona, not in another series) in this order instead of planning.
+    project_ids: list[int] = Field(default_factory=list, max_length=10)
+    # Plan the outline right away (only without ``project_ids``).
+    plan: bool = True
+    note: str = Field("", max_length=2000)
+
+
+class SeriesCreated(BaseModel):
+    series: SeriesOut
+    job_id: str | None = None
+
+
+class SeriesUpdate(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    description: str | None = Field(None, max_length=4000)
+    brief: str | None = Field(None, max_length=8000)
+    kind: SeriesKindId | None = None
+    part_count: int | None = Field(None, ge=2, le=10)
+    dials: Dials | None = None
+    look: SeriesLook | None = None
+    template: SeriesTemplate | None = None
+    build_mode: BuildMode | None = None
+
+
+class SeriesPlanIn(BaseModel):
+    note: str = Field("", max_length=2000)
+
+
+class SeriesPartIn(BaseModel):
+    """Add a part: an existing post (``project_id``) or a planned one (``plan``)."""
+
+    project_id: int | None = None
+    plan: SeriesPartPlan | None = None
+
+
+class SeriesPartUpdate(BaseModel):
+    plan: SeriesPartPlan
+
+
+class SeriesOrderIn(BaseModel):
+    project_ids: list[int] = Field(min_length=1, max_length=10)
+
+
+class SeriesWriteIn(BaseModel):
+    mode: BuildMode | None = None
+    # Only these parts (default: every part not written yet).
+    project_ids: list[int] | None = None
+    # Write the named parts again even when they are written.
+    rewrite: bool = False
+
+
+class NextPartIn(BaseModel):
+    note: str = Field("", max_length=2000)
+
+
+class NextPartCreated(BaseModel):
+    series_id: int
+    project_id: int
+    job_id: str

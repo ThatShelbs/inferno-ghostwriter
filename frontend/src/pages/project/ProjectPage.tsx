@@ -28,6 +28,7 @@ import { GenerationView } from './GenerationView'
 import { InterviewCard } from './InterviewCard'
 import { ImageCard } from './ImageCard'
 import { ReferenceLink, ReferencesCard } from './ReferencesCard'
+import { SeriesCard } from './SeriesCard'
 import { SourcesCard } from './SourcesCard'
 import { useReferenceActions } from './useReferenceActions'
 import { PostSettingsDialog } from './PostSettingsDialog'
@@ -421,6 +422,14 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
           <TitlePicker project={project} />
           <HistoryCard project={project} busy={busy} dirty={dirty} />
         </RailGroup>
+        <RailGroup
+          id="series"
+          title="Series"
+          hint={project.series ? `Part ${project.series.position} of ${project.series.count}: ${project.series.title}` : 'Write the next post after this one'}
+          defaultOpen={!!project.series}
+        >
+          <SeriesCard project={project} busy={busy} />
+        </RailGroup>
         <RailGroup id="sources" title="Sources & look" hint="References, brand kit">
           <SourcesCard sources={project.sources ?? []} onEdit={onOpenSettings} disabled={busy} />
           <ReferencesCard project={project} actions={referenceActions} />
@@ -585,7 +594,16 @@ export function ProjectPage() {
     <>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-sm font-semibold text-muted">Post</p>
+          {project.series ? (
+            <p className="text-sm font-semibold text-muted">
+              <Link to={`/series/${project.series.id}`} className="hover:underline">
+                {project.series.title}
+              </Link>{' '}
+              · Part {project.series.position} of {project.series.count}
+            </p>
+          ) : (
+            <p className="text-sm font-semibold text-muted">Post</p>
+          )}
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">{project.title || 'Untitled post'}</h1>
         </div>
         {abWriting || abOpen ? (
@@ -649,6 +667,15 @@ export function ProjectPage() {
         />
       ) : (
         <Card className="space-y-4">
+          {project.series && (
+            <p className="text-sm">
+              A planned part of{' '}
+              <Link to={`/series/${project.series.id}`} className="font-semibold text-accent hover:underline">
+                {project.series.title}
+              </Link>
+              : it is written knowing what the other parts cover. Edit its plan on the series page.
+            </p>
+          )}
           <p className="whitespace-pre-wrap text-muted">{project.prompt}</p>
           {(generate.error || startAB.error || interview.error) && (
             <Notice tone="error">{errorText(generate.error ?? startAB.error ?? interview.error)}</Notice>

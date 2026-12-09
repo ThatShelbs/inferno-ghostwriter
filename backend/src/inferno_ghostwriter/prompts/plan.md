@@ -3,7 +3,7 @@ Plan a new post from the author's brief.
 <brief>
 $prompt
 </brief>
-$author_material$source_material
+$author_material$source_material$series_material
 Settings:
 - Topic area: $topic
 - Audience: $audience
@@ -38,5 +38,7 @@ Callbacks (threads the post comes back to, so it feels written by a person with 
 - Plan one to three. A **key concept** is the idea the reader should leave with; set it up early, bring it back in later sections where it does new work (applied, extended, or tested), and land it in the closing.
 - A **running joke** is a gag specific to this post, set up once and called back with a twist. Plan one only at humor level 3 or higher, and only in the author's kind of humor; at humor 0-2 plan key concepts only.
 - Each revisit must add something (a new angle, an escalation, a payoff); never repeat the same line.
+
+When a `<series>` block is given, plan this part's job and nothing more: give every callback and setup it lists a place (and list each in `callbacks`), and leave what belongs to other parts to them.
 
 Title options must follow the author's title formulas from the voice profile. Choose the strongest as `chosen_title`.

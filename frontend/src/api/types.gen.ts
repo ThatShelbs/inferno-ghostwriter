@@ -154,6 +154,8 @@ export interface BrandKit {
   palette?: string[];
   font?: string;
   motif?: string;
+  ramp?: "" | "inferno" | "magma" | "viridis";
+  surface?: "" | "white" | "paper" | "light_gray" | "slate" | "charcoal" | "near_black" | "ink_black";
 }
 
 export interface BuildsOnIn {
@@ -880,6 +882,16 @@ export interface MoveImageIn {
   direction: "up" | "down";
 }
 
+export interface NextPartCreated {
+  series_id: number;
+  project_id: number;
+  job_id: string;
+}
+
+export interface NextPartIn {
+  note?: string;
+}
+
 export interface OpeningCatalogOut {
   styles: OpeningStyleOut[];
   suggested_by_type: Record<string, string[]>;
@@ -1126,6 +1138,7 @@ export interface ProjectOut {
   ab_test?: ABTestSummary | null;
   experiment?: Experiment | null;
   idea_id?: number | null;
+  series?: SeriesLink | null;
   created_at: string;
   updated_at: string;
 }
@@ -1142,6 +1155,7 @@ export interface ProjectSummary {
   thumbnail_url: string | null;
   ab_status?: string | null;
   idea_id?: number | null;
+  series?: SeriesLink | null;
   created_at: string;
   updated_at: string;
 }
@@ -1359,6 +1373,164 @@ export interface SeedSamplesOut {
   files: string[];
 }
 
+export interface SeriesCreate {
+  brief?: string;
+  title?: string;
+  kind?: "progression" | "recurring" | "chapters";
+  part_count?: number;
+  persona_id?: number | null;
+  dials?: Dials;
+  look?: SeriesLook;
+  template?: SeriesTemplate | null;
+  build_mode?: "linear" | "parallel" | null;
+  project_ids?: number[];
+  plan?: boolean;
+  note?: string;
+}
+
+export interface SeriesCreated {
+  series: SeriesOut;
+  job_id?: string | null;
+}
+
+export interface SeriesKindOut {
+  id: "progression" | "recurring" | "chapters";
+  label: string;
+  hint: string;
+  example: string;
+  default_build_mode: "linear" | "parallel";
+}
+
+export interface SeriesLink {
+  id: number;
+  title: string;
+  kind: "progression" | "recurring" | "chapters";
+  position: number;
+  count: number;
+  prev_id?: number | null;
+  next_id?: number | null;
+}
+
+export interface SeriesLook {
+  enabled?: boolean;
+  ramp?: "" | "inferno" | "magma" | "viridis";
+  surface?: "" | "white" | "paper" | "light_gray" | "slate" | "charcoal" | "near_black" | "ink_black";
+  opening_style?: string;
+  brand_kit?: BrandKit;
+}
+
+export interface SeriesOrderIn {
+  project_ids: number[];
+}
+
+export interface SeriesOut {
+  id: number;
+  persona_id: number;
+  persona_name: string;
+  title: string;
+  description: string;
+  kind: "progression" | "recurring" | "chapters";
+  brief: string;
+  part_count: number;
+  dials: Record<string, unknown>;
+  look: SeriesLook;
+  template: SeriesTemplate;
+  bible: Record<string, unknown>;
+  build_mode: "linear" | "parallel";
+  status: string;
+  job_id: string | null;
+  error: string | null;
+  stop_requested: boolean;
+  parts: SeriesPartOut[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SeriesPartIn {
+  project_id?: number | null;
+  plan?: SeriesPartPlan | null;
+}
+
+export interface SeriesPartOut {
+  project_id: number;
+  position: number;
+  title: string;
+  prompt: string;
+  state: "planned" | "writing" | "written" | "error";
+  stage: string;
+  outcome: string | null;
+  error: string | null;
+  thumbnail_url: string | null;
+  plan: SeriesPartPlan;
+  covered?: string;
+  taught?: string[];
+  active_job_id?: string | null;
+  active_job_kind?: string | null;
+  updated_at: string;
+}
+
+export interface SeriesPartPlan {
+  title?: string;
+  level?: string;
+  subject?: string;
+  brief?: string;
+  covers?: string[];
+  avoids?: string[];
+  key_concepts?: string[];
+  callbacks?: string[];
+  setups?: string[];
+  examples?: string[];
+  article_type?: string;
+  education?: "beginner" | "intermediate" | "expert" | null;
+}
+
+export interface SeriesPartUpdate {
+  plan: SeriesPartPlan;
+}
+
+export interface SeriesPlanIn {
+  note?: string;
+}
+
+export interface SeriesSummary {
+  id: number;
+  persona_id: number;
+  persona_name: string;
+  title: string;
+  description: string;
+  kind: "progression" | "recurring" | "chapters";
+  status: string;
+  part_count: number;
+  planned: number;
+  written: number;
+  thumbnails: string[];
+  updated_at: string;
+}
+
+export interface SeriesTemplate {
+  enabled?: boolean;
+  sections?: TemplateSectionIn[];
+  notes?: string;
+}
+
+export interface SeriesUpdate {
+  title?: string | null;
+  description?: string | null;
+  brief?: string | null;
+  kind?: "progression" | "recurring" | "chapters" | null;
+  part_count?: number | null;
+  dials?: Dials | null;
+  look?: SeriesLook | null;
+  template?: SeriesTemplate | null;
+  build_mode?: "linear" | "parallel" | null;
+}
+
+export interface SeriesWriteIn {
+  mode?: "linear" | "parallel" | null;
+  project_ids?: number[] | null;
+  rewrite?: boolean;
+}
+
 export interface SettingsIn {
   claude_connection?: "api" | "subscription" | null;
   model?: string | null;
@@ -1442,6 +1614,11 @@ export interface SurpriseOut {
   spec: Record<string, unknown>;
   archetype: ArchetypeOut;
   secondary: ArchetypeOut | null;
+}
+
+export interface TemplateSectionIn {
+  heading: string;
+  role?: string;
 }
 
 export interface TrackRecordOut {

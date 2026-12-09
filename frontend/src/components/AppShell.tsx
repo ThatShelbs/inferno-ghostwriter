@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronsUpDown, FileText, Lightbulb, Menu, Moon, Plus, Search, Settings, Sun, SunMoon, Users, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronsUpDown, FileText, Layers, Lightbulb, Menu, Moon, Plus, Search, Settings, Sun, SunMoon, Users, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink } from 'react-router'
 
@@ -13,6 +13,7 @@ import { Dialog } from './ui'
 
 const NAV = [
   { to: '/', label: 'Posts', icon: FileText, end: true },
+  { to: '/series', label: 'Series', icon: Layers, end: false },
   { to: '/ideas', label: 'Idea Lab', icon: Lightbulb, end: false },
   { to: '/personas', label: 'Personas', icon: Users, end: false },
   { to: '/settings', label: 'Settings', icon: Settings, end: false },

@@ -7,7 +7,7 @@ $prompt
 <plan>
 $plan
 </plan>
-$author_material$source_material$anchors
+$author_material$source_material$series_material$anchors
 
 Settings:
 - About $target_words words (excluding code)
