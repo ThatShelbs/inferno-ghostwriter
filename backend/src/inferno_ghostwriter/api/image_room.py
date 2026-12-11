@@ -81,6 +81,7 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
                 "description",
                 "data_origin",
                 "upload_svg",
+                "asset",
                 "palette",
                 "kept_colors",
             }
@@ -101,6 +102,7 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
         # Only the last slot is the closing meme; a meme in the middle of the post (made in Image studio) is just a meme.
         kind_label=kind_label(image),
         has_svg=has_svg(image),
+        asset=image.asset if image.provider == "upload" else "",
         aspects=list(shapes.ASPECTS) if shapes.accepts(image.kind, bool(image.freeform)) and image.provider != "upload" else [],
     )
 

@@ -33,7 +33,7 @@ Image slot rules (every image is drawn by Claude as SVG or a Vega-Lite chart, or
   When a later image extends an earlier one (a chart followed by the same chart with the groups split out, a diagram followed by the same diagram with one more layer, a before then an after), set `builds_on` to the earlier slot's id so the two share data, colors and shapes. Plan the earlier slot so it can carry the second: its data should already contain what the second one needs. Leave `builds_on` empty otherwise.
   Hands-on data viz: $hands_on_guide
   Spread them through the post where they serve the text. Plan a slot for every visual example the post will show ("here is what it looks like"); code, prompts and file excerpts go in the text as code blocks instead. Give them ids "img2", "img3", and so on.
-
+$repo_figures
 Callbacks (threads the post comes back to, so it feels written by a person with a point rather than a list of sections):
 - Plan one to three. A **key concept** is the idea the reader should leave with; set it up early, bring it back in later sections where it does new work (applied, extended, or tested), and land it in the closing.
 - A **running joke** is a gag specific to this post, set up once and called back with a twist. Plan one only at humor level 3 or higher, and only in the author's kind of humor; at humor 0-2 plan key concepts only.

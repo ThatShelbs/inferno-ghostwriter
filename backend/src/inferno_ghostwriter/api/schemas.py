@@ -534,6 +534,7 @@ class ExperimentIn(BaseModel):
 
 
 SourceKind = Literal["github", "folder", "web", "text", "image"]
+RepoStyleId = Literal["intro", "package_course", "course_repo", "build_story"]
 SourceRole = Literal["auto", "mine", "about", "react"]
 MAX_POST_SOURCES = 6
 
@@ -550,6 +551,12 @@ class SourceIn(BaseModel):
     # Who made it: auto lets the writer decide from the brief; mine = "I built"; about = someone else's; react = a response.
     role: SourceRole = "auto"
     note: str = Field("", max_length=500)
+    # Only for a post made from a repository (see repos/): how to write about it, the repo paths it is about (empty =
+    # all of it), figures left out and whether to look up similar projects.
+    style: RepoStyleId | Literal[""] = ""
+    focus: list[str] = Field(default_factory=list, max_length=20)
+    figures_off: list[str] = Field(default_factory=list, max_length=200)
+    compare: bool = False
 
 
 class PostSourceOut(BaseModel):
@@ -572,6 +579,11 @@ class PostSourceOut(BaseModel):
     # Values that looked like keys or tokens and were blanked before anything was sent.
     redacted: int = 0
     read_at: str = ""
+    # A source made from a repository (see repos/): its style, focus, comparison switch and how many figures it offers.
+    style: str = ""
+    focus: list[str] = Field(default_factory=list)
+    compare: bool = False
+    figure_menu: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SourcePreviewOut(BaseModel):
@@ -885,6 +897,8 @@ class ImageOut(BaseModel):
     aspects: list[str] = []
     # Whether GET /api/images/{id}/svg has the picture as SVG (Claude's SVG, a code-drawn diagram or an uploaded SVG).
     has_svg: bool = False
+    # The repository figure this slot shows (see repos/): its id, set while the figure itself is on show ("" otherwise).
+    asset: str = ""
     # Freeform: the house style rules are off for this image (any colors, words, characters and shape); see docs/images.md.
     freeform: bool = False
     # This image's own colors (3-8 hex) in place of the post's; empty = the post's.
@@ -1773,6 +1787,16 @@ class SeriesTemplate(BaseModel):
     notes: str = Field("", max_length=2000)
 
 
+class SeriesRepoOut(BaseModel):
+    style: RepoStyleId
+    ref: str
+    label: str
+    part0: bool
+    compare: bool
+    notebooks: list[str]
+    scanned_at: str = ""
+
+
 class SeriesPartPlan(BaseModel):
     """What the outline asks of one part (all optional: a post grouped by hand has none)."""
 
@@ -1788,6 +1812,10 @@ class SeriesPartPlan(BaseModel):
     examples: list[str] = Field(default_factory=list, max_length=8)
     article_type: str = "auto"
     education: Literal["beginner", "intermediate", "expert"] | None = None
+    # A part of a series made from a repository: its notebook ("__part0__" for a course's introduction) and the repo
+    # paths it is written from.
+    notebook: str = Field("", max_length=300)
+    focus: list[str] = Field(default_factory=list, max_length=8)
 
 
 class SeriesPartOut(BaseModel):
@@ -1846,6 +1874,8 @@ class SeriesOut(BaseModel):
     parts: list[SeriesPartOut]
     created_at: datetime
     updated_at: datetime
+    # The repository the series is made from (see repos/), or None.
+    repo: SeriesRepoOut | None = None
 
 
 class SeriesCreate(BaseModel):
@@ -1919,3 +1949,126 @@ class NextPartCreated(BaseModel):
     series_id: int
     project_id: int
     job_id: str
+
+
+# -- From a repo (see repos/) ------------------------------------------------------------------------------------------------
+
+
+class RepoStyleOut(BaseModel):
+    id: RepoStyleId
+    label: str
+    hint: str
+    makes: Literal["post", "series"]
+    compare: bool
+
+
+class RepoScanIn(BaseModel):
+    """A public GitHub address or a folder path on this computer."""
+
+    ref: str = Field(min_length=2, max_length=2000)
+
+
+class RepoNotebookOut(BaseModel):
+    path: str
+    title: str
+    number: int | None = None
+    summary: str = ""
+    headings: list[str] = Field(default_factory=list)
+    figures: list[str] = Field(default_factory=list)
+    datasets: list[str] = Field(default_factory=list)
+
+
+class RepoFigureOut(BaseModel):
+    id: str
+    url: str
+    notebook: str = ""
+    context: str = ""
+    alt: str = ""
+    kind: str = "chart"
+    width: int = 0
+    height: int = 0
+
+
+class RepoDatasetOut(BaseModel):
+    id: str
+    kind: Literal["package_loader", "synthetic", "flat_file", "download"]
+    name: str
+    detail: str = ""
+    notebooks: list[str] = Field(default_factory=list)
+    size_bytes: int = 0
+    columns: list[str] = Field(default_factory=list)
+    rows: int | None = None
+
+
+class RepoFactsOut(BaseModel):
+    """What GitHub says about the repository (None for a folder with no public GitHub remote)."""
+
+    url: str
+    description: str = ""
+    owner: str = ""
+    owner_name: str = ""
+    stars: int = 0
+    forks: int = 0
+    license: str = ""
+    created_at: str = ""
+    pushed_at: str = ""
+    topics: list[str] = Field(default_factory=list)
+
+
+class RepoScanOut(BaseModel):
+    key: str
+    kind: Literal["github", "folder"]
+    ref: str
+    label: str
+    title: str
+    about: str
+    license: str
+    languages: list[str]
+    dependencies: list[str]
+    agent_files: list[str]
+    file_count: int
+    notebooks: list[RepoNotebookOut]
+    figures: list[RepoFigureOut]
+    datasets: list[RepoDatasetOut]
+    suggested: RepoStyleId
+    reason: str
+    facts: RepoFactsOut | None = None
+
+
+class RepoStartIn(BaseModel):
+    """Make a post or a series from a scanned repository."""
+
+    ref: str = Field(min_length=2, max_length=2000)
+    style: RepoStyleId
+    persona_id: int | None = None
+    # A course series' notebooks, in the order the parts follow (default: every notebook, in course order).
+    notebooks: list[str] | None = Field(None, max_length=10)
+    part0: bool = True
+    # Look up similar projects (a web search); default: the style's own choice.
+    compare: bool | None = None
+    figures_off: list[str] = Field(default_factory=list, max_length=200)
+    # What the post or series should do (optional: each style has a sensible default).
+    brief: str = Field("", max_length=8000)
+    title: str = Field("", max_length=200)
+    # A package course's number of parts (2-10).
+    part_count: int | None = Field(None, ge=2, le=10)
+    dials: Dials = Field(default_factory=Dials)
+    # Start writing (a post) or planning (a series) right away.
+    generate: bool = True
+
+
+class RepoStartOut(BaseModel):
+    project_id: int | None = None
+    series_id: int | None = None
+    job_id: str | None = None
+
+
+class RepoFigureIn(BaseModel):
+    asset: str = Field(min_length=1, max_length=400)
+
+
+class RepoRescanOut(BaseModel):
+    series: SeriesOut
+    # Notebooks new since the series was planned (each got a planned part) and ones that are gone from the repository.
+    added: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)

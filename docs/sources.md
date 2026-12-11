@@ -2,7 +2,7 @@
 
 A brief says what the post should argue. **Sources** say what it is *about*. Point a post at a GitHub repo, a folder on your computer, a web page, a tweet, pasted text or a screenshot, and the app reads it, boils it down to a grounded digest, and writes the post (and the code, prompts and images in it) from what is actually there.
 
-Sources are optional and per post. They are not references: **references** are things the app finds on the web to back up a post (see [references.md](references.md)); **sources** are material *you* give it.
+Sources are optional and per post. To write a whole post or series *about* a repository (an introduction, a course from your notebooks with their figures, a package course, a build story), use **Start from a repo** instead: see [repos.md](repos.md). They are not references: **references** are things the app finds on the web to back up a post (see [references.md](references.md)); **sources** are material *you* give it.
 
 ## When to use them
 
@@ -43,7 +43,7 @@ Paste the path (a browser cannot browse your disk, so there is no picker; "Copy 
 - Caps: 60 files, 12,000 characters per file, 60,000 characters per source (see [configuration.md](configuration.md#sources)).
 - Anything shaped like a key (`sk-...`, `AKIA...`, `ghp_...`, `xox...`, private-key blocks) is blanked before the text goes anywhere.
 - It reads the README and docs first, then manifests (`pyproject.toml`, `package.json`), notebooks, and then the files most similar to your brief.
-- Notebooks (`.ipynb`) become Markdown and code cells; images are dropped and long outputs are clipped.
+- Notebooks (`.ipynb`) become Markdown and code cells; images are dropped and long outputs are clipped. (A repo source made by **Start from a repo** marks where each figure sits instead, and can place them in the post: see [repos.md](repos.md).)
 
 After writing, the **What this post is about** card on the post page lists exactly which files were read, what was skipped and how many key-like values were blanked.
 

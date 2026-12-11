@@ -64,15 +64,16 @@ def clean_part[Part: OutlinePart](part: Part) -> Part:
             "callbacks": _clean_list(part.callbacks),
             "setups": _clean_list(part.setups),
             "examples": _clean_list(part.examples),
+            "focus": _clean_list(part.focus)[:4],
             "article_type": formulas.known("article_type", part.article_type),
         }
     )
 
 
-def normalize_outline(outline: SeriesOutline, part_count: int) -> SeriesOutline:
-    """At most ``part_count`` parts (and never more than ten), none without a title, article types from the catalog."""
+def normalize_outline(outline: SeriesOutline, part_count: int, *, limit: int = MAX_PARTS) -> SeriesOutline:
+    """At most ``part_count`` parts (and never more than ``limit``), none without a title, article types from the catalog."""
     parts = [clean_part(p) for p in outline.parts]
-    parts = [p for p in parts if p.title][: max(1, min(part_count, MAX_PARTS))]
+    parts = [p for p in parts if p.title][: max(1, min(part_count, limit))]
     return outline.model_copy(update={"title": " ".join(outline.title.split()).strip(' "'), "parts": parts})
 
 
@@ -111,8 +112,11 @@ async def plan_outline(
     written: Sequence[tuple[str, Mapping[str, Any]]] = (),
     portfolio: str = "",
     note: str = "",
+    repo: str = "",
+    limit: int = MAX_PARTS,
     usage: UsageSink | None = None,
 ) -> SeriesOutline:
+    """``repo`` is what the planner is told about the repository a series is made from (``repos.series``)."""
     series_kind = kind_of(kind)
     result = await llm.structured(
         task="series outline",
@@ -128,6 +132,7 @@ async def plan_outline(
             written=written_note(written),
             portfolio=f"\nThe author's existing posts (do not repeat them; a part may build on one):\n{portfolio}\n" if portfolio else "",
             note=f"\nThe author adds: {note.strip()}\n" if note.strip() else "",
+            repo=repo,
             article_types=article_types(),
         ),
         schema=SeriesOutline,
@@ -135,7 +140,7 @@ async def plan_outline(
         max_tokens=16000,
         usage=usage,
     )
-    return normalize_outline(result, part_count)
+    return normalize_outline(result, part_count, limit=limit)
 
 
 async def plan_next(

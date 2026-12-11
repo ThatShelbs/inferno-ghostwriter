@@ -106,9 +106,10 @@ HISTORY_FIELDS = (
     "freeform",
     "upload_svg",
     "palette",
+    "asset",
 )
 # Version fields added later: a version saved before them restores their empty value, not the current one.
-HISTORY_DEFAULTS: dict[str, Any] = {"kept_colors": [], "freeform": False, "upload_svg": "", "palette": []}
+HISTORY_DEFAULTS: dict[str, Any] = {"kept_colors": [], "freeform": False, "upload_svg": "", "palette": [], "asset": ""}
 # What a finalist carries besides its picture and source, so picking one brings its own edit chain back.
 FINALIST_FIELDS = ("file_name", "provider", "spec", "alt", "caption", "width", "height", "credit", "data_origin")
 EDITED_SOURCE = "Edited source"
@@ -873,6 +874,7 @@ class ImageService:
                 "file_name": file_name,
                 "provider": "upload",
                 "upload_svg": svg,
+                "asset": "",
                 "edits": [],
                 "kept_colors": [],
                 # The last run's finalists and twist belong to the picture the upload replaced.
@@ -887,6 +889,49 @@ class ImageService:
                 "data_origin": "",
                 "status": "ready",
                 "error": None,
+            },
+        )
+
+    def save_repo_figure(
+        self, image_id: int, data: bytes, figure: dict[str, Any], persona: Persona, *, source: str, how: str = "From the repo"
+    ) -> ProjectImage:
+        """Put a figure from the post's repository on show as it is (an upload the app made: every upload tool works on
+        it). ``figure`` is its menu entry (``repos.reader.menu_entry``); ``source`` names the repository for the credit.
+
+        Raises ValueError when the file is not a picture."""
+        from inferno_ghostwriter.images.render import looks_like_svg, sanitize_svg, upload_to_png
+
+        png, width, height = upload_to_png(data)
+        svg = sanitize_svg(data.decode("utf-8", errors="replace").lstrip(chr(0xFEFF))) if looks_like_svg(data) else ""
+        image = self._get(image_id)
+        name = persona.display_name or persona.name
+        where = Path(str(figure.get("notebook") or figure.get("id") or "")).name
+        credit = f"Figure by {name}, from {source}" if source else f"Figure by {name}"
+        if where:
+            credit += f" ({where})"
+        return self._save(
+            image_id,
+            {
+                "file_name": self._write(image.project_id, image.slot_id, png),
+                "provider": "upload",
+                "upload_svg": svg,
+                "asset": str(figure.get("id") or ""),
+                "edits": [],
+                "kept_colors": [],
+                "finalists": [],
+                "remix": {},
+                "seed": None,
+                "spec": "",
+                "width": width,
+                "height": height,
+                "alt": str(figure.get("alt") or figure.get("context") or image.purpose or "")[:300],
+                "caption": "",
+                "credit": credit,
+                "description": "",
+                "data_origin": "",
+                "status": "ready",
+                "error": None,
+                "_how": how,
             },
         )
 

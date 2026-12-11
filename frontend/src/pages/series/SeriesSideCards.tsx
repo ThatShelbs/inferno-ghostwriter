@@ -1,11 +1,12 @@
-import { Paintbrush, Trash2 } from 'lucide-react'
+import { FolderGit2, Paintbrush, RefreshCw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { errorText } from '../../api/client'
-import { useSeriesMutations } from '../../api/hooks'
+import { useRescanSeriesRepo, useSeriesMutations } from '../../api/hooks'
 import type { SeriesOut, SeriesTemplate } from '../../api/types.gen'
 import { SchemeFields } from '../../components/BrandKitFields'
 import { Button, Card, Notice, Switch, Textarea } from '../../components/ui'
+import { FALLBACK_STYLES, notebookName } from '../../lib/repos'
 import { toList } from '../../lib/series'
 
 /** "Heading: role" lines back to template sections. */
@@ -37,6 +38,7 @@ export function SeriesSideCards({ series, busy, onDeleted }: { series: SeriesOut
   const written = series.parts.filter((p) => p.state === 'written').length
   return (
     <div className="space-y-5">
+      {series.repo && <RepoCard series={series} busy={busy} />}
       {bible.journey && (
         <Card className="space-y-3">
           <h2 className="font-bold">Series bible</h2>
@@ -160,5 +162,51 @@ export function SeriesSideCards({ series, busy, onDeleted }: { series: SeriesOut
         {remove.error && <Notice tone="error">{errorText(remove.error)}</Notice>}
       </Card>
     </div>
+  )
+}
+
+/** Where a repo series comes from, and *Rescan*: new notebooks become planned parts (written parts never change). */
+function RepoCard({ series, busy }: { series: SeriesOut; busy: boolean }) {
+  const rescan = useRescanSeriesRepo(series.id)
+  const repo = series.repo
+  if (!repo) return null
+  const style = FALLBACK_STYLES.find((s) => s.id === repo.style)
+  const scanned = repo.scanned_at ? new Date(repo.scanned_at).toLocaleDateString() : ''
+  const added = rescan.data?.added ?? []
+  const missing = rescan.data?.missing ?? []
+  return (
+    <Card className="space-y-3">
+      <h2 className="flex items-center gap-2 font-bold">
+        <FolderGit2 className="size-4 text-accent" aria-hidden />
+        From a repo
+      </h2>
+      <p className="text-sm">
+        {repo.ref.startsWith('https://') ? (
+          <a className="font-semibold underline" href={repo.ref} target="_blank" rel="noreferrer">
+            {repo.label}
+          </a>
+        ) : (
+          <span className="font-semibold" title={repo.ref}>
+            {repo.label}
+          </span>
+        )}
+        {style && <span className="text-muted"> · {style.label}</span>}
+      </p>
+      {repo.style === 'course_repo' && (
+        <p className="text-xs text-muted">
+          {repo.part0 ? 'Part 0 introduces the course, then ' : ''}one part per notebook{scanned && `; last read ${scanned}`}.
+        </p>
+      )}
+      <Button size="sm" variant="secondary" icon={<RefreshCw className="size-4" />} disabled={busy} loading={rescan.isPending} onClick={() => rescan.mutate()}>
+        Rescan the repo
+      </Button>
+      {rescan.data && (
+        <p className="text-sm" role="status">
+          {added.length ? `Added ${added.length} planned part${added.length === 1 ? '' : 's'}: ${added.map(notebookName).join(', ')}.` : 'No new notebooks.'}
+          {missing.length > 0 && ` Gone from the repo: ${missing.map(notebookName).join(', ')}.`}
+        </p>
+      )}
+      {rescan.error && <Notice tone="error">{errorText(rescan.error)}</Notice>}
+    </Card>
   )
 }

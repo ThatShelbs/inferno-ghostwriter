@@ -1,5 +1,6 @@
 import { FileText, FolderOpen, GitBranch, Globe, Image as ImageIcon, Paperclip, X } from 'lucide-react'
 import { useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { Link } from 'react-router'
 
 import { errorText } from '../api/client'
 import { useSourceMutations } from '../api/hooks'
@@ -106,6 +107,15 @@ export function SourcesField({
                     </p>
                     {s.check === 'checking' && <Spinner label="Looking…" />}
                     {s.check === 'ok' && s.preview && <p className="text-xs text-muted">{previewText(s.preview)}</p>}
+                    {s.check === 'ok' && (s.kind === 'github' || s.kind === 'folder') && (
+                      <p className="text-xs text-muted">
+                        Writing about this repo?{' '}
+                        <Link className="font-semibold text-accent underline" to={`/repos/new?ref=${encodeURIComponent(s.ref ?? '')}`}>
+                          Make a repo post or series instead
+                        </Link>{' '}
+                        (uses its figures, data and facts).
+                      </p>
+                    )}
                     {s.check === 'error' && (
                       <p className="text-xs text-danger" role="alert">
                         {s.problem}{' '}

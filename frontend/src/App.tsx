@@ -10,6 +10,7 @@ import { PersonaPage } from './pages/PersonaPage'
 import { PersonasPage } from './pages/PersonasPage'
 import { ProjectPage } from './pages/project/ProjectPage'
 import { ProjectsPage } from './pages/ProjectsPage'
+import { RepoStartPage } from './pages/repos/RepoStartPage'
 import { NewSeriesPage } from './pages/series/NewSeriesPage'
 import { SeriesListPage } from './pages/series/SeriesListPage'
 import { SeriesPage } from './pages/series/SeriesPage'
@@ -41,6 +42,7 @@ function AppRoutes() {
         <Route path="/" element={<Home />} />
         <Route path="/welcome" element={<WelcomePage />} />
         <Route path="/projects/new" element={<NewProjectPage />} />
+        <Route path="/repos/new" element={<RepoStartPage />} />
         <Route path="/projects/:id" element={<ProjectPage />} />
         <Route path="/series" element={<SeriesListPage />} />
         <Route path="/series/new" element={<NewSeriesPage />} />

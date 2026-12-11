@@ -138,6 +138,29 @@ test('series: plan two parts, write them one after another, and open part 2', as
   await expect(page.getByRole('button', { name: 'Part 1' })).toBeVisible()
 })
 
+test('from a repo: scan a course repo, plan one part per notebook, and write part 1 with the repo figures', async ({ page }) => {
+  test.setTimeout(300_000)
+  await page.goto('/series/new')
+  await page.getByRole('link', { name: /From a repo or course notebooks/ }).click()
+  // Demo mode never goes online: any GitHub address opens a small canned course repo.
+  await page.getByLabel('Repository').fill('https://github.com/someone/uplift-course')
+  await page.getByRole('button', { name: 'Scan' }).click()
+  const notebooks = page.getByRole('region', { name: 'Notebooks' })
+  await expect(notebooks.getByRole('listitem')).toHaveCount(3)
+  await expect(page.getByRole('region', { name: 'Figures' }).getByRole('img').first()).toBeVisible()
+  await shot(page, 'repo-start', { fullPage: true })
+
+  await page.getByRole('switch', { name: 'Part 0' }).click()
+  await page.getByRole('button', { name: 'Plan the series (3 parts)' }).click()
+  const parts = page.getByRole('list', { name: 'Parts' })
+  await expect(parts.getByText('Planned', { exact: true })).toHaveCount(3, { timeout: 60_000 })
+  await expect(page.getByRole('heading', { name: 'From a repo' })).toBeVisible()
+
+  // Writing a part opens it; its in-body images include the notebook's own figures, credited to the repo.
+  await page.getByRole('button', { name: 'Write this part' }).first().click()
+  await expect(page.getByText(/from someone\/uplift-course/).first()).toBeVisible({ timeout: 240_000 })
+})
+
 test('with no files of your own: remove the example, start from a ready-made voice, write a post', async ({ page }) => {
   await page.goto('/personas')
   page.once('dialog', (dialog) => dialog.accept())

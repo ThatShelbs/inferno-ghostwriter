@@ -22,6 +22,9 @@ from inferno_ghostwriter.llm.claude import ClaudeLLM
 from inferno_ghostwriter.llm.claude_code import ClaudeCodeLLM
 from inferno_ghostwriter.llm.router import RoutingLLM
 from inferno_ghostwriter.llm.secondary import SecondaryCLI
+from inferno_ghostwriter.repos.facts import HttpGitHubFacts, NoGitHubFacts
+from inferno_ghostwriter.repos.reader import RepoReaders
+from inferno_ghostwriter.repos.snapshot import RepoStore
 from inferno_ghostwriter.sandbox import LocalSandbox, NoSandbox, Sandbox
 from inferno_ghostwriter.secrets import KeyringSecretStore, SecretStore
 from inferno_ghostwriter.sources.github import GitRepoCloner, NoRepoCloner
@@ -166,10 +169,15 @@ def build_services(
     online = llm is None and not settings.demo
     links = links or (HttpLinkChecker() if online else NoLinkChecker())
     pages = pages or (HttpPageReader() if online else NoPageReader())
-    sources = sources or SourceReaders(
-        cloner=GitRepoCloner.discover() if online else NoRepoCloner(),
-        web=WebSourceReader(pages, HttpSocialReader() if online else None),
-    )
+    if sources is None:
+        cloner = GitRepoCloner.discover() if online else NoRepoCloner()
+        sources = SourceReaders(
+            cloner=cloner,
+            web=WebSourceReader(pages, HttpSocialReader() if online else None),
+            repos=RepoReaders(RepoStore(settings.data_dir / "repos", cloner), HttpGitHubFacts() if online else NoGitHubFacts()),
+        )
+    elif sources.repos is None:
+        sources.repos = RepoReaders(RepoStore(settings.data_dir / "repos", sources.cloner), NoGitHubFacts())
     signals = signals or (HttpSignalCollector() if llm is None and not settings.demo else NoSignalCollector())
     llm_is_stand_in = llm is not None
     github = github or (GitHubCLI.discover() if llm is None and not settings.demo else GitHubCLI(None))

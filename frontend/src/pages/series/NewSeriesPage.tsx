@@ -1,4 +1,4 @@
-import { Layers } from 'lucide-react'
+import { FolderGit2, Layers } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 
@@ -68,6 +68,13 @@ export function NewSeriesPage() {
     <>
       <PageHeader
         title="New series"
+        actions={
+          <Link to="/repos/new">
+            <Button variant="secondary" icon={<FolderGit2 className="size-4" />}>
+              From a repo or course notebooks
+            </Button>
+          </Link>
+        }
         subtitle={persona ? `Planning as ${persona.name}. First an outline you can edit, then write every part when you are ready.` : undefined}
       />
       {!isLoading && !ready && (

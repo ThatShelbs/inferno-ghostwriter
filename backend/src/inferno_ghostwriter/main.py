@@ -25,6 +25,7 @@ from inferno_ghostwriter.api import (
     personas,
     projects,
     references,
+    repos,
     series,
     sources,
     system,
@@ -72,7 +73,22 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     app = FastAPI(title="Inferno Ghostwriter", version=__version__, lifespan=lifespan)
     app.state.services = services
-    for module in (system, personas, insights, projects, series, ab_tests, references, sources, kit, formulas, evolution, idea_lab, jobs):
+    for module in (
+        system,
+        personas,
+        insights,
+        projects,
+        series,
+        ab_tests,
+        references,
+        sources,
+        repos,
+        kit,
+        formulas,
+        evolution,
+        idea_lab,
+        jobs,
+    ):
         app.include_router(module.router)
     _mount_frontend(app, settings.frontend_dist)
     return app

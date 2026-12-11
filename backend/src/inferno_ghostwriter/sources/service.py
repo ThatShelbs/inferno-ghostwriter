@@ -13,7 +13,7 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 from urllib.parse import urlsplit
 
 from sqlalchemy import Engine
@@ -33,6 +33,9 @@ from inferno_ghostwriter.sources.types import MAX_SOURCES, VERBATIM_CHARS, Limit
 from inferno_ghostwriter.sources.web import WebSourceReader
 from inferno_ghostwriter.storage import Storage
 
+if TYPE_CHECKING:
+    from inferno_ghostwriter.repos.reader import RepoReaders
+
 KINDS = ("github", "folder", "web", "text", "image")
 ROLES = ("auto", "mine", "about", "react")
 # What carries over when the author re-sends a source they already added (same thing, so no new read is needed).
@@ -49,7 +52,16 @@ CACHED = (
     "digest",
     "verbatim",
     "read_at",
+    # A source made from a repository (see repos/): its figures, datasets, history and facts, and where it is kept.
+    "snapshot",
+    "figure_menu",
+    "datasets",
+    "history",
+    "repo",
 )
+# A focused repository read (one notebook, say) up to this size goes to the writer whole instead of digested.
+REPO_VERBATIM_CHARS = 30_000
+MAX_FOCUS = 20
 
 
 class Reporter(Protocol):
@@ -64,6 +76,8 @@ class SourceReaders:
 
     cloner: RepoCloner
     web: WebSourceReader
+    # Kept checkouts and public facts for sources made from a repository (``repos``); None = those cannot be read.
+    repos: RepoReaders | None = None
 
 
 @dataclass
@@ -97,12 +111,31 @@ def derive_label(kind: str, ref: str, text: str) -> str:
     return "Screenshot"
 
 
+def _repo_fields(spec: dict[str, Any]) -> dict[str, Any]:
+    """What a source made from a repository adds (``repos.reader``): its style, the paths it is about, the figures the
+    author left out and whether to compare it with similar projects. A plain source has none."""
+    from inferno_ghostwriter.repos.styles import style_of  # repos imports this package
+
+    style = style_of(str(spec.get("style") or ""))
+    if style is None:
+        return {}
+    focus = [str(p).strip().replace("\\", "/")[:300] for p in spec.get("focus") or [] if str(p).strip()]
+    if any(".." in p.split("/") or p.startswith("/") for p in focus):
+        raise SourceError("A path the post is about is outside the repository.")
+    return {
+        "style": style.id,
+        "focus": list(dict.fromkeys(focus))[:MAX_FOCUS],
+        "figures_off": [str(f)[:300] for f in spec.get("figures_off") or []][:200],
+        "compare": bool(spec.get("compare", style.compare)),
+    }
+
+
 def _identity(source: dict[str, Any]) -> tuple[str, str, str, str]:
     return (str(source.get("kind", "")), str(source.get("ref", "")), str(source.get("text", "")), str(source.get("file_id", "")))
 
 
 def normalize_sources(
-    specs: list[dict[str, Any]], existing: list[dict[str, Any]], *, storage: Storage, project_id: int
+    specs: list[dict[str, Any]], existing: list[dict[str, Any]], *, storage: Storage | None, project_id: int
 ) -> list[dict[str, Any]]:
     """What the author sent as the post's sources, validated and merged with what was already read.
 
@@ -131,13 +164,14 @@ def normalize_sources(
             ref, file_id = "", ""
             if len(text) < 3:
                 raise SourceError("Pasted text can't be empty.")
-        elif kind == "image" and not adopt_upload(storage, project_id, file_id):
+        elif kind == "image" and (storage is None or not adopt_upload(storage, project_id, file_id)):
             raise SourceError("That screenshot is no longer available. Attach it again.")
         if kind != "text":
             text = ""
         if kind != "image":
             file_id = ""
         role = str(spec.get("role", "auto"))
+        repo_fields = _repo_fields(spec) if kind in ("github", "folder") else {}
         item: dict[str, Any] = {
             "id": str(spec.get("id") or "") or uuid.uuid4().hex[:10],
             "kind": kind,
@@ -148,6 +182,7 @@ def normalize_sources(
             "note": str(spec.get("note", "")).strip()[:500],
             "label": derive_label(kind, ref, text),
             "status": "pending",
+            **repo_fields,
         }
         previous = before.get(item["id"])
         if previous is not None and _identity(previous) == _identity(item):
@@ -162,8 +197,23 @@ def normalize_sources(
 async def read_material(
     source: dict[str, Any], ctx: SourceContext, brief: str, *, usage: UsageSink | None = None, vision: bool = True
 ) -> Material:
-    """Read one source into text. Raises ``SourceError`` with a message for the author."""
+    """Read one source into text. Raises ``SourceError`` with a message for the author. ``vision`` False is a preview:
+    no picture is read and no search is run."""
     kind, limits = source["kind"], Limits.from_settings(ctx.settings)
+    if kind in ("github", "folder") and source.get("style"):
+        if ctx.readers.repos is None:
+            raise SourceError("Reading a repository for a repo post is not set up here.")
+        from inferno_ghostwriter.repos.reader import read_repo_source  # repos imports this package
+
+        return await read_repo_source(
+            source,
+            ctx.readers.repos,
+            brief=brief,
+            limits=limits,
+            llm=ctx.llm if vision else None,
+            settings=ctx.settings if vision else None,
+            usage=usage,
+        )
     if kind == "github":
         return await ctx.readers.cloner.read(source["ref"], brief, limits)
     if kind == "folder":
@@ -235,8 +285,10 @@ async def _prepare_one(source: dict[str, Any], ctx: SourceContext, brief: str, u
         return src
 
     fingerprint = key if src["kind"] == "image" else _fingerprint(material, src)
+    src.update({k: v for k, v in material.extras.items() if k != "label"})
+    whole = REPO_VERBATIM_CHARS if src.get("style") and src.get("focus") else VERBATIM_CHARS
     if not (cached and src.get("fingerprint") == fingerprint):
-        if len(material.text) <= VERBATIM_CHARS:
+        if len(material.text) <= whole:
             src.update(digest=None, verbatim=material.text)
         else:
             digest = await digest_material(

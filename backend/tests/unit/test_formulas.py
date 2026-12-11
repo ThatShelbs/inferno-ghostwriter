@@ -112,6 +112,7 @@ def test_formula_guide_names_every_chosen_part() -> None:
         "source_material_check": "",
         "series_material": "",
         "series_check": "",
+        "repo_figures": "",
     }
     for template in ("plan", "draft", "critique"):
         assert "Opener: Joke: the confession." in render(template, **settings, **extra)

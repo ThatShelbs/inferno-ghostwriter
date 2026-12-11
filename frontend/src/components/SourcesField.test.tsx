@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useEffect, useState } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { SourcePreviewOut } from '../api/types.gen'
@@ -36,7 +37,9 @@ function Harness({ initial = [] }: { initial?: SourceDraft[] }) {
 const renderField = (initial?: SourceDraft[]) =>
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
-      <Harness initial={initial} />
+      <MemoryRouter>
+        <Harness initial={initial} />
+      </MemoryRouter>
     </QueryClientProvider>,
   )
 
@@ -62,9 +65,11 @@ describe('SourcesField', () => {
     const submitted = vi.fn()
     render(
       <QueryClientProvider client={new QueryClient()}>
-        <form onSubmit={submitted}>
-          <Harness />
-        </form>
+        <MemoryRouter>
+          <form onSubmit={submitted}>
+            <Harness />
+          </form>
+        </MemoryRouter>
       </QueryClientProvider>,
     )
     await userEvent.type(screen.getByLabelText('Add a source'), 'https://example.com/post{Enter}')
