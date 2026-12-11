@@ -16,6 +16,7 @@ from inferno_ghostwriter.db.models import (
     ProjectImage,
     ProjectReference,
     Sample,
+    Series,
     VoiceProfile,
     utcnow,
 )
@@ -35,6 +36,7 @@ __all__ = [
     "ProjectImage",
     "ProjectReference",
     "Sample",
+    "Series",
     "VoiceProfile",
     "make_engine",
     "utcnow",

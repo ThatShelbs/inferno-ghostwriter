@@ -330,14 +330,21 @@ def house_ramp(palette: Sequence[str]) -> str | None:
 
 
 def pick(
-    palette: Sequence[str], recent: Iterable[str] = (), *, dark: bool | None = None, ramp: str | None = None, avoid: Iterable[str] = ()
+    palette: Sequence[str],
+    recent: Iterable[str] = (),
+    *,
+    dark: bool | None = None,
+    ramp: str | None = None,
+    surface: str | None = None,
+    avoid: Iterable[str] = (),
 ) -> Scheme:
     """A new image's scheme: a brand palette builds its own; a house ramp (a remix pin) keeps the surface rotation;
-    otherwise the least recently used ramp and tone."""
+    a pinned ``ramp``/``surface`` (a post's or series' house scheme) wins next; otherwise the least recently used ramp
+    and tone."""
     house = house_ramp(palette)
     if len(palette) >= 3 and house is None:
-        return brand_scheme(palette)
-    return choose(recent, ramp=house or ramp, dark=dark, avoid=avoid)
+        return brand_scheme(palette, surface if surface in SURFACES else None)
+    return choose(recent, ramp=house or ramp, surface=surface, dark=dark, avoid=avoid)
 
 
 def scheme_for(palette: Sequence[str] = (), scheme_id: str | None = None) -> Scheme:

@@ -406,11 +406,14 @@ async def write_post(
     sources: list[dict[str, Any]] | None = None,
     source_block: str = "",
     keep_brief_blocks: bool = True,
+    series_material: str = "",
+    series_check: Callable[[str], str] | None = None,
 ) -> WrittenPost:
     """Plan -> streamed draft -> critique/revise -> optional ``enrich`` pass (references). Images are a separate step.
 
     ``source_block`` is the digested material the post is about (``sources.format``); ``sources`` are the same sources
-    again, for the editor's check against them."""
+    again, for the editor's check against them. ``series_material`` is the ``<series>`` block of a post that is part of a
+    series (``series.context``) and ``series_check`` what the editor checks each draft against for it."""
     exemplars = select_exemplars(prompt, samples)
     if variation is not None and variation.exemplar_ids:
         by_id = {s.id: s for s in samples}
@@ -428,7 +431,14 @@ async def write_post(
     plan = await llm.structured(
         task="post plan",
         system=system,
-        prompt=render("plan", prompt=prompt, author_material=material, source_material=source_material, **settings_text),
+        prompt=render(
+            "plan",
+            prompt=prompt,
+            author_material=material,
+            source_material=source_material,
+            series_material=series_material,
+            **settings_text,
+        ),
         schema=ArticlePlan,
         effort=settings.effort_plan,
         usage=reporter.add_usage,
@@ -459,6 +469,7 @@ async def write_post(
             placeholders=placeholders,
             author_material=material,
             source_material=source_material,
+            series_material=series_material,
             anchors=format_anchor_block(
                 section_anchors(
                     plan.hook,
@@ -498,6 +509,7 @@ async def write_post(
                     texture=texture_report(draft, profile.texture).text(),
                     author_material_check=author_material_check(interview),
                     source_material_check=source_material_check(sources) if source_block else "",
+                    series_check=series_check(draft) if series_check else "",
                     verbatim_missing=verbatim.format_missing(draft, prompt) if keep_brief_blocks else "",
                     callbacks=format_callbacks(plan),
                     missing_examples=format_missing_examples(draft),
@@ -650,6 +662,13 @@ async def _generate(
             if fresh is not None:
                 project = fresh
     assert project.id is not None
+    # A part of a series is told what the other parts did and will do (earlier written parts are digested first).
+    series_material, series_check = "", None
+    if project.series_id is not None:
+        from inferno_ghostwriter.series.context import series_context  # the series package imports this one
+
+        await ctx.progress(0.02, "Reading the earlier parts of the series")
+        series_material, series_check = await series_context(engine, llm, settings, project, usage=ctx.add_usage)
     dials = resolve(
         Dials(**(project.dials or {})),
         persona,
@@ -726,6 +745,8 @@ async def _generate(
         sources=project.sources or None,
         source_block=source_block,
         keep_brief_blocks=experiment is None,
+        series_material=series_material,
+        series_check=series_check,
     )
     draft, plan, slots = post.markdown, post.plan, post.plan.image_slots
     if experiment is not None:
@@ -797,8 +818,20 @@ async def _generate(
     may_be_meme = any(s.kind == "hero" for s in slots) and images.opening_may_be_meme(project.id, persona)
     await draw_images(jobs, make, opener_may_be_meme=may_be_meme, on_ready=ready, after=after)
     _save(engine, project.id, status="ready")
+    if project.series_id is not None and project.variant is None:
+        await _digest_part(engine, llm, settings, project.id, ctx)
     await ctx.progress(1.0, "Your post is ready")
     return {"project_id": project.id}
+
+
+async def _digest_part(engine: Engine, llm: LLM, settings: Settings, project_id: int, ctx: JobContext | Reporter) -> None:
+    """Read a finished series part for the parts after it (never fails the post: a later part reads it again)."""
+    from inferno_ghostwriter.series.digest import ensure_digest  # the series package imports this one
+
+    try:
+        await ensure_digest(engine, llm, settings, project_id, usage=ctx.add_usage)
+    except Exception:
+        log.exception("Reading part %s for the rest of its series failed", project_id)
 
 
 TITLE_OPTION_COUNT = 5

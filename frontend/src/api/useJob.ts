@@ -40,6 +40,19 @@ export interface JobState {
   result: Record<string, unknown> | null
   /** An A/B test writes two posts at once: each one's progress and draft, by position (left = Post 1). */
   lanes: Partial<Record<Lane, JobState>>
+  /** A series writes several posts: each part's progress, by post id. */
+  parts: Record<number, PartProgress>
+}
+
+export interface PartProgress {
+  project_id: number
+  position: number
+  title: string
+  /** waiting | writing | written | failed | skipped */
+  status: string
+  progress: number
+  message: string
+  job_id?: string
 }
 
 export interface SourceProgress {
@@ -71,6 +84,7 @@ export const initialJobState: JobState = {
   sources: null,
   result: null,
   lanes: {},
+  parts: {},
 }
 
 interface JobEvent {
@@ -114,6 +128,11 @@ export function reduceJob(state: JobState, event: JobEvent): JobState {
       })
       return { ...state, lanes: { ...state.lanes, [lane]: inner } }
     }
+    case 'part': {
+      const id = Number(data.project_id)
+      if (!id) return state
+      return { ...state, parts: { ...state.parts, [id]: { ...state.parts[id], ...(data as unknown as PartProgress) } } }
+    }
     case 'status': {
       const status = String(data.status) as JobStatus
       return {
@@ -141,6 +160,7 @@ const EVENT_TYPES = [
   'image_ready',
   'image_progress',
   'lane',
+  'part',
   'status',
 ]
 

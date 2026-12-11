@@ -167,6 +167,9 @@ class ArtDirection:
     paint_style: str = ""
     motif: str = ""
     taste: str = ""
+    # A house scheme the post (or its series) pins: every image is drawn in this ramp and on this surface ("" = rotate).
+    ramp: str = ""
+    surface: str = ""
 
 
 # The meme room returns the shared result type.
@@ -283,9 +286,10 @@ def scheme_of(state: dict[str, Any] | None, palette: tuple[str, ...]) -> Scheme:
     return scheme_for(palette, from_id(str((state or {}).get("scheme") or "")))
 
 
-def pick_scheme(post: MemeContext, palette: tuple[str, ...], avoid: str = "") -> Scheme:
-    """A new meme's colors: the brand palette, else a ramp and surface the author's latest images did not use."""
-    return pick_colors(palette, post.recent_schemes, avoid=[avoid] if avoid else ())
+def pick_scheme(post: MemeContext, palette: tuple[str, ...], avoid: str = "", *, ramp: str = "", surface: str = "") -> Scheme:
+    """A new meme's colors: the brand palette, else the post's pinned scheme, else a ramp and surface the author's latest
+    images did not use."""
+    return pick_colors(palette, post.recent_schemes, ramp=ramp or None, surface=surface or None, avoid=[avoid] if avoid else ())
 
 
 def render_build(fmt: MemeFormat, build: MemeBuild, palette: tuple[str, ...] = (), sch: Scheme | None = None) -> tuple[bytes, int, int]:
@@ -574,7 +578,7 @@ class MemeMaker:
         state.pop("fallback_from", None)
         state.pop("review", None)
         previous_scheme = str(state.get("scheme") or "")
-        sch = pick_scheme(post, art.palette, avoid=previous_scheme if (redraw or rethink) else "")
+        sch = pick_scheme(post, art.palette, avoid=previous_scheme if (redraw or rethink) else "", ramp=art.ramp, surface=art.surface)
         state["scheme"] = sch.id
         if run and finalists:
             return await self._run(state, post, art, sch, usage, among=new, painted=will_paint)

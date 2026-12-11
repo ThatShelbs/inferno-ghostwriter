@@ -1,17 +1,14 @@
-import { ChevronDown, Flame, RotateCcw } from 'lucide-react'
+import { Flame } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
 import { errorText } from '../api/client'
 import { useActivePersona, useIdea, useProjectMutations, useSettings } from '../api/hooks'
-import { PLATFORMS, buildDials, emptyDials, shownDials, type DialsState, type Platform } from './dials'
-import { BrandKitFields } from '../components/BrandKitFields'
+import { buildDials, emptyDials, type DialsState } from './dials'
 import { emptyBrandKit, isEmptyBrandKit } from '../lib/brandKit'
-import { DialsFields } from '../components/DialsFields'
-import { FormulaFields } from '../components/FormulaFields'
-import { OpeningFields } from '../components/OpeningFields'
+import { PostSettingsFields } from '../components/PostSettingsFields'
 import { SourcesField } from '../components/SourcesField'
-import { Button, Card, Field, Notice, PageHeader, Select, Switch, Textarea } from '../components/ui'
+import { Button, Card, Field, Notice, PageHeader, Switch, Textarea } from '../components/ui'
 import { cx } from '../lib/cx'
 import { BAKE_OFF_PROMPT, BAKE_OFF_SCENARIOS } from '../lib/experiment'
 import { useHotkey } from '../lib/hotkeys'
@@ -38,7 +35,6 @@ export function NewProjectPage() {
   const { data: persona, isLoading } = useActivePersona()
   const { create } = useProjectMutations()
   const [prompt, setPrompt] = useState('')
-  const [custom, setCustom] = useState(false)
   const [dials, setDials] = useState<DialsState>(emptyDials)
   const [brandKit, setBrandKit] = useState(emptyBrandKit)
   const [mode, setMode] = useState<'standard' | 'ab' | 'experiment'>('standard')
@@ -47,7 +43,6 @@ export function NewProjectPage() {
   const { data: appSettings } = useSettings()
   const [interviewChoice, setInterview] = useState<boolean | null>(null)
   const [sources, setSources] = useState<SourceDraft[]>([])
-  const set = (patch: Partial<DialsState>) => setDials((d) => ({ ...d, ...patch }))
 
   // "Customize first" from Idea Lab: start from the idea's brief and article type, once, then it is the author's to change.
   const [params] = useSearchParams()
@@ -59,11 +54,6 @@ export function NewProjectPage() {
     setPrompt(idea.prompt)
     if (idea.article_type && idea.article_type !== 'auto') setDials((d) => ({ ...d, formula: { ...d.formula, article_type: idea.article_type } }))
   }
-
-  // What each control shows: the user's choice, else the persona's default.
-  const { targetWords, imageCount, humor } = shownDials(dials, persona)
-  const platform = dials.platform ?? (persona?.default_platform as Platform | undefined) ?? 'medium'
-  const changed = Object.keys(buildDials(dials)).length > 0
 
   const ready = !!persona?.voice_profile_version
   // Off unless the author turns it on (or makes it the persona's default); A/B tests write straight away.
@@ -241,75 +231,7 @@ export function NewProjectPage() {
         </Card>
 
         <Card className="h-fit space-y-5">
-          <Field label="Publishing on" htmlFor="platform">
-            <Select id="platform" value={platform} onChange={(e) => set({ platform: e.target.value as Platform })}>
-              {PLATFORMS.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <div className="space-y-3 border-t border-line pt-4">
-            <div>
-              <h3 className="font-bold">Formula</h3>
-              <p className="text-sm text-muted">The shape of the post. Your voice still writes every sentence.</p>
-            </div>
-            <FormulaFields
-              value={dials.formula}
-              onChange={(patch) => set({ formula: { ...dials.formula, ...patch } })}
-              defaults={persona?.default_formula}
-              brief={prompt}
-              humor={humor}
-            />
-          </div>
-          <div className="space-y-3 border-t border-line pt-4">
-            <div>
-              <h3 className="font-bold">Opening image</h3>
-              <p className="text-sm text-muted">The first thing readers see, and the post&rsquo;s thumbnail.</p>
-            </div>
-            <OpeningFields
-              style={dials.openingStyle}
-              note={dials.openingNote}
-              onChange={set}
-              defaultStyle={persona?.default_opening_style}
-              formula={dials.formula}
-              formulaDefaults={persona?.default_formula}
-              brief={prompt}
-              humor={humor}
-            />
-          </div>
-          <button
-            type="button"
-            className="flex w-full items-center justify-between border-t border-line pt-4 font-bold"
-            aria-expanded={custom}
-            onClick={() => setCustom((v) => !v)}
-          >
-            Customize
-            <ChevronDown className={`size-5 transition ${custom ? 'rotate-180' : ''}`} aria-hidden />
-          </button>
-          {!custom ? (
-            <p className="text-sm text-muted">
-              Using {persona ? `${persona.name}'s` : 'your'} defaults: about {targetWords.toLocaleString()} words,{' '}
-              {imageCount ? `${imageCount} images` : 'about as many images as you use'} (an opening image first, a meme last), humor {humor}/10, style dials as
-              you write, topic and article type detected automatically.
-              {changed && ' Some settings are customized for this post.'}
-            </p>
-          ) : (
-            <div className="space-y-5">
-              <DialsFields dials={dials} onChange={set} persona={persona} />
-              <Button variant="ghost" size="sm" icon={<RotateCcw className="size-4" />} disabled={!changed} onClick={() => setDials(emptyDials)}>
-                Reset to persona defaults
-              </Button>
-              <div className="space-y-3 border-t border-line pt-4">
-                <div>
-                  <h3 className="font-bold">Image brand kit</h3>
-                  <p className="text-sm text-muted">The look of this post&rsquo;s images. You can change it later and redraw them.</p>
-                </div>
-                <BrandKitFields kit={brandKit} onChange={setBrandKit} personaStyle={persona?.visual_style} />
-              </div>
-            </div>
-          )}
+          <PostSettingsFields dials={dials} setDials={setDials} persona={persona} brief={prompt} brandKit={brandKit} setBrandKit={setBrandKit} />
         </Card>
       </form>
     </>

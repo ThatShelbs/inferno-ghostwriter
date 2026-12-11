@@ -110,6 +110,8 @@ def test_formula_guide_names_every_chosen_part() -> None:
         "texture": "",
         "author_material_check": "",
         "source_material_check": "",
+        "series_material": "",
+        "series_check": "",
     }
     for template in ("plan", "draft", "critique"):
         assert "Opener: Joke: the confession." in render(template, **settings, **extra)

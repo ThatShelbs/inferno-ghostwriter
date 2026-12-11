@@ -166,6 +166,50 @@ class Project(SQLModel, table=True):
     kit: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
     # A library bake-off (see experiments/): one prompt, one answer per scenario, each run for real. None = not an experiment.
     experiment: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON))
+    # The series this post is a part of (see series/), its place in it (1 = first), what the series outline asked of it
+    # ({level, subject, covers, avoids, key_concepts, callbacks, setups, examples}) and its digest for later parts
+    # ({hash, ...PartDigest}). A post is in at most one series.
+    series_id: int | None = Field(default=None, index=True)
+    series_position: int = 0
+    series_part: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
+    series_digest: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
+    created_at: datetime = Field(default_factory=utcnow)
+    updated_at: datetime = Field(default_factory=utcnow)
+
+
+class Series(SQLModel, table=True):
+    """Posts that belong together (see series/): a progression (101, 102, 201), a recurring recipe, or chapters.
+
+    Its parts are ``Project`` rows with ``series_id`` set, ordered by ``series_position``; a part the outline planned
+    but nobody has written yet is a ``Project`` with no text. Counts of written and planned parts are derived."""
+
+    id: int | None = Field(default=None, primary_key=True)
+    persona_id: int = Field(foreign_key="persona.id", index=True)
+    title: str = ""
+    # The arc: where the series takes the reader.
+    description: str = Field(default="", sa_column=Column(Text, default=""))
+    # progression | recurring | chapters (see series.kinds)
+    kind: str = "progression"
+    # What the author asked for when planning it ("" for a series grouped by hand).
+    brief: str = Field(default="", sa_column=Column(Text, default=""))
+    # How many parts the author wants (2-10).
+    part_count: int = 5
+    # The ``Dials`` every new part starts from (formula included).
+    dials: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
+    # The shared look: {enabled, ramp, surface, opening_style, brand_kit} (see series.look).
+    look: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
+    # The recurring template: {enabled, sections: [{heading, role}], notes}.
+    template: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
+    # The series bible (``series.schemas.SeriesBible``): journey, shared terms, running jokes, conventions.
+    bible: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
+    # linear (each part after the one before) | parallel (several at once, from the outline)
+    build_mode: str = "linear"
+    # idle | planning | writing
+    status: str = "idle"
+    job_id: str | None = None
+    error: str | None = None
+    # Set by "Stop after this part": a linear write stops before starting the next part.
+    stop_requested: bool = False
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 

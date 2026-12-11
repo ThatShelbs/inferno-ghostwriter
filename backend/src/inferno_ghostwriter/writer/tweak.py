@@ -54,6 +54,8 @@ TEXT_JOBS = (
     "chart_data",
     "interview",
     "run_experiment",
+    # Planning the next part of a series fills in this (not yet written) post.
+    "series_next",
 )
 
 

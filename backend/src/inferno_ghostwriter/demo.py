@@ -736,6 +736,13 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
             "keep": ["The central metaphor"],
             "fresh_angle": "Show the same idea from a surprising viewpoint.",
         }
+    if name == "SeriesOutline":
+        return _series_outline(prompt)
+    if name == "NextPart":
+        position = int(m.group(1)) if (m := re.search(r"part (\d+)\.", prompt)) else 2
+        return {**_series_part(position, "The idea, taken further"), "why": "It picks up where the last part left off."}
+    if name == "PartDigest":
+        return _part_digest(prompt)
     if name in ("TrendDigest", "IdeaBatch", "IdeaRanking"):
         from inferno_ghostwriter.idealab import demo_data
 
@@ -743,6 +750,77 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
             prompt
         )
     raise AssertionError(f"FakeLLM has no payload for {name}")
+
+
+LEVELS = ("101", "102", "103", "201", "202", "203", "301", "302", "303", "401")
+
+
+def _series_part(position: int, subject: str, kind: str = "progression") -> dict[str, Any]:
+    """One planned part of a demo series (generic: no product names)."""
+    level = LEVELS[(position - 1) % len(LEVELS)] if kind == "progression" else ""
+    education = ("beginner", "intermediate", "expert")[min(2, (position - 1) // 2)] if kind == "progression" else None
+    return {
+        "title": f"{subject}: part {position}" + (f" ({level})" if level else ""),
+        "level": level,
+        "subject": f"Subject {position}" if kind == "recurring" else "",
+        "brief": f"Part {position} of the series takes the reader one step further into {subject.lower()}.",
+        "covers": [f"Step {position} of the method", f"A worked example only part {position} uses"],
+        "avoids": [f"The basics (part {position - 1})"] if position > 1 else [],
+        "key_concepts": [f"Key idea {position}"],
+        "callbacks": [f"The first example from part {position - 1}, revisited"] if position > 1 else [],
+        "setups": [f"A question part {position + 1} answers"],
+        "examples": [f"Example dataset {position}"],
+        "article_type": "auto",
+        "education": education,
+    }
+
+
+def _series_outline(prompt: str) -> dict[str, Any]:
+    count = int(m.group(1)) if (m := re.search(r"exactly (\d+) parts", prompt)) else 3
+    brief = prompt.split("<brief>", 1)[-1].split("</brief>", 1)[0].strip().splitlines()
+    subject = (brief[0] if brief else "The series").strip().rstrip(".")[:60] or "The series"
+    kind = m.group(1).lower() if (m := re.search(r"Kind of series: \*\*(\w+)\*\*", prompt)) else "progression"
+    start = 1 + len(re.findall(r'(?m)^\d+\. "', prompt.split("already written", 1)[-1])) if "already written" in prompt else 1
+    return {
+        "title": f"{subject}: the series",
+        "description": f"A {count}-part series that takes the reader from the first step to doing it on their own.",
+        "bible": {
+            "journey": "The reader starts curious and finishes able to do it themselves.",
+            "shared_terms": [{"term": "the baseline", "meaning": "the simplest version that works"}],
+            "running_jokes": [{"joke": "The chart nobody asked for", "introduce_in": 1, "callbacks_in": [2]}],
+            "conventions": ["Every part opens with the question it answers", "Every part ends with one thing to try"],
+            "recurring_structure": (
+                [{"heading": "The setup", "role": "What we build"}, {"heading": "The build", "role": "Step by step"}]
+                if kind == "recurring"
+                else []
+            ),
+        },
+        "parts": [_series_part(i, subject, kind) for i in range(start, start + count)],
+    }
+
+
+def _part_digest(prompt: str) -> dict[str, Any]:
+    """A digest of the post in the prompt (its first sentence is the quote, so it survives the check)."""
+    post = prompt.split("<post", 1)[-1].split(">", 1)[-1].split("</post>", 1)[0] if "<post" in prompt else ""
+    paragraph = next(
+        (
+            line.strip()
+            for line in post.splitlines()
+            if line.strip() and not line.lstrip().startswith(("#", "{{", "```", "-", ">", "|", "*"))
+        ),
+        "",
+    )
+    sentence = re.split(r"(?<=[.!?])\s", paragraph, maxsplit=1)[0] if paragraph else ""
+    headings = [line[3:].strip() for line in post.splitlines() if line.startswith("## ")]
+    return {
+        "summary": "The post makes its case with one worked example and a clear takeaway.",
+        "taught": headings[:4] or ["The main idea of the post"],
+        "key_terms": ["the baseline: the simplest version that works"],
+        "examples": ["The worked example in the post"],
+        "running_jokes": ["The chart nobody asked for"],
+        "quotes": [sentence] if len(sentence) >= 20 else [],
+        "promises": ["A deeper look in the next part"],
+    }
 
 
 DEMO_TWEAK = " Honestly, it only misbehaved because nobody stopped them."

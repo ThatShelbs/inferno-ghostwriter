@@ -25,6 +25,7 @@ from inferno_ghostwriter.api import (
     personas,
     projects,
     references,
+    series,
     sources,
     system,
 )
@@ -34,6 +35,7 @@ from inferno_ghostwriter.db import Persona
 from inferno_ghostwriter.evolution import fail_analyzing
 from inferno_ghostwriter.example import ExampleError, seed_example
 from inferno_ghostwriter.idealab import fail_interrupted as fail_interrupted_brainstorms
+from inferno_ghostwriter.series.service import fail_interrupted as fail_interrupted_series
 from inferno_ghostwriter.services import Services, build_services
 from inferno_ghostwriter.sources.image import prune_uploads
 from inferno_ghostwriter.writer.references import fail_pending as fail_pending_references
@@ -60,6 +62,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
         fail_analyzing(services.engine)
         fail_interrupted(services.engine)
         fail_interrupted_brainstorms(services.engine)
+        fail_interrupted_series(services.engine)
         prune_uploads(services.storage)
         await _seed_demo(settings, services)
         yield
@@ -69,7 +72,7 @@ def create_app(settings: Settings | None = None, services: Services | None = Non
 
     app = FastAPI(title="Inferno Ghostwriter", version=__version__, lifespan=lifespan)
     app.state.services = services
-    for module in (system, personas, insights, projects, ab_tests, references, sources, kit, formulas, evolution, idea_lab, jobs):
+    for module in (system, personas, insights, projects, series, ab_tests, references, sources, kit, formulas, evolution, idea_lab, jobs):
         app.include_router(module.router)
     _mount_frontend(app, settings.frontend_dist)
     return app

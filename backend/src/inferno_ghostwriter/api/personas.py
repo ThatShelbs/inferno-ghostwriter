@@ -41,6 +41,7 @@ from inferno_ghostwriter.images.opening.styles import clean_style
 from inferno_ghostwriter.ingest import SUPPORTED_EXTENSIONS, UnsupportedFormatError, fetch_url, parse_file
 from inferno_ghostwriter.personas import add_sample, delete_persona_data
 from inferno_ghostwriter.sample_content import SAMPLE_AUTHOR, sample_posts
+from inferno_ghostwriter.series.service import SERIES_JOBS
 from inferno_ghostwriter.services import Services
 from inferno_ghostwriter.storage import safe_filename
 from inferno_ghostwriter.voice import current_voice_profile, generate_voice_profile, latest_voice_profile, unpin, voice_profile_version
@@ -69,7 +70,11 @@ def persona_out(session: Session, persona: Persona, services: Services) -> Perso
     ).all()
     current = current_voice_profile(session, persona.id)
     # Evolution, Insights and Idea Lab jobs are followed where they started, not as a voice profile job.
-    active = [j for j in services.jobs.active_for(persona_id=persona.id) if j.kind not in (*EVOLUTION_JOBS, *IDEA_JOBS, INSIGHTS_JOB)]
+    active = [
+        j
+        for j in services.jobs.active_for(persona_id=persona.id)
+        if j.kind not in (*EVOLUTION_JOBS, *IDEA_JOBS, *SERIES_JOBS, INSIGHTS_JOB)
+    ]
     pending = session.exec(
         select(func.count())
         .select_from(PersonaEvolution)

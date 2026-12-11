@@ -230,6 +230,10 @@ def _variant_base(host: Project, test: ABTest, role: str) -> dict[str, Any]:
         "pinned_titles": list(host.pinned_titles or []),
         # Both posts are about the same material (what was already read from it comes along, so it is not digested twice).
         "sources": copy.deepcopy(host.sources or []),
+        # A part of a series is written as that part (same place, same job), so both posts get the same continuity.
+        "series_id": host.series_id,
+        "series_position": host.series_position,
+        "series_part": copy.deepcopy(host.series_part or {}),
         "ab_test_id": test.id,
         "variant": role,
     }

@@ -67,6 +67,17 @@ import type {
   ProjectSummary,
   ProjectUpdate,
   RewriteIn,
+  NextPartCreated,
+  NextPartIn,
+  SeriesCreate,
+  SeriesCreated,
+  SeriesKindOut,
+  SeriesOut,
+  SeriesPartIn,
+  SeriesPartPlan,
+  SeriesSummary,
+  SeriesUpdate,
+  SeriesWriteIn,
   SampleOut,
   SampleTextIn,
   SampleWritingOut,
@@ -118,6 +129,9 @@ export const keys = {
   ideaSession: (id: number) => ['idea-sessions', id] as const,
   idea: (id: number) => ['ideas', id] as const,
   ideaBank: (personaId: number) => ['idea-bank', personaId] as const,
+  seriesList: ['series'] as const,
+  series: (id: number) => ['series', id] as const,
+  seriesKinds: ['series-kinds'] as const,
 }
 
 // -- system --------------------------------------------------------------------
@@ -1015,4 +1029,92 @@ export function useKitActions(projectId: number) {
       },
     }),
   }
+}
+
+// -- series --------------------------------------------------------------------
+
+export const useSeriesKinds = () => useQuery({ queryKey: keys.seriesKinds, queryFn: () => api.get<SeriesKindOut[]>('/api/series/kinds'), staleTime: Infinity })
+
+export const useSeriesList = () => useQuery({ queryKey: keys.seriesList, queryFn: () => api.get<SeriesSummary[]>('/api/series') })
+
+/** One series; polls while it plans or writes (each part's state changes as its post is written). */
+export const useSeries = (id: number | null | undefined) =>
+  useQuery({
+    queryKey: keys.series(id ?? 0),
+    queryFn: () => api.get<SeriesOut>(`/api/series/${id}`),
+    enabled: !!id,
+    retry: false,
+    refetchInterval: (query) => {
+      const data = query.state.data
+      return data && (data.status !== 'idle' || data.parts.some((p) => p.state === 'writing' || p.active_job_id)) ? 3000 : false
+    },
+  })
+
+export function useSeriesMutations(seriesId?: number) {
+  const qc = useQueryClient()
+  const setSeries = (data: SeriesOut) => {
+    qc.setQueryData(keys.series(data.id), data)
+    void qc.invalidateQueries({ queryKey: keys.seriesList })
+    void qc.invalidateQueries({ queryKey: keys.projects })
+  }
+  const id = seriesId ?? 0
+  return {
+    setSeries,
+    /** Plan a new series from a brief, or group posts (`project_ids`). */
+    create: useMutation({
+      mutationFn: (body: SeriesCreate) => api.post<SeriesCreated>('/api/series', body),
+      onSuccess: (data) => setSeries(data.series),
+    }),
+    update: useMutation({ mutationFn: (body: SeriesUpdate) => api.patch<SeriesOut>(`/api/series/${id}`, body), onSuccess: setSeries }),
+    remove: useMutation({
+      mutationFn: () => api.del<void>(`/api/series/${id}`),
+      onSuccess: () => {
+        qc.removeQueries({ queryKey: keys.series(id) })
+        void qc.invalidateQueries({ queryKey: keys.seriesList })
+        void qc.invalidateQueries({ queryKey: keys.projects })
+      },
+    }),
+    /** Plan (or re-plan) the parts nobody has written yet. Follow the job with `useJob`. */
+    plan: useMutation({
+      mutationFn: (note: string = '') => api.post<SeriesCreated>(`/api/series/${id}/outline`, { note }),
+      onSuccess: (data) => setSeries(data.series),
+    }),
+    addPart: useMutation({ mutationFn: (body: SeriesPartIn) => api.post<SeriesOut>(`/api/series/${id}/parts`, body), onSuccess: setSeries }),
+    updatePart: useMutation({
+      mutationFn: ({ projectId, plan }: { projectId: number; plan: SeriesPartPlan }) => api.patch<SeriesOut>(`/api/series/${id}/parts/${projectId}`, { plan }),
+      onSuccess: setSeries,
+    }),
+    removePart: useMutation({
+      mutationFn: (projectId: number) => api.del<SeriesOut>(`/api/series/${id}/parts/${projectId}`),
+      onSuccess: setSeries,
+    }),
+    reorder: useMutation({
+      mutationFn: (projectIds: number[]) => api.put<SeriesOut>(`/api/series/${id}/order`, { project_ids: projectIds }),
+      onSuccess: setSeries,
+    }),
+    /** Write every part not written yet (or the ones named). Follow the job with `useJob`. */
+    write: useMutation({
+      mutationFn: (body: SeriesWriteIn = {}) => api.post<JobOut>(`/api/series/${id}/write`, body),
+      onSuccess: () => qc.invalidateQueries({ queryKey: keys.series(id) }),
+    }),
+    stop: useMutation({ mutationFn: () => api.post<SeriesOut>(`/api/series/${id}/stop`), onSuccess: setSeries }),
+    applyLook: useMutation({ mutationFn: () => api.post<SeriesOut>(`/api/series/${id}/look/apply`), onSuccess: setSeries }),
+    next: useMutation({
+      mutationFn: (body: NextPartIn = {}) => api.post<NextPartCreated>(`/api/series/${id}/next`, body),
+      onSuccess: () => qc.invalidateQueries({ queryKey: keys.series(id) }),
+    }),
+  }
+}
+
+/** "Write the next post": plans the part after this post (a series is started around a post of its own). */
+export function useNextPart(projectId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: NextPartIn = {}) => api.post<NextPartCreated>(`/api/projects/${projectId}/next`, body),
+    onSuccess: (data) => {
+      void qc.invalidateQueries({ queryKey: keys.project(projectId) })
+      void qc.invalidateQueries({ queryKey: keys.series(data.series_id) })
+      void qc.invalidateQueries({ queryKey: keys.seriesList })
+    },
+  })
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,7 +13,7 @@ from inferno_ghostwriter.config import ImageRouting, SecondaryProvider, Secondar
 from inferno_ghostwriter.db import AppSetting, make_engine
 from inferno_ghostwriter.idealab.collect import HttpSignalCollector, NoSignalCollector, SignalCollector
 from inferno_ghostwriter.images import ImageService
-from inferno_ghostwriter.jobs import JobManager
+from inferno_ghostwriter.jobs import JobContext, JobFn, JobManager
 from inferno_ghostwriter.kit import GitHubCLI, KitContext
 from inferno_ghostwriter.legacy import LEGACY_KEYRING_SERVICE, copy_legacy_secrets
 from inferno_ghostwriter.llm import LLM
@@ -78,6 +79,32 @@ class Services:
     @property
     def source_context(self) -> SourceContext:
         return SourceContext(engine=self.engine, llm=self.llm, settings=self.settings, readers=self.sources, storage=self.storage)
+
+    def write_post_job(self, project_id: int, on_error: Callable[[Exception], None] | None = None) -> JobFn:
+        """The ``generate_post`` job for one post (a new post, "Regenerate", a series part). ``on_error`` sees the real
+        exception (a usage limit, say), which the job's stored error string loses."""
+
+        async def run(ctx: JobContext) -> dict[str, Any]:
+            from inferno_ghostwriter.writer import generate_article  # the writer imports much of the app
+
+            try:
+                return await generate_article(
+                    engine=self.engine,
+                    llm=self.llm,
+                    settings=self.settings,
+                    images=self.images,
+                    project_id=project_id,
+                    ctx=ctx,
+                    links=self.links,
+                    sandbox=self.sandbox,
+                    sources=self.source_context,
+                )
+            except Exception as exc:
+                if on_error is not None:
+                    on_error(exc)
+                raise
+
+        return run
 
     def save_runtime_setting(self, key: str, value: Any) -> None:
         if key not in RUNTIME_SETTINGS:

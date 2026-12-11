@@ -57,6 +57,7 @@ from inferno_ghostwriter.api.schemas import (
     TweakIn,
     WordsIn,
 )
+from inferno_ghostwriter.api.series import hidden_from_posts, series_link, series_links
 from inferno_ghostwriter.authenticity import analyze, author_profile
 from inferno_ghostwriter.config import ImageMedium, ImageRoute
 from inferno_ghostwriter.db import Idea, Persona, PersonaEvolution, Project, ProjectImage, ProjectReference, Sample, utcnow
@@ -75,6 +76,7 @@ from inferno_ghostwriter.images.service import EDITED_SOURCE, judged, source_of
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.router import can_paint, image_model
+from inferno_ghostwriter.series.service import renumber
 from inferno_ghostwriter.services import Services
 from inferno_ghostwriter.sources.service import normalize_sources
 from inferno_ghostwriter.sources.types import SourceError
@@ -85,7 +87,6 @@ from inferno_ghostwriter.writer import (
     Dials,
     WriterError,
     finish_text,
-    generate_article,
     merge_titles,
     push_revision,
     regenerate_titles,
@@ -180,6 +181,7 @@ def project_out(session: Session, project: Project, services: Services) -> Proje
     return ProjectOut(
         **project.model_dump(exclude={"revisions", "baseline_markdown", "baseline_title", "ab_test_id", "variant"}),
         ab_test=ABTestSummary(id=test.id, status=test.status, error=test.error) if test is not None and test.id is not None else None,
+        series=series_link(session, project),
         has_baseline=bool(project.baseline_markdown),
         edit_rate=edit_rate(project.baseline_markdown, project.markdown) if project.baseline_markdown else None,
         evolutions=[evolution_out(e) for e in evolutions],
@@ -226,21 +228,7 @@ async def start_generation(services: Services, project_id: int) -> str:
         return active[0].id
     if active:
         raise HTTPException(409, "Claude is still applying your feedback. Wait for it to finish.")
-    job = await services.jobs.start(
-        "generate_post",
-        lambda ctx: generate_article(
-            engine=services.engine,
-            llm=services.llm,
-            settings=services.settings,
-            images=services.images,
-            project_id=project_id,
-            ctx=ctx,
-            links=services.links,
-            sandbox=services.sandbox,
-            sources=services.source_context,
-        ),
-        project_id=project_id,
-    )
+    job = await services.jobs.start("generate_post", services.write_post_job(project_id), project_id=project_id)
     return job.id
 
 
@@ -289,9 +277,13 @@ def list_projects(session: SessionDep) -> list[ProjectSummary]:
     # The two hidden posts of an A/B test are not posts of their own.
     projects = session.exec(select(Project).where(col(Project.variant).is_(None)).order_by(col(Project.updated_at).desc())).all()
     names = {p.id: p.name for p in session.exec(select(Persona))}
+    links = series_links(session)
     out = []
     for project in projects:
         assert project.id is not None
+        # A planned series part is not a post yet: it lives on its series page until it is written.
+        if hidden_from_posts(project):
+            continue
         hero = session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id, ProjectImage.slot_id == "hero")).first()
         out.append(
             ProjectSummary(
@@ -301,6 +293,7 @@ def list_projects(session: SessionDep) -> list[ProjectSummary]:
                 persona_name=names.get(project.persona_id, ""),
                 thumbnail_url=image_url(hero) if hero else None,
                 ab_status=test.status if (test := current_test(session, project.id)) else None,
+                series=links.get(project.id),
             )
         )
     return out
@@ -408,13 +401,16 @@ async def update_project(project_id: int, body: ProjectUpdate, session: SessionD
 
 @router.delete("/projects/{project_id}", status_code=204)
 def delete_project(project_id: int, session: SessionDep, services: ServicesDep) -> None:
-    project_or_404(session, project_id)
+    project = project_or_404(session, project_id)
+    series_id = project.series_id
     delete_project_data(session, services.storage, project_id)
     # The idea it was written from goes back to the saved list.
     for idea in session.exec(select(Idea).where(Idea.project_id == project_id)):
         idea.state, idea.project_id = "saved", None
         session.add(idea)
     session.commit()
+    if series_id is not None:
+        renumber(session, series_id)
 
 
 @router.post("/projects/{project_id}/generate", response_model=JobOut, status_code=202)

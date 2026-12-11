@@ -173,6 +173,11 @@ class Settings(BaseSettings):
     effort_kit: Effort = "high"
     # Source material (see sources/): reading a repo, folder, page or screenshot into a digest the writer builds on.
     effort_sources: Effort = "low"
+    # Series (see series/): planning the outline and bible is worth some thought; reading each written part is light.
+    effort_series_outline: Effort = "medium"
+    effort_series_digest: Effort = "low"
+    # Parts a parallel "Write all" writes at once (each draws its own images too); the subscription connection uses 2.
+    series_parallel: int = 3
     # Per source: files read from a folder or repo, characters of raw material handed to the digest, characters per file.
     source_max_files: int = 60
     source_max_chars: int = 60_000
