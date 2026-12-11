@@ -48,6 +48,7 @@ from inferno_ghostwriter.voice import current_voice_profile, generate_voice_prof
 from inferno_ghostwriter.voice import sources as voice_sources
 from inferno_ghostwriter.voice.insights import INSIGHTS_JOB
 from inferno_ghostwriter.writer.formulas import clean as clean_formula
+from inferno_ghostwriter.writer.voices import clean_names
 
 router = APIRouter(prefix="/api")
 
@@ -181,6 +182,8 @@ def update_persona(persona_id: int, body: PersonaUpdate, session: SessionDep, se
             value = clean_formula(value)
         if key == "default_opening_style":
             value = clean_style(value)
+        if key in ("favorite_voices", "blocked_voices"):
+            value = clean_names(value)
         setattr(persona, key, value.strip() if isinstance(value, str) else value)
     persona.updated_at = utcnow()
     session.add(persona)

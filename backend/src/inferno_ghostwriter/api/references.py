@@ -6,12 +6,23 @@ from fastapi import APIRouter, HTTPException
 
 from inferno_ghostwriter.api.deps import ServicesDep, SessionDep, project_or_404, reference_or_404
 from inferno_ghostwriter.api.projects import _check_idle, _writable_persona, project_out
-from inferno_ghostwriter.api.schemas import AddReferenceUrlIn, EnrichIn, JobOut, ProjectOut, ReferenceRedrawIn, RevertIn
+from inferno_ghostwriter.api.schemas import (
+    AddReferenceUrlIn,
+    EnrichIn,
+    JobOut,
+    ProjectOut,
+    ReferenceRedrawIn,
+    ReferenceVoiceOut,
+    RevertIn,
+)
+from inferno_ghostwriter.db import Persona
 from inferno_ghostwriter.voice import current_voice_profile
 from inferno_ghostwriter.writer import WriterError
+from inferno_ghostwriter.writer.dials import Dials, resolve
 from inferno_ghostwriter.writer.examples import fill_missing_examples
 from inferno_ghostwriter.writer.reference_url import add_reference_url
 from inferno_ghostwriter.writer.references import enrich_post, redraw_reference, remove_reference, revert_reference
+from inferno_ghostwriter.writer.voices import VOICE_KINDS, bench, catalog, context_for, same_person, suggestions
 
 router = APIRouter(prefix="/api")
 
@@ -94,7 +105,13 @@ async def redraw(reference_id: int, session: SessionDep, services: ServicesDep, 
     project = project_or_404(session, reference.project_id)
     _writable_persona(session, project.persona_id)
     _check_idle(services, project.id or 0)
-    kind = body.kind if body else None
+    body = body or ReferenceRedrawIn()
+    kind = body.kind
+    speaker = (body.speaker or "").strip()
+    if (speaker or body.other_speaker) and (kind or reference.kind) not in VOICE_KINDS:
+        raise HTTPException(422, "Only a quote or social post can be redrawn by person.")
+    if (speaker or body.other_speaker) and reference.user_supplied:
+        raise HTTPException(409, "This is a link you added yourself, so it always keeps its own author.")
     job = await services.jobs.start(
         "redraw_reference",
         lambda ctx: redraw_reference(
@@ -105,11 +122,51 @@ async def redraw(reference_id: int, session: SessionDep, services: ServicesDep, 
             pages=services.pages,
             reference_id=reference_id,
             kind=kind,
+            speaker=speaker or None,
+            other_speaker=body.other_speaker,
             ctx=ctx,
         ),
         project_id=project.id,
     )
     return JobOut(**job.model_dump())
+
+
+@router.get("/projects/{project_id}/reference-voices", response_model=list[ReferenceVoiceOut])
+def reference_voices(project_id: int, session: SessionDep, services: ServicesDep, q: str = "") -> list[ReferenceVoiceOut]:
+    """People this post could quote, for the "Quote..." picker: its own bench first (topic match, rotation), then the catalog."""
+    project = project_or_404(session, project_id)
+    persona = session.get(Persona, project.persona_id)
+    dials = (
+        resolve(Dials(**(project.dials or {})), persona, project.prompt, default_revisions=services.settings.revision_passes)
+        if persona
+        else None
+    )
+    topic = dials.topic if dials else ""
+    suggested: list[str] = []
+    if persona is not None and not q.strip():
+        context = context_for(services.engine, persona, project_id, seed=project_id)
+        suggested = bench(topic=topic, text=project.markdown, kind="quote", context=context, size=12)
+    return voices_out(suggested, topic=topic, query=q)
+
+
+@router.get("/reference-voices", response_model=list[ReferenceVoiceOut])
+def all_reference_voices(topic: str = "", q: str = "") -> list[ReferenceVoiceOut]:
+    """The catalog of people quotes and social posts draw on, topic matches first (for the persona's favourites list)."""
+    return voices_out([], topic=topic, query=q)
+
+
+def voices_out(suggested: list[str], *, topic: str, query: str) -> list[ReferenceVoiceOut]:
+    by_name = {v.name: v for v in catalog()}
+
+    def one(name: str, *, picked: bool) -> ReferenceVoiceOut:
+        voice = by_name.get(name)
+        if voice is None:  # one of the author's favourites, not in the catalog
+            return ReferenceVoiceOut(name=name, role="", topics=[], platforms=[], suggested=picked)
+        return ReferenceVoiceOut(name=name, role=voice.role, topics=list(voice.topics), platforms=list(voice.platforms), suggested=picked)
+
+    out = [one(n, picked=True) for n in suggested]
+    out += [one(v.name, picked=False) for v in suggestions(topic, query=query) if not any(same_person(v.name, n) for n in suggested)]
+    return out
 
 
 @router.post("/references/{reference_id}/revert", response_model=ProjectOut)

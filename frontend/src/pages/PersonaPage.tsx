@@ -11,6 +11,7 @@ import { SampleUploader } from '../components/SampleUploader'
 import { VoiceProfilePanel } from '../components/VoiceProfilePanel'
 import { VoiceStart } from '../components/VoiceStart'
 import { Badge, Button, Card, Dialog, Field, Input, Notice, PageHeader, Select, Slider, Spinner, Switch } from '../components/ui'
+import { VoiceChips } from '../components/VoicePicker'
 import { Tabs } from '../components/tabs'
 import { panelDomId, tabDomId } from '../lib/tabs'
 import { buildFormula, formulaFrom } from '../lib/formula'
@@ -116,6 +117,8 @@ function defaultsFrom(persona: PersonaOut) {
     default_image_count: persona.default_image_count ?? 0,
     // null = automatic (at least five), 0 = none
     default_reference_count: persona.default_reference_count,
+    favorite_voices: persona.favorite_voices ?? [],
+    blocked_voices: persona.blocked_voices ?? [],
     default_storytelling: persona.default_storytelling,
     default_opinion: persona.default_opinion,
     default_formality: persona.default_formality,
@@ -290,6 +293,24 @@ function SettingsTab({ persona }: { persona: PersonaOut }) {
           onChange={(v) => set({ default_reference_count: v < 0 ? null : v })}
           format={(v) => (v < 0 ? `Automatic (~${autoReferenceCount(draft.default_target_words)})` : v === 0 ? 'None' : `${v} references`)}
         />
+        {draft.default_reference_count !== 0 && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <VoiceChips
+              id="p-favorite-voices"
+              label="Voices you like to quote"
+              hint="Offered first for quotes and social posts in every post. Each quote is still checked on the web."
+              names={draft.favorite_voices}
+              onChange={(names) => set({ favorite_voices: names })}
+            />
+            <VoiceChips
+              id="p-blocked-voices"
+              label="Never quote"
+              hint="Left out of every post. People quoted in your last few posts are rested automatically."
+              names={draft.blocked_voices}
+              onChange={(names) => set({ blocked_voices: names })}
+            />
+          </div>
+        )}
         <Slider label="Humor" min={0} max={10} value={draft.default_humor} onChange={(v) => set({ default_humor: v })} format={(v) => `${v}/10`} />
         {STYLE_DIALS.map(({ key, label, low, high }) => (
           <Slider

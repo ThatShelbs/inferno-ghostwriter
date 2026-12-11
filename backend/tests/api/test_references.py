@@ -223,3 +223,55 @@ def test_add_reference_by_pasting_a_url(client: TestClient, sample_docx: bytes, 
     bad = client.post(f"{url}/references/url", json={"url": "https://unreadable.example/"})
     assert bad.json()["status"] == "failed"
     assert len(client.get(url).json()["references"]) == 2
+
+
+def test_quotes_rotate_through_different_people(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
+    pid = create_persona(client)["id"]
+    upload(client, pid, sample_docx)
+    client.post(f"/api/personas/{pid}/voice-profile")
+    body = {"prompt": "Pie charts", "dials": {"revision_passes": 0, "reference_count": 4, "reference_kinds": ["quote"]}}
+    project = client.get(f"/api/projects/{client.post('/api/projects', json=body).json()['project']['id']}").json()
+
+    speakers = [r["speaker"] for r in project["references"] if r["status"] == "ready"]
+    assert len(speakers) >= 2 and len(set(speakers)) == len(speakers)
+    # The planner is dealt a bench of voices for the post's topic and told who not to quote.
+    plan = next(c for c in fake_llm.calls if c.get("task") == "reference plan")["prompt"]
+    assert "Candidate voices for quotes:" in plan
+
+
+def test_redraw_by_person(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
+    project = ready_post(client, sample_docx)
+    quote = next(r for r in project["references"] if r["kind"] == "quote")
+    source = next(r for r in project["references"] if r["kind"] == "source")
+
+    # "Someone else": anyone but the people this quote has used.
+    job = client.post(f"/api/references/{quote['id']}/redraw", json={"other_speaker": True})
+    assert job.json()["status"] == "succeeded", job.json()
+    research = [c for c in fake_llm.calls if c["kind"] == "research"][-1]["prompt"]
+    assert "Do not use anything by: " in research and quote["speaker"] in research
+    redrawn = next(r for r in client.get(f"/api/projects/{project['id']}").json()["references"] if r["id"] == quote["id"])
+    assert redrawn["speaker"] != quote["speaker"]
+
+    # "Quote...": only that person's words will do; nothing is made up when none are found.
+    job = client.post(f"/api/references/{quote['id']}/redraw", json={"speaker": "Hadley Wickham"})
+    research = [c for c in fake_llm.calls if c["kind"] == "research"][-1]["prompt"]
+    assert "Only something Hadley Wickham said or posted will do." in research
+    assert job.json()["status"] == "failed" and "Hadley Wickham" in (job.json()["error"] or "")
+
+    # Only quotes and social posts are redrawn by person.
+    assert client.post(f"/api/references/{source['id']}/redraw", json={"speaker": "Hadley Wickham"}).status_code == 422
+
+
+def test_voice_lists_and_picker(client: TestClient, sample_docx: bytes) -> None:
+    project = ready_post(client, sample_docx)
+    pid = project["persona_id"]
+    lists = {"favorite_voices": [" Cole  Nussbaumer Knaflic", "cole nussbaumer knaflic"], "blocked_voices": ["Elon Musk"]}
+    out = client.patch(f"/api/personas/{pid}", json=lists).json()
+    assert out["favorite_voices"] == ["Cole Nussbaumer Knaflic"] and out["blocked_voices"] == ["Elon Musk"]
+
+    voices = client.get(f"/api/projects/{project['id']}/reference-voices").json()
+    suggested = [v["name"] for v in voices if v["suggested"]]
+    assert suggested[0] == "Cole Nussbaumer Knaflic" and "Elon Musk" not in suggested
+    assert len(voices) > len(suggested)
+    found = client.get("/api/reference-voices", params={"q": "wick"}).json()
+    assert [v["name"] for v in found] == ["Hadley Wickham"] and found[0]["platforms"]

@@ -98,6 +98,21 @@ export function DialsFields({
             </div>
           </fieldset>
         )}
+        {referenceCount !== 0 && (kinds.includes('quote') || kinds.includes('social_post')) && (
+          <Field
+            label="Who to quote"
+            htmlFor={id('reference-note')}
+            hint="Optional. Names or a direction for quotes and social posts in this post. Left empty, the app rotates through people who fit the topic."
+          >
+            <Input
+              id={id('reference-note')}
+              value={dials.referenceNote}
+              maxLength={300}
+              placeholder="e.g. practitioners, not academics; Hadley Wickham if possible"
+              onChange={(e) => onChange({ referenceNote: e.target.value })}
+            />
+          </Field>
+        )}
       </div>
       <Slider label="Humor" min={0} max={10} value={humor} onChange={(v) => onChange({ humor: v })} format={(v) => `${v}/10`} />
       {STYLE_DIALS.map(({ key, label, low, high }) => (

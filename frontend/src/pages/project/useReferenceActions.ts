@@ -1,7 +1,7 @@
 import { useState } from 'react'
 
 import { errorText } from '../../api/client'
-import { useReferenceMutations } from '../../api/hooks'
+import { useReferenceMutations, type RedrawWho } from '../../api/hooks'
 import type { AddReferenceUrlIn, JobOut, ReferenceOut } from '../../api/types.gen'
 import type { ReferenceKind } from '../../lib/references'
 
@@ -10,7 +10,8 @@ export interface ReferenceActions {
   disabled: boolean
   /** The reference being redrawn, while its job runs. */
   redrawingId: number | null
-  redraw: (ref: ReferenceOut, kind?: ReferenceKind) => void
+  /** Find a different reference for the spot: another kind, or (quotes and posts) a named person or someone else. */
+  redraw: (ref: ReferenceOut, kind?: ReferenceKind, who?: RedrawWho) => void
   remove: (ref: ReferenceOut) => void
   revert: (ref: ReferenceOut, index: number) => void
   enrich: (count?: number) => void
@@ -40,9 +41,9 @@ export function useReferenceActions(projectId: number, { busy, onJobStarted }: {
         },
       })
     },
-    redraw: (ref, kind) => {
+    redraw: (ref, kind, who) => {
       setPendingId(ref.id)
-      mutations.redraw.mutate({ id: ref.id, kind }, { onSuccess: onJobStarted })
+      mutations.redraw.mutate({ id: ref.id, kind, ...who }, { onSuccess: onJobStarted })
     },
     remove: (ref) => mutations.remove.mutate(ref.id),
     revert: (ref, index) => mutations.revert.mutate({ id: ref.id, index }),

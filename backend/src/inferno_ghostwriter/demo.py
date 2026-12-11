@@ -77,10 +77,35 @@ PASSAGES = {
 }
 
 # Canned research for each reference kind: (exact words, who said them). Quotes and posts must appear in the research.
-REFERENCE_WORDS = {
-    "quote": ("All models are wrong, but some are useful.", "George Box"),
-    "social_post": ("Sort your bars. That is the whole post.", "Demo Analyst (@demo.analyst)"),
+# Invented demo voices only: demo mode never puts words in a real person's mouth. Research rotates through them,
+# skipping anyone the prompt says not to use, so a post never quotes the same demo voice twice.
+REFERENCE_WORDS: dict[str, list[tuple[str, str]]] = {
+    "quote": [
+        ("Simple charts are a kindness to the reader.", "Demo Statistician"),
+        ("If you need a legend to read it, redraw it.", "Demo Designer"),
+        ("Compare lengths, not angles.", "Demo Researcher"),
+        ("A chart is an argument with axes.", "Demo Data Lead"),
+    ],
+    "social_post": [
+        ("Sort your bars. That is the whole post.", "Demo Analyst (@demo.analyst)"),
+        ("Every pie chart is a bar chart waiting to happen.", "Demo Engineer (@demo.engineer)"),
+        ("Label the bars and delete the legend.", "Demo Educator (@demo.educator)"),
+    ],
 }
+
+
+def demo_voice(kind: str, prompt: str, pool: dict[str, list[tuple[str, str]]]) -> tuple[str, str]:
+    """The first demo voice for ``kind`` that the research prompt doesn't rule out (the last one if all are)."""
+    choices = pool.get(kind, [])
+    if not choices:
+        return "", ""
+    # The planner names a demo voice per slot (as the real one names a person): use the voice in that position.
+    if hint := re.search(r"^(?:Look first for|Only) something (.+?) said", prompt, re.MULTILINE):
+        names = [who for _, who in REFERENCE_WORDS.get(kind, [])]
+        if hint.group(1) in names:
+            return choices[names.index(hint.group(1)) % len(choices)]
+    avoid = m.group(1) if (m := re.search(r"^Do not use anything by: (.+)$", prompt, re.MULTILINE)) else ""
+    return next((c for c in choices if c[1].split(" (")[0] not in avoid), choices[-1])
 
 
 # The hands-on kit's design for the demo post: beginner code, a synthetic dataset, one prompt.
@@ -244,7 +269,7 @@ class FakeLLM:
             name = kind.group(1)
             number = next(n for n in self._reference_numbers if f"/{name.replace('_', '-')}/{n}," not in f"{tried},")
             url, title = f"https://example.com/{name.replace('_', '-')}/{number}", f"Example {name.replace('_', ' ')} {number}"
-            words, who = (showcase.REFERENCE_WORDS if self.showcase else REFERENCE_WORDS).get(name, ("", ""))
+            words, who = demo_voice(name, prompt, showcase.REFERENCE_WORDS if self.showcase else REFERENCE_WORDS)
             text = f"Found [{title}]({url})." + (f' {who} said "{words}"' if words else "")
             return ResearchResult(text=text, citations=[Citation(url=url, title=title, cited_text=words)])
         if "\n# Your beat: " in prompt:
@@ -397,7 +422,7 @@ def _showcase_payload(name: str, prompt: str) -> dict[str, Any] | None:
         match = re.search(r"Template `([a-z0-9_]+)`", prompt)
         return opening_build_payload(match.group(1) if match else "cheat_grid", showcase.OPENING_BUILDS, "Shipping models, measured.")
     if name == "ReferenceEdits":
-        return _reference_edits(prompt, showcase.REFERENCE_WORDS)
+        return _reference_edits(prompt)
     if name == "MemeIdeas":
         return meme_ideas_payload(prompt, True)
     if name == "MemeBuild":
@@ -944,6 +969,8 @@ def _reference_plan(prompt: str) -> dict[str, Any]:
     ]
     anchors = iter(re.split(r"(?<=[.!?])\s", p, maxsplit=1)[0] for p in paragraphs)
     slots: list[dict[str, Any]] = []
+    # A different (invented) demo voice for every quote and social post, as the real planner picks a different person.
+    voices = {kind: itertools.cycle([who for _, who in pool]) for kind, pool in REFERENCE_WORDS.items()}
     for kind in itertools.islice(itertools.cycle(kinds), count * 2):
         if len(slots) >= count:
             break
@@ -951,7 +978,17 @@ def _reference_plan(prompt: str) -> dict[str, Any]:
         anchor = "" if placement == "go_deeper" else next(anchors, None)
         if anchor is None:
             continue
-        slots.append({"kind": kind, "placement": placement, "anchor": anchor, "purpose": f"A {kind} for the reader", "query": kind})
+        speaker = next(voices[kind]) if kind in voices else ""
+        slots.append(
+            {
+                "kind": kind,
+                "placement": placement,
+                "anchor": anchor,
+                "purpose": f"A {kind} for the reader",
+                "query": kind,
+                "speaker": speaker,
+            }
+        )
     return {"slots": slots}
 
 
@@ -977,12 +1014,16 @@ _SLOT_RE = re.compile(
 )
 
 
-def _reference_edits(prompt: str, reference_words: dict[str, tuple[str, str]] = REFERENCE_WORDS) -> dict[str, Any]:
+_SAID_RE = re.compile(r'\. (?P<who>[^"\n]+?) said "(?P<words>[^"]+)"')
+
+
+def _reference_edits(prompt: str) -> dict[str, Any]:
     """Work each slot's first source into its anchor: a link, a blockquote, or a "Go deeper" line."""
     edits = []
     for m in _SLOT_RE.finditer(prompt):
         kind, placement, anchor, title, url = m["kind"], m["placement"], m["anchor"], m["title"], m["url"]
-        words, who = reference_words.get(kind, ("", ""))
+        said = _SAID_RE.search(m.group(0)) if kind in ("quote", "social_post") else None
+        words, who = (said["words"], said["who"]) if said else ("", "")
         if placement == "go_deeper":
             find, replace = "", f"- [{title}]({url}) — worth a look if you want more."
         elif placement == "blockquote" and words:

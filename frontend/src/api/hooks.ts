@@ -63,6 +63,7 @@ import type {
   ProjectCreate,
   ProjectCreated,
   ProjectOut,
+  ReferenceVoiceOut,
   ProjectSummary,
   ProjectUpdate,
   RewriteIn,
@@ -939,6 +940,24 @@ export function useImageMutations(projectId: number) {
   }
 }
 
+/** Who a quote or social post redraw looks for: a named person, or anyone but the people it quoted so far. */
+export interface RedrawWho {
+  speaker?: string
+  otherSpeaker?: boolean
+}
+
+/** People a post could quote: its own bench first (`suggested`), then the catalog; `q` filters by name. */
+export const useReferenceVoices = (projectId: number | null, q: string, enabled = true) =>
+  useQuery({
+    queryKey: ['reference-voices', projectId, q],
+    queryFn: () =>
+      api.get<ReferenceVoiceOut[]>(
+        projectId === null ? `/api/reference-voices?q=${encodeURIComponent(q)}` : `/api/projects/${projectId}/reference-voices?q=${encodeURIComponent(q)}`,
+      ),
+    enabled,
+    staleTime: 60_000,
+  })
+
 /** References in a post: find more, redraw one (optionally as another kind), swap a version back, or remove one. */
 export function useReferenceMutations(projectId: number) {
   const qc = useQueryClient()
@@ -951,7 +970,8 @@ export function useReferenceMutations(projectId: number) {
       mutationFn: (body: AddReferenceUrlIn) => api.post<JobOut>(`/api/projects/${projectId}/references/url`, body),
     }),
     redraw: useMutation({
-      mutationFn: ({ id, kind }: { id: number; kind?: ReferenceKind }) => api.post<JobOut>(`/api/references/${id}/redraw`, { kind: kind ?? null }),
+      mutationFn: ({ id, kind, speaker, otherSpeaker }: { id: number } & RedrawWho & { kind?: ReferenceKind }) =>
+        api.post<JobOut>(`/api/references/${id}/redraw`, { kind: kind ?? null, speaker: speaker ?? null, other_speaker: otherSpeaker ?? false }),
     }),
     revert: useMutation({
       mutationFn: ({ id, index }: { id: number; index: number }) => api.post<ProjectOut>(`/api/references/${id}/revert`, { index }),
