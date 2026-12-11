@@ -94,6 +94,12 @@ import type {
   VoiceProfileVersion,
   VoiceSourceIn,
   RedrawIn,
+  RepoFigureOut,
+  RepoRescanOut,
+  RepoScanOut,
+  RepoStartIn,
+  RepoStartOut,
+  RepoStyleOut,
 } from './types.gen'
 
 export const keys = {
@@ -132,6 +138,8 @@ export const keys = {
   seriesList: ['series'] as const,
   series: (id: number) => ['series', id] as const,
   seriesKinds: ['series-kinds'] as const,
+  repoStyles: ['repo-styles'] as const,
+  repoFigures: (projectId: number) => ['repo-figures', projectId] as const,
 }
 
 // -- system --------------------------------------------------------------------
@@ -1114,6 +1122,50 @@ export function useNextPart(projectId: number) {
     onSuccess: (data) => {
       void qc.invalidateQueries({ queryKey: keys.project(projectId) })
       void qc.invalidateQueries({ queryKey: keys.series(data.series_id) })
+      void qc.invalidateQueries({ queryKey: keys.seriesList })
+    },
+  })
+}
+
+// -- from a repo -------------------------------------------------------------------------------------------------------
+
+export const useRepoStyles = () => useQuery({ queryKey: keys.repoStyles, queryFn: () => api.get<RepoStyleOut[]>('/api/repo-styles'), staleTime: Infinity })
+
+/** Scan a repository (a public GitHub address or a folder path): no model call. */
+export const useRepoScan = () => useMutation({ mutationFn: (ref: string) => api.post<RepoScanOut>('/api/repos/scan', { ref }) })
+
+/** Make a post or a planned series from a scanned repository. */
+export function useRepoStart() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (body: RepoStartIn) => api.post<RepoStartOut>('/api/repos/start', body),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: keys.projects })
+      void qc.invalidateQueries({ queryKey: keys.seriesList })
+    },
+  })
+}
+
+/** The figures a post's repository offers (for *Swap repo figure*): the post's own first. */
+export const useRepoFigures = (projectId: number, enabled: boolean) =>
+  useQuery({ queryKey: keys.repoFigures(projectId), queryFn: () => api.get<RepoFigureOut[]>(`/api/projects/${projectId}/repo-figures`), enabled })
+
+/** Show another repo figure in an image's slot (the picture changes at once; `text_job_id` follows the text). */
+export function useSwapRepoFigure(projectId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, asset }: { id: number; asset: string }) => api.post<ImageOut>(`/api/images/${id}/repo-figure`, { asset }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: keys.project(projectId) }),
+  })
+}
+
+/** Read a series' repository again: new notebooks become planned parts. */
+export function useRescanSeriesRepo(seriesId: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.post<RepoRescanOut>(`/api/series/${seriesId}/repo/rescan`),
+    onSuccess: (data) => {
+      qc.setQueryData(keys.series(data.series.id), data.series)
       void qc.invalidateQueries({ queryKey: keys.seriesList })
     },
   })

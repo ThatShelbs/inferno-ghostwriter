@@ -674,6 +674,7 @@ export interface ImageOut {
   aspect?: string;
   aspects?: string[];
   has_svg?: boolean;
+  asset?: string;
   freeform?: boolean;
   palette?: string[];
   kept_colors?: string[];
@@ -1080,6 +1081,10 @@ export interface PostSourceOut {
   skipped?: Record<string, number>;
   redacted?: number;
   read_at?: string;
+  style?: string;
+  focus?: string[];
+  compare?: boolean;
+  figure_menu?: Record<string, unknown>[];
 }
 
 export interface PriorityTagOut {
@@ -1273,6 +1278,114 @@ export interface RemixTweakOut {
   label: string;
 }
 
+export interface RepoDatasetOut {
+  id: string;
+  kind: "package_loader" | "synthetic" | "flat_file" | "download";
+  name: string;
+  detail?: string;
+  notebooks?: string[];
+  size_bytes?: number;
+  columns?: string[];
+  rows?: number | null;
+}
+
+export interface RepoFactsOut {
+  url: string;
+  description?: string;
+  owner?: string;
+  owner_name?: string;
+  stars?: number;
+  forks?: number;
+  license?: string;
+  created_at?: string;
+  pushed_at?: string;
+  topics?: string[];
+}
+
+export interface RepoFigureIn {
+  asset: string;
+}
+
+export interface RepoFigureOut {
+  id: string;
+  url: string;
+  notebook?: string;
+  context?: string;
+  alt?: string;
+  kind?: string;
+  width?: number;
+  height?: number;
+}
+
+export interface RepoNotebookOut {
+  path: string;
+  title: string;
+  number?: number | null;
+  summary?: string;
+  headings?: string[];
+  figures?: string[];
+  datasets?: string[];
+}
+
+export interface RepoRescanOut {
+  series: SeriesOut;
+  added?: string[];
+  missing?: string[];
+}
+
+export interface RepoScanIn {
+  ref: string;
+}
+
+export interface RepoScanOut {
+  key: string;
+  kind: "github" | "folder";
+  ref: string;
+  label: string;
+  title: string;
+  about: string;
+  license: string;
+  languages: string[];
+  dependencies: string[];
+  agent_files: string[];
+  file_count: number;
+  notebooks: RepoNotebookOut[];
+  figures: RepoFigureOut[];
+  datasets: RepoDatasetOut[];
+  suggested: "intro" | "package_course" | "course_repo" | "build_story";
+  reason: string;
+  facts?: RepoFactsOut | null;
+}
+
+export interface RepoStartIn {
+  ref: string;
+  style: "intro" | "package_course" | "course_repo" | "build_story";
+  persona_id?: number | null;
+  notebooks?: string[] | null;
+  part0?: boolean;
+  compare?: boolean | null;
+  figures_off?: string[];
+  brief?: string;
+  title?: string;
+  part_count?: number | null;
+  dials?: Dials;
+  generate?: boolean;
+}
+
+export interface RepoStartOut {
+  project_id?: number | null;
+  series_id?: number | null;
+  job_id?: string | null;
+}
+
+export interface RepoStyleOut {
+  id: "intro" | "package_course" | "course_repo" | "build_story";
+  label: string;
+  hint: string;
+  makes: "post" | "series";
+  compare: boolean;
+}
+
 export interface RevertIn {
   index: number;
 }
@@ -1460,6 +1573,7 @@ export interface SeriesOut {
   parts: SeriesPartOut[];
   created_at: string;
   updated_at: string;
+  repo?: SeriesRepoOut | null;
 }
 
 export interface SeriesPartIn {
@@ -1498,6 +1612,8 @@ export interface SeriesPartPlan {
   examples?: string[];
   article_type?: string;
   education?: "beginner" | "intermediate" | "expert" | null;
+  notebook?: string;
+  focus?: string[];
 }
 
 export interface SeriesPartUpdate {
@@ -1506,6 +1622,16 @@ export interface SeriesPartUpdate {
 
 export interface SeriesPlanIn {
   note?: string;
+}
+
+export interface SeriesRepoOut {
+  style: "intro" | "package_course" | "course_repo" | "build_story";
+  ref: string;
+  label: string;
+  part0: boolean;
+  compare: boolean;
+  notebooks: string[];
+  scanned_at?: string;
 }
 
 export interface SeriesSummary {
@@ -1608,6 +1734,10 @@ export interface SourceIn {
   file_id?: string;
   role?: "auto" | "mine" | "about" | "react";
   note?: string;
+  style?: "intro" | "package_course" | "course_repo" | "build_story" | "";
+  focus?: string[];
+  figures_off?: string[];
+  compare?: boolean;
 }
 
 export interface SourceOut {

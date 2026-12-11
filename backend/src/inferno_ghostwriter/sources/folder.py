@@ -6,11 +6,15 @@ files and binaries are skipped, anything shaped like a key is blanked, and the r
 
 from __future__ import annotations
 
+import base64
+import binascii
+import contextlib
 import json
 import os
 import shutil
 import subprocess
 from collections import Counter
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -88,25 +92,91 @@ def list_files(root: Path) -> list[Path]:
     return listed if listed is not None else _walk(root)
 
 
-def render_notebook(raw: str) -> str:
-    """A notebook as Markdown: prose cells, fenced code cells, and a short text result under a cell; images are dropped."""
+@dataclass
+class Cell:
+    """One notebook cell: its kind, its text, a short text result and the pictures it drew (``(mime, data)``)."""
+
+    index: int
+    kind: str
+    source: str
+    output: str = ""
+    images: list[tuple[str, bytes | str]] = field(default_factory=list)
+
+
+IMAGE_MIMES = ("image/png", "image/jpeg", "image/svg+xml")
+
+
+def _text(value: Any) -> str:
+    return "".join(value) if isinstance(value, list) else str(value or "")
+
+
+def load_notebook(raw: str) -> dict[str, Any]:
     try:
         nb = json.loads(raw)
     except ValueError as exc:
         raise SourceError("That notebook isn't valid JSON.") from exc
-    language = (nb.get("metadata", {}).get("language_info", {}) or {}).get("name", "python")
-    parts: list[str] = []
-    for cell in nb.get("cells", []):
-        source = "".join(cell.get("source", [])) if isinstance(cell.get("source"), list) else str(cell.get("source", ""))
-        if not source.strip():
+    if not isinstance(nb, dict):
+        raise SourceError("That notebook isn't valid JSON.")
+    return nb
+
+
+def notebook_language(nb: dict[str, Any]) -> str:
+    return str((nb.get("metadata", {}).get("language_info", {}) or {}).get("name", "python") or "python")
+
+
+def notebook_cells(raw: str | dict[str, Any]) -> list[Cell]:
+    """Every non-empty cell, in order, with the pictures its outputs hold (PNG and JPEG decoded, SVG as text)."""
+    nb = load_notebook(raw) if isinstance(raw, str) else raw
+    cells: list[Cell] = []
+    for index, cell in enumerate(nb.get("cells", []) or []):
+        if not isinstance(cell, dict):
             continue
-        if cell.get("cell_type") == "markdown":
-            parts.append(source.strip())
-        elif cell.get("cell_type") == "code":
-            parts.append(f"```{language}\n{source.rstrip()}\n```")
-            result = _short_output(cell.get("outputs", []))
-            if result:
-                parts.append(f"Output:\n```\n{result}\n```")
+        source = _text(cell.get("source", ""))
+        kind = str(cell.get("cell_type", ""))
+        if not source.strip() and kind != "code":
+            continue
+        one = Cell(index=index, kind=kind, source=source)
+        if kind == "code":
+            outputs = [o for o in cell.get("outputs", []) or [] if isinstance(o, dict)]
+            one.output = _short_output(outputs)
+            for out in outputs:
+                data = out.get("data") or {}
+                for mime in IMAGE_MIMES:
+                    if mime not in data:
+                        continue
+                    payload = _text(data[mime])
+                    if mime == "image/svg+xml":
+                        one.images.append((mime, payload))
+                    else:
+                        with contextlib.suppress(ValueError, binascii.Error):
+                            one.images.append((mime, base64.b64decode(payload.replace("\n", ""), validate=False)))
+                    break  # one picture per output (a PNG beside its SVG is the same picture)
+        if source.strip() or one.images:
+            cells.append(one)
+    return cells
+
+
+def figure_id(notebook: str, cell: int, number: int) -> str:
+    """The id of a picture a notebook cell drew: ``notebooks/03_uplift.ipynb#cell7-1``."""
+    return f"{notebook}#cell{cell}-{number}"
+
+
+def render_notebook(raw: str, rel: str = "") -> str:
+    """A notebook as Markdown: prose cells, fenced code cells, and a short text result under a cell. Pictures are not
+    text: with ``rel`` (the notebook's path in its repo) each one leaves a ``[figure: id]`` marker where it was drawn."""
+    nb = load_notebook(raw)
+    language = notebook_language(nb)
+    parts: list[str] = []
+    for cell in notebook_cells(nb):
+        if cell.kind == "markdown":
+            parts.append(cell.source.strip())
+        elif cell.kind == "code":
+            if cell.source.strip():
+                parts.append(f"```{language}\n{cell.source.rstrip()}\n```")
+            if cell.output:
+                parts.append(f"Output:\n```\n{cell.output}\n```")
+            if rel:
+                parts += [f"[figure: {figure_id(rel, cell.index, n)}]" for n in range(1, len(cell.images) + 1)]
     return "\n\n".join(parts)
 
 
@@ -122,11 +192,11 @@ def _short_output(outputs: list[dict[str, Any]]) -> str:
     return "".join(chunks).strip()[:400]
 
 
-def _read_one(path: Path, root: Path, max_chars: int) -> tuple[str, int] | None:
+def _read_one(path: Path, root: Path, max_chars: int, *, mark_figures: bool = False) -> tuple[str, int] | None:
     """One file as (Markdown, redacted values), or None when it can't be read as text."""
     suffix = path.suffix.lower()
     size = path.stat().st_size
-    if size > (MAX_NOTEBOOK_BYTES if suffix == ".ipynb" else MAX_FILE_BYTES):
+    if size > (MAX_NOTEBOOK_BYTES * (6 if mark_figures else 1) if suffix == ".ipynb" else MAX_FILE_BYTES):
         return None
     data = path.read_bytes()
     if suffix in DOCUMENT_SUFFIXES:
@@ -136,7 +206,7 @@ def _read_one(path: Path, root: Path, max_chars: int) -> tuple[str, int] | None:
             return None
         text = data.decode("utf-8", errors="replace")
         if suffix == ".ipynb":
-            text = render_notebook(text)
+            text = render_notebook(text, path.relative_to(root).as_posix() if mark_figures else "")
         elif suffix in (".csv", ".tsv"):
             text = "\n".join(text.splitlines()[:30])
     text, count = redact(text.strip())
@@ -151,6 +221,11 @@ def _read_one(path: Path, root: Path, max_chars: int) -> tuple[str, int] | None:
         body = f"```{FENCE_LANG.get(suffix, '')}\n{text}\n```"
     note = "\n[…file cut here]" if clipped else ""
     return f"### {relative}\n\n{body}{note}", count
+
+
+def read_one(path: Path, root: Path, max_chars: int) -> tuple[str, int] | None:
+    """One file of a repository as (Markdown, redacted values), notebooks with ``[figure: id]`` markers (see ``repos``)."""
+    return _read_one(path, root, max_chars, mark_figures=True)
 
 
 def _priority(path: Path, root: Path) -> float:
@@ -262,4 +337,15 @@ def read_inside(root: Path, sub: str, brief: str, limits: Limits) -> Material:
     return read_path(target, brief, limits)
 
 
-__all__ = ["TEXT_SUFFIXES", "clean_path", "list_files", "read_inside", "read_path", "render_notebook"]
+__all__ = [
+    "TEXT_SUFFIXES",
+    "Cell",
+    "clean_path",
+    "figure_id",
+    "list_files",
+    "notebook_cells",
+    "read_inside",
+    "read_one",
+    "read_path",
+    "render_notebook",
+]

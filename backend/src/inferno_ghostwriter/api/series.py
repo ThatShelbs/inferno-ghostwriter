@@ -25,12 +25,14 @@ from inferno_ghostwriter.api.schemas import (
     SeriesPartPlan,
     SeriesPartUpdate,
     SeriesPlanIn,
+    SeriesRepoOut,
     SeriesSummary,
     SeriesTemplate,
     SeriesUpdate,
     SeriesWriteIn,
 )
 from inferno_ghostwriter.db import Persona, Project, ProjectImage, Series, utcnow
+from inferno_ghostwriter.repos.series import clean_repo
 from inferno_ghostwriter.series import service
 from inferno_ghostwriter.series.digest import is_written
 from inferno_ghostwriter.series.kinds import KINDS, MAX_PARTS, kind_of
@@ -193,7 +195,18 @@ def series_out(session: Session, series: Series, services: Services) -> SeriesOu
         parts=[part_out(p, services, thumbs.get(p.id or 0)) for p in parts],
         created_at=series.created_at,
         updated_at=series.updated_at,
+        repo=_repo(series),
     )
+
+
+def _repo(series: Series) -> SeriesRepoOut | None:
+    repo = clean_repo(series.repo)
+    if not repo:
+        return None
+    try:
+        return SeriesRepoOut(**{k: v for k, v in repo.items() if k in SeriesRepoOut.model_fields})
+    except ValueError:
+        return None
 
 
 def _check_idle(services: Services, series: Series) -> None:

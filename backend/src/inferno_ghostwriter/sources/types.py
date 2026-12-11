@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from typing import Any
 
 from inferno_ghostwriter.config import Settings
 
@@ -37,3 +38,5 @@ class Material:
     # Values that looked like keys or tokens and were blanked before anything left this computer.
     redacted: int = 0
     truncated: bool = False
+    # What a repository read adds besides text (see ``repos.reader``): its figures, datasets and facts.
+    extras: dict[str, Any] = field(default_factory=dict)

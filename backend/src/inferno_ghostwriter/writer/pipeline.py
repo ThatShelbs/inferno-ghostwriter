@@ -30,7 +30,7 @@ from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import UsageSink
 from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.sandbox import Sandbox
-from inferno_ghostwriter.sources.format import format_source_material, source_material_check
+from inferno_ghostwriter.sources.format import format_figure_menu, format_source_material, repo_figures, source_material_check
 from inferno_ghostwriter.sources.types import SourceError
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons
@@ -97,8 +97,8 @@ def normalize_slots(slots: list[ImageSlot], count: int, section_count: int) -> l
     )
     middle = [s for s in slots if s is not hero and s is not meme and s.kind not in ("hero", "meme")]
     middle = middle[: max(0, count - 2)]
-    hero = hero.model_copy(update={"slot_id": "hero", "section_index": -1})
-    meme = meme.model_copy(update={"slot_id": "meme", "section_index": max(0, section_count - 1)})
+    hero = hero.model_copy(update={"slot_id": "hero", "section_index": -1, "asset": ""})
+    meme = meme.model_copy(update={"slot_id": "meme", "section_index": max(0, section_count - 1), "asset": ""})
     new_ids = {s.slot_id: f"img{i + 2}" for i, s in enumerate(middle)}
     # An image can only build on an earlier one that is still in the post.
     renamed = [
@@ -111,6 +111,34 @@ def normalize_slots(slots: list[ImageSlot], count: int, section_count: int) -> l
         for i, s in enumerate(middle)
     ]
     return [hero, *renamed, meme]
+
+
+def clean_assets(slots: list[ImageSlot], allowed: set[str]) -> list[ImageSlot]:
+    """Repo figures only where they may go: a known id, in-body slots only, each figure once."""
+    seen: set[str] = set()
+    out = []
+    for slot in slots:
+        asset = slot.asset.strip()
+        if asset and (slot.kind in ("hero", "meme", "hands_on_viz") or asset not in allowed or asset in seen):
+            asset = ""
+        seen.add(asset)
+        out.append(slot if asset == slot.asset else slot.model_copy(update={"asset": asset}))
+    return out
+
+
+def _placeholder_note(slot: ImageSlot, figures: dict[str, dict[str, Any]]) -> str:
+    """How the draft is told about one image slot (a repo figure brings the code that drew it)."""
+    note = f"`{{{{image:{slot.slot_id}}}}}` ({slot.kind}: {slot.purpose})"
+    figure = figures.get(slot.asset) if slot.asset else None
+    if figure is None:
+        return note
+    note += f" [a figure from the repository, shown as it is: {figure.get('alt') or figure.get('context') or slot.brief}"
+    if figure.get("code"):
+        note += (
+            "; when the post shows code here, put the code that drew it directly above the placeholder, copied exactly:\n"
+            f"```\n{figure['code']}\n```\n"
+        )
+    return note + "]"
 
 
 def ensure_placeholders(markdown: str, slots: list[ImageSlot]) -> str:
@@ -425,6 +453,8 @@ async def write_post(
     material = format_author_material(interview) + extra_material
     # The sources sit apart from the author's own words: those are copied near verbatim, these are facts to get right.
     source_material = source_block or format_source_material(sources)
+    # Figures the repository already has (see repos/): the planner may place them as they are instead of drawing.
+    figures = {f["id"]: f for f in repo_figures(sources)}
 
     # 1. Plan
     await reporter.progress(0.03, "Planning the post")
@@ -437,13 +467,14 @@ async def write_post(
             author_material=material,
             source_material=source_material,
             series_material=series_material,
+            repo_figures=format_figure_menu(list(figures.values())),
             **settings_text,
         ),
         schema=ArticlePlan,
         effort=settings.effort_plan,
         usage=reporter.add_usage,
     )
-    slots = normalize_slots(plan.image_slots, dials.image_count, len(plan.sections))
+    slots = clean_assets(normalize_slots(plan.image_slots, dials.image_count, len(plan.sections)), set(figures))
     plan = plan.model_copy(update={"image_slots": slots})
     await reporter.emit("plan", plan.model_dump())
     if on_plan:
@@ -458,7 +489,7 @@ async def write_post(
     async def reset_preview() -> None:
         await reporter.emit("draft_reset", {})
 
-    placeholders = ", ".join(f"`{{{{image:{s.slot_id}}}}}` ({s.kind}: {s.purpose})" for s in slots)
+    placeholders = ", ".join(_placeholder_note(s, figures) for s in slots)
     draft = await llm.text(
         task="draft",
         system=system,
@@ -787,14 +818,19 @@ async def _generate(
         project.id,
         title=title or plan.chosen_title,
         markdown=draft,
-        slots=[s for s in slots if s.slot_id not in charts],
+        slots=[s for s in slots if s.slot_id not in charts and not s.asset],
         usage=ctx.add_usage,
     )
+    assets = {s.slot_id: s.asset for s in slots if s.asset}
     after = {experiment.montage_slot: list(charts)} if experiment is not None else {}
 
     async def make(job: ImageJob) -> None:
         if job.slot_id in charts and experiment is not None and charts[job.slot_id].id in pngs:
             images.save_experiment_image(job.image_id, pngs[charts[job.slot_id].id], charts[job.slot_id], persona, experiment.model)
+            return
+        if job.slot_id in assets and await _place_repo_figure(
+            images, sources, project.sources or [], job.image_id, assets[job.slot_id], persona, title or plan.chosen_title, ctx
+        ):
             return
         await images.create(
             job.image_id,
@@ -822,6 +858,36 @@ async def _generate(
         await _digest_part(engine, llm, settings, project.id, ctx)
     await ctx.progress(1.0, "Your post is ready")
     return {"project_id": project.id}
+
+
+async def _place_repo_figure(
+    images: ImageService,
+    sources: SourceContext | None,
+    project_sources: list[dict[str, Any]],
+    image_id: int,
+    asset: str,
+    persona: Persona,
+    title: str,
+    ctx: JobContext | Reporter,
+) -> bool:
+    """Show a figure from the post's repository in this slot (then read it, so its alt text and the text around it can be
+    checked). False when the figure is gone: the slot is then drawn like any other."""
+    if sources is None or sources.readers.repos is None:
+        return False
+    from inferno_ghostwriter.repos.reader import figure_data  # repos imports the sources this package reads
+
+    found = await figure_data(sources.readers.repos, project_sources, asset)
+    if found is None:
+        log.info("Repo figure %s is gone; drawing slot %s instead", asset, image_id)
+        return False
+    data, entry, label = found
+    try:
+        images.save_repo_figure(image_id, data, entry, persona, source=label)
+    except Exception as exc:  # noqa: BLE001 - an unreadable picture is drawn instead, never a failed post
+        log.info("Repo figure %s could not be read (%s); drawing it instead", asset, exc)
+        return False
+    await images.describe_upload(image_id, title=title, usage=ctx.add_usage)
+    return True
 
 
 async def _digest_part(engine: Engine, llm: LLM, settings: Settings, project_id: int, ctx: JobContext | Reporter) -> None:
@@ -999,6 +1065,7 @@ def _create_image_rows(engine: Engine, project_id: int, slots: list[ImageSlot]) 
                 purpose=slot.purpose,
                 prompt=slot.brief,
                 builds_on=slot.builds_on,
+                asset=slot.asset,
                 history=earlier.get(slot.slot_id, [])[-MAX_EARLIER_VERSIONS:],
             )
             for i, slot in enumerate(slots)

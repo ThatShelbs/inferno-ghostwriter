@@ -210,6 +210,9 @@ class Series(SQLModel, table=True):
     error: str | None = None
     # Set by "Stop after this part": a linear write stops before starting the next part.
     stop_requested: bool = False
+    # A series made from a repository (see repos.series): {style, ref, label, part0, compare, notebooks, figures_off,
+    # scanned_at}; empty for any other series.
+    repo: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -407,6 +410,8 @@ class ProjectImage(SQLModel, table=True):
     # The slot id of an earlier image this one extends (a chart then the same chart split by group): it is drawn
     # from that image's source so both share data, colors and shapes. Empty = stands alone.
     builds_on: str = ""
+    # The repository figure on show (see repos/): its id in the post's repo source; "" for anything else.
+    asset: str = ""
     # What the last redraw tried (see images/remix.py): the critique, the improvements and the twist, newest tweaks first.
     remix: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     # The author's "Edit" instructions since this image's idea was last picked (newest last). While there are any,

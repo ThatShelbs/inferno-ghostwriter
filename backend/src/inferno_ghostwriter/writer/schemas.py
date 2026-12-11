@@ -28,6 +28,13 @@ class ImageSlot(BaseModel):
             "colors and shapes."
         ),
     )
+    asset: str = Field(
+        default="",
+        description=(
+            "Only when a figures-from-the-repository list is given: the id of the figure this slot shows as it is (nothing "
+            "is drawn). '' for every image that is drawn, and always '' for the hero and the meme."
+        ),
+    )
 
 
 class Callback(BaseModel):

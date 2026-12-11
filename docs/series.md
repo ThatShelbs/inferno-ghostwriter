@@ -11,6 +11,7 @@ Each part is an ordinary post: it has its own page, images, references, tweaks, 
 | A post, and you want the next one | On the post, open the **Series** rail group and click **Start a series from this post** (or **Write the next post in this series** on the last part). The post becomes part 1, one model call plans part 2 from what part 1 covered, and you look at the plan before anything is written. |
 | Two or more posts that belong together | On **Posts**, click **Group into a series**, tick the posts in reading order, name the series and pick its kind. Nothing is rewritten. |
 | An idea for a whole series | **Series → New series**: describe it, pick the kind and the number of parts (default 5), and **Plan the series**. You get an editable outline first; writing starts only when you say so. |
+| A repository: your course notebooks, or a package to teach | **New series → From a repo or course notebooks**: a course gets one part per notebook in the notebooks' order (plus an optional Part 0), a package course gets parts that each read their own slice of the docs and code. See [From a repo](repos.md). |
 
 ## Kinds
 

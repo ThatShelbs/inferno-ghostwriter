@@ -9,6 +9,7 @@ import {
   Dices,
   Download,
   FlaskConical,
+  FolderGit2,
   History,
   ImagePlus,
   Layers,
@@ -37,6 +38,8 @@ import {
   useRemixOptions,
   useSettings,
   type RedrawPicks,
+  useRepoFigures,
+  useSwapRepoFigure,
 } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import { useJob } from '../../api/useJob'
@@ -50,6 +53,7 @@ import { FinalistStrip } from './FinalistStrip'
 import { BuildOnDialog, CaptionDialog, EditDialog, RemoveDialog, VersionsDialog } from './ImageDialogs'
 import { ImageRoomDialog, type PitchEdit } from './ImageRoomDialog'
 import { RedrawDialog } from './RedrawDialog'
+import { RepoFigureDialog } from './RepoFigureDialog'
 import { SourceDialog } from './SourceDialog'
 import { WordsDialog } from './WordsDialog'
 
@@ -64,7 +68,7 @@ const HANDS_ON_LIBRARY: Record<string, string> = {
   pandas: 'pandas',
 }
 
-type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'build' | 'full' | 'remove' | 'source' | null
+type Open = 'ideas' | 'redraw' | 'words' | 'edit' | 'caption' | 'versions' | 'build' | 'full' | 'remove' | 'source' | 'repo' | null
 
 /**
  * One image in the post. Every image, whatever its kind, has the same tools. The row under it keeps the everyday
@@ -99,6 +103,10 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   const [jobError, setJobError] = useState<string | null>(null)
   // A chart switch is undone through the post's text versions (text, picture and the slot's kind together): which one.
   const [undoRevision, setUndoRevision] = useState<number | null>(null)
+  // A post with figures from its repository: any body image can show another of them instead (Swap repo figure).
+  const inBody = image.kind !== 'hero' && image.kind !== 'meme'
+  const { data: repoFigures = [] } = useRepoFigures(projectId, inBody && (!!image.asset || images.some((i) => !!i.asset)))
+  const swapFigure = useSwapRepoFigure(projectId)
   const job = useJob(jobId, (state) => {
     setJobId(null)
     setJobError(state.status === 'failed' ? state.error || 'Something went wrong. Try again.' : null)
@@ -126,6 +134,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     restoreRevision,
     mutations.move,
     mutations.remove,
+    swapFigure,
   ]
   // A job started elsewhere that is drawing this image: Image studio, Redraw all, or this card before a reload.
   const elsewhere = useImageJobs(projectId).data?.find((j) => j.id !== jobId && j.image_ids.includes(image.id))
@@ -287,6 +296,17 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     hint: 'Use your own picture; you can still edit it, redraw it and build on it',
     onSelect: pickFile,
   })
+  if (inBody && repoFigures.length > 0) {
+    more.push({
+      label: 'Swap repo figure',
+      icon: <FolderGit2 className="size-4" />,
+      hint: 'Show another figure from the post’s repository here, as it is',
+      onSelect: () => {
+        swapFigure.reset()
+        setOpen('repo')
+      },
+    })
+  }
   if (bases.length > 0 || base) {
     more.push({
       label: 'Builds on',
@@ -712,6 +732,27 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           referenceUrl={image.reference_url}
           onReference={(file) => mutations.setReference.mutate({ id: image.id, file })}
           onClearReference={() => mutations.clearReference.mutate(image.id)}
+        />
+      )}
+      {open === 'repo' && (
+        <RepoFigureDialog
+          figures={repoFigures}
+          current={image.asset ?? ''}
+          pending={swapFigure.isPending}
+          onClose={() => setOpen(null)}
+          onPick={(asset) => {
+            clearErrors()
+            setAction('Placing the figure…')
+            swapFigure.mutate(
+              { id: image.id, asset },
+              {
+                onSuccess: (out) => {
+                  setOpen(null)
+                  followed('Matching the text to the figure…', shown)(out)
+                },
+              },
+            )
+          }}
         />
       )}
       {open === 'build' && (

@@ -15,6 +15,7 @@ from inferno_ghostwriter.idealab.portfolio import format_portfolio, snapshot
 from inferno_ghostwriter.idealab.service import author_context
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm.base import LLMLimitError, LLMNotConfiguredError
+from inferno_ghostwriter.repos import series as repo_series
 from inferno_ghostwriter.series.context import format_series_material, load_view, parts_query
 from inferno_ghostwriter.series.digest import ensure_digest, is_written
 from inferno_ghostwriter.series.kinds import MAX_PARTS, kind_of
@@ -72,11 +73,31 @@ def part_busy(services: Services, project_id: int) -> bool:
     return bool(services.jobs.active_for(project_id=project_id, kinds=TEXT_JOBS))
 
 
+def max_parts(series: Series) -> int:
+    """A series made from a course repository may have a Part 0 besides ten notebooks."""
+    return repo_series.MAX_REPO_PARTS if series.repo else MAX_PARTS
+
+
+def part_sources(series: Series, part: dict[str, Any], existing: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """A part's sources: the series' repository focused on the part's slice (kept as read while it is unchanged), plus
+    any the author added to the part themselves. A series not made from a repository leaves them alone."""
+    existing = list(existing or [])
+    if not series.repo:
+        return existing
+    from inferno_ghostwriter.sources.service import normalize_sources  # it reads pages through the writer
+
+    spec = repo_series.repo_source(series.repo, part)
+    own = [s for s in existing if s.get("id") != repo_series.SOURCE_ID]
+    kept = normalize_sources([spec], existing, storage=None, project_id=0)
+    return [*kept, *own][:6]
+
+
 def new_part(series: Series, part: dict[str, Any], position: int, *, current: dict[str, Any] | None = None) -> Project:
     """A planned (not yet written) post for one part of the outline."""
     assert series.id is not None
     title = str(part.get("title") or "").strip() or f"Part {position}"
     return Project(
+        sources=part_sources(series, part),
         persona_id=series.persona_id,
         prompt=part_brief(part) or title,
         title=title[:120],
@@ -97,6 +118,7 @@ def sync_unwritten(services: Services, session: Session, series: Series) -> None
             continue
         part.dials = apply_dials(series.dials, part.series_part, kind=series.kind, look=series.look, template=series.template)
         part.brand_kit = apply_look(series.look, part.brand_kit)
+        part.sources = part_sources(series, part.series_part, part.sources)
         session.add(part)
     session.commit()
 
@@ -156,7 +178,7 @@ def group_posts(session: Session, *, project_ids: Sequence[int], title: str, kin
         post.series_id, post.series_position = series.id, i
         post.updated_at = utcnow()
         session.add(post)
-    series.part_count = min(MAX_PARTS, max(series.part_count, len(existing) + len(posts)))
+    series.part_count = min(max_parts(series), max(series.part_count, len(existing) + len(posts)))
     series.updated_at = utcnow()
     session.add(series)
     session.commit()
@@ -265,6 +287,10 @@ async def run_plan(services: Services, series_id: int, ctx: JobContext, *, note:
                 ) or {}
 
         digests = list(await asyncio.gather(*(read(p) for p in written)))
+        repo_map, repo_text = None, ""
+        if series.repo:
+            await ctx.progress(0.15, "Reading the repository")
+            repo_map, repo_text, remaining = await _repo_context(services, series, remaining, written=len(written))
         await ctx.progress(0.25, f"Planning {remaining} parts")
         outline = await plan_outline(
             llm=services.llm,
@@ -278,8 +304,13 @@ async def run_plan(services: Services, series_id: int, ctx: JobContext, *, note:
             written=digests,
             portfolio=portfolio,
             note=note,
+            repo=repo_text,
+            limit=max_parts(series),
             usage=ctx.add_usage,
         )
+        planned_parts = [p.model_dump() for p in outline.parts]
+        if repo_map is not None:
+            planned_parts = repo_series.fit_parts(planned_parts, repo_map, series.repo, skip=len(written))
         await ctx.progress(0.85, "Laying out the parts")
         with Session(services.engine) as session:
             series = session.get(Series, series_id)
@@ -304,8 +335,10 @@ async def run_plan(services: Services, series_id: int, ctx: JobContext, *, note:
                     session.delete(part)
             session.commit()
             kept = parts_of(session, series_id)
-            for i, planned in enumerate(outline.parts, len(kept) + 1):
-                session.add(new_part(series, planned.model_dump(), i))
+            if series.repo and repo_map is not None and series.repo.get("style") == "course_repo":
+                series.part_count = len(kept) + len(planned_parts)
+            for i, planned in enumerate(planned_parts, len(kept) + 1):
+                session.add(new_part(series, planned, i))
             series.status, series.error = "idle", None
             series.updated_at = utcnow()
             session.add(series)
@@ -316,6 +349,28 @@ async def run_plan(services: Services, series_id: int, ctx: JobContext, *, note:
     except Exception as exc:
         _set(services, series_id, status="idle", error=str(exc)[:2000])
         raise
+
+
+async def _repo_context(services: Services, series: Series, remaining: int, *, written: int) -> tuple[Any, str, int]:
+    """The repository a series is made from: its map, what the planner is told, and how many parts to plan (a course
+    repo fixes that: one per notebook not yet written, after an optional Part 0)."""
+    readers = services.sources.repos
+    if readers is None:
+        raise WriterError("Reading a repository is not set up here.")
+    snapshot = await readers.store.open(str(series.repo.get("ref", "")))
+    repo_map = await readers.store.scan(snapshot)
+    text = repo_series.repo_note(repo_map, str(series.repo.get("style", "")))
+    if series.repo.get("style") == "course_repo":
+        notebooks = repo_series.ordered_notebooks(repo_map, series.repo.get("notebooks"))
+        fixed = repo_series.fixed_parts(repo_map, notebooks, part0=bool(series.repo.get("part0", True)))
+        if not fixed:
+            raise WriterError("The repository has no notebooks to make parts from. Scan it again.")
+        fixed = fixed[written:]
+        if not fixed:
+            raise WriterError("Every notebook already has its part. Scan the repository again to add new notebooks.")
+        text += repo_series.fixed_note(fixed)
+        remaining = len(fixed)
+    return repo_map, text, remaining
 
 
 # -- writing ------------------------------------------------------------------------------------------------------------
@@ -507,14 +562,14 @@ def _hero_ramp(services: Services, project_id: int) -> str:
 def add_planned_part(session: Session, series: Series, part: dict[str, Any] | None = None, *, title: str = "") -> Project:
     assert series.id is not None
     position = len(parts_of(session, series.id)) + 1
-    if position > MAX_PARTS:
-        raise SeriesError(f"A series has at most {MAX_PARTS} parts.")
+    if position > max_parts(series):
+        raise SeriesError(f"A series has at most {max_parts(series)} parts.")
     part = dict(part or {})
     if title:
         part.setdefault("title", title)
     row = new_part(series, part, position)
     session.add(row)
-    series.part_count = min(MAX_PARTS, max(series.part_count, position))
+    series.part_count = min(max_parts(series), max(series.part_count, position))
     series.updated_at = utcnow()
     session.add(series)
     session.commit()
@@ -556,6 +611,12 @@ async def run_next(services: Services, series_id: int, project_id: int, ctx: Job
                 session.commit()
         raise
     data = part.model_dump(exclude={"why"})
+    if series.repo:
+        try:
+            repo_map, _text, _n = await _repo_context(services, series, 1, written=0)
+            data = repo_series.fit_parts([data], repo_map, {**series.repo, "style": "package_course"})[0]
+        except Exception:  # noqa: BLE001 - the next part still reads the whole repository
+            log.info("Could not read the repository for the next part of series %s", series_id)
     with Session(services.engine) as session:
         row = session.get(Project, project_id)
         series = session.get(Series, series_id)
@@ -564,6 +625,7 @@ async def run_next(services: Services, series_id: int, project_id: int, ctx: Job
         row.title = part.title[:120] or f"Part {row.series_position}"
         row.prompt = part_brief(data) or row.title
         row.series_part = data
+        row.sources = part_sources(series, data, row.sources)
         row.dials = apply_dials(series.dials, data, kind=series.kind, look=series.look, template=series.template)
         row.brand_kit = apply_look(series.look, row.brand_kit)
         row.updated_at = utcnow()

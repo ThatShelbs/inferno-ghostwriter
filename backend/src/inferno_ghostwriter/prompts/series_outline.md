@@ -8,7 +8,7 @@ Kind of series: **$kind_label**. $kind_guide
 
 Settings every part shares:
 $settings
-$template_note$written$portfolio$note
+$template_note$written$portfolio$note$repo
 How to plan it:
 - Write the bible first: the reader's journey, the terms every part uses the same way, 0-3 running jokes (only if the author's humor suits them; name the part that sets each up and the parts that call it back), and the conventions every part keeps.
 - Then the parts, in reading order. Give each part a sharp, specific scope: `covers` is what only it does, and `avoids` names topics it must leave to another part, with that part's number. No two parts may cover the same thing.

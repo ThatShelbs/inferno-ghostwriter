@@ -1,4 +1,4 @@
-import { Flame } from 'lucide-react'
+import { Flame, FolderGit2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 
@@ -95,6 +95,13 @@ export function NewProjectPage() {
     <>
       <PageHeader
         title="New post"
+        actions={
+          <Link to="/repos/new">
+            <Button variant="secondary" icon={<FolderGit2 className="size-4" />}>
+              Start from a GitHub repo
+            </Button>
+          </Link>
+        }
         subtitle={
           persona
             ? `Writing as ${persona.name}${persona.voice_profile_version ? ` · voice profile v${persona.voice_profile_version}${persona.voice_profile_label ? ` (${persona.voice_profile_label})` : ''}` : ''}`

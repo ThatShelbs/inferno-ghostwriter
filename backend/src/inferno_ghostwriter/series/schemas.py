@@ -65,6 +65,10 @@ class OutlinePart(BaseModel):
     )
     article_type: str = Field("auto", description="One id from the article types list, or 'auto'.")
     education: Education | None = Field(None, description="The part's education level; set it for a progression.")
+    focus: list[str] = Field(
+        default_factory=list,
+        description="Only when a repository map is given: 1-4 of its paths this part is written from; empty otherwise.",
+    )
 
 
 class SeriesOutline(BaseModel):

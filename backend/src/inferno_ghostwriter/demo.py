@@ -200,7 +200,10 @@ class FakeLLM:
             await asyncio.sleep(self.delay * 20)
         if usage:
             usage({"input_tokens": 100, "output_tokens": 50, "requests": 1})
-        return schema.model_validate(_structured_payload(schema.__name__, prompt, self.showcase))
+        payload = _structured_payload(schema.__name__, prompt, self.showcase)
+        if schema.__name__ == "ArticlePlan":
+            payload = with_repo_figures(payload, prompt)
+        return schema.model_validate(payload)
 
     async def text(
         self,
@@ -291,6 +294,13 @@ class FakeLLM:
                 + "\n\n## The blend\nTake the clarity of the first writer and the candor of the rest.\n\n## Pitfalls\nDo not imitate; stay fresh."
             )
             return ResearchResult(text=text, citations=[Citation(url="https://example.com/style-notes", title="Style notes")])
+        if prompt.startswith("Find projects similar to"):
+            pages = [
+                ("https://example.com/alternative-a", "Example alternative A"),
+                ("https://example.com/alternative-b", "Example alternative B"),
+            ]
+            text = "Two similar projects: Example alternative A is broader; Example alternative B is faster to start with."
+            return ResearchResult(text=text, citations=[Citation(url=url, title=title) for url, title in pages])
         if prompt.startswith("Find the real numbers for the opening chart"):
             text, url = (showcase.OPENING_RESEARCH, showcase.SOURCE_URL) if self.showcase else (DEMO_OPENING_RESEARCH, DEMO_SOURCE_URL)
             return ResearchResult(text=text, citations=[Citation(url=url, title="Example study", cited_text=text)])
@@ -738,6 +748,8 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         }
     if name == "SeriesOutline":
         return _series_outline(prompt)
+    if name == "RepoComparison":
+        return _repo_comparison(prompt)
     if name == "NextPart":
         position = int(m.group(1)) if (m := re.search(r"part (\d+)\.", prompt)) else 2
         return {**_series_part(position, "The idea, taken further"), "why": "It picks up where the last part left off."}
@@ -753,6 +765,39 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
 
 
 LEVELS = ("101", "102", "103", "201", "202", "203", "301", "302", "303", "401")
+_FIGURE_RE = re.compile(r"^- `([^`]+)` \(", re.MULTILINE)
+
+
+def with_repo_figures(plan: dict[str, Any], prompt: str) -> dict[str, Any]:
+    """A plan that shows the repository's figures where the planner was offered some (one per in-body slot, in order)."""
+    if "Figures from the repository" not in prompt:
+        return plan
+    figures = _FIGURE_RE.findall(prompt.split("Figures from the repository", 1)[1])
+    if not figures:
+        return plan
+    slots = []
+    for slot in plan.get("image_slots", []):
+        if slot.get("kind") not in ("hero", "meme") and figures:
+            slot = {**slot, "kind": "chart", "asset": figures.pop(0)}
+        slots.append(slot)
+    return {**plan, "image_slots": slots}
+
+
+def _repo_comparison(prompt: str) -> dict[str, Any]:
+    """Generic alternatives, each linked to a source the research cited."""
+    urls = re.findall(r"^- [^\n]*?: (https?://\S+)$", prompt, re.MULTILINE)
+    return {
+        "alternatives": [
+            {
+                "name": f"Example alternative {chr(65 + i)}",
+                "url": url,
+                "does_better": "It covers more ground out of the box.",
+                "does_worse": "It takes longer to get a first result.",
+            }
+            for i, url in enumerate(urls[:3])
+        ],
+        "unique": "It teaches with one running dataset from the first notebook to the last.",
+    }
 
 
 def _series_part(position: int, subject: str, kind: str = "progression") -> dict[str, Any]:
