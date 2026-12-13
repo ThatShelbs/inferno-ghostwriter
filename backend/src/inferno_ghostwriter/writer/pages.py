@@ -149,6 +149,31 @@ def _blocked_address(ip: str) -> bool:
     return addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast or addr.is_unspecified
 
 
+async def check_public_url(url: str, *, resolve: bool = True) -> None:
+    """Refuse anything but a public http(s) address (``resolve=False`` skips the DNS lookup, for tests).
+
+    Raises PageReadError with a message for the author."""
+    parts = urlsplit(url)
+    host = (parts.hostname or "").lower()
+    if parts.scheme not in ("http", "https") or not host:
+        raise PageReadError(_NOT_AN_ADDRESS)
+    if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
+        raise PageReadError(_OWN_NETWORK)
+    try:
+        ipaddress.ip_address(host)
+        addresses = [host]
+    except ValueError:
+        if not resolve:
+            return
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise PageReadError("That web address doesn't exist (the host name could not be found).") from exc
+        addresses = [str(info[4][0]) for info in infos]
+    if any(_blocked_address(a) for a in addresses):
+        raise PageReadError(_OWN_NETWORK)
+
+
 class HttpPageReader:
     """Reads one public web page: its title, description and main text."""
 
@@ -157,25 +182,7 @@ class HttpPageReader:
         self.transport = transport
 
     async def _check_host(self, url: str) -> None:
-        parts = urlsplit(url)
-        host = (parts.hostname or "").lower()
-        if parts.scheme not in ("http", "https") or not host:
-            raise PageReadError(_NOT_AN_ADDRESS)
-        if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
-            raise PageReadError(_OWN_NETWORK)
-        try:
-            ipaddress.ip_address(host)
-            addresses = [host]
-        except ValueError:
-            if self.transport is not None:
-                return  # tests: no DNS lookup
-            try:
-                infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
-            except OSError as exc:
-                raise PageReadError("That web address doesn't exist (the host name could not be found).") from exc
-            addresses = [str(info[4][0]) for info in infos]
-        if any(_blocked_address(a) for a in addresses):
-            raise PageReadError(_OWN_NETWORK)
+        await check_public_url(url, resolve=self.transport is None)
 
     async def read(self, url: str, *, max_text: int = MAX_PAGE_TEXT, allow_pdf: bool = False) -> Page:
         url = url.strip()

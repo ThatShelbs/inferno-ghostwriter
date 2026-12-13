@@ -187,9 +187,20 @@ def test_full_post_flow(client: TestClient, sample_docx: bytes, fake_llm: FakeLL
         assert expected <= names, (platform, names)
         assert sum(n.startswith("images/") for n in names) == 4
 
+    # Medium: title then the subtitle as a small heading (Medium's subtitle), and a marker line for each picture (Medium
+    # drops pasted pictures and leaves their captions as body text); the paste helper hands out pictures and captions.
     medium = client.get(f"/api/projects/{project_id}/copy/medium").json()["html"]
-    assert "<h1>Stop Baking Pies</h1>" in medium and "<h3>" in medium and "data:image/png;base64," in medium
-    assert "<figcaption>A very sad pie; Author: Shelby Temple" in medium
+    assert "<h1>Stop Baking Pies</h1>" in medium and "<h2>" not in medium and "<h3>" in medium
+    assert "data:image" not in medium and "<figure" not in medium and "<figcaption" not in medium
+    assert "<p><strong>[Image 1 of 4: paste it here]</strong></p>" in medium and "[Image 4 of 4:" in medium
+    steps = client.get(f"/api/projects/{project_id}/export/medium/images").json()
+    assert [s["number"] for s in steps] == [1, 2, 3, 4] and steps[0]["slot_id"] == "hero"
+    assert steps[0]["caption"].startswith("A very sad pie; Author: Shelby Temple")
+    assert steps[0]["marker"] == "[Image 1 of 4: paste it here]"
+    png = client.get(steps[1]["png_url"])
+    assert png.status_code == 200 and png.headers["content-type"] == "image/png" and png.content[:4] == b"\x89PNG"
+    assert client.get(f"/api/projects/{project_id}/export/medium/images/nope.png").status_code == 404
+    assert client.get(f"/api/projects/{project_id}/export/myspace/images").status_code == 404
     substack = client.get(f"/api/projects/{project_id}/copy/substack").json()["html"]
     assert "<h1>" not in substack and "<h2>" in substack
     linkedin = client.get(f"/api/projects/{project_id}/copy/linkedin").json()["html"]

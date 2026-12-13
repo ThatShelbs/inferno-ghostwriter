@@ -33,6 +33,7 @@ import { SourcesCard } from './SourcesCard'
 import { useReferenceActions } from './useReferenceActions'
 import { PostSettingsDialog } from './PostSettingsDialog'
 import { BriefCard, HistoryCard, ReviseCard } from './RevisePanel'
+import { PublishedSyncDialog } from './PublishedSyncDialog'
 import { StageControl } from './StageControl'
 
 const MODE_TABS: TabItem<'preview' | 'markdown'>[] = [
@@ -270,6 +271,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
   const [selection, setSelection] = useState('')
   const [pendingAction, setPendingAction] = useState<SectionAction | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const preview = useRef<HTMLDivElement>(null)
   const dirty = text !== project.markdown
@@ -467,7 +469,12 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
         onClose={() => setExportOpen(false)}
         initial={String((project.resolved_dials as Record<string, unknown>)?.platform ?? 'medium')}
         missingAlt={project.images.filter((i) => i.url && !i.alt.trim()).map((i) => i.kind_label || i.slot_id)}
+        onSync={() => {
+          setExportOpen(false)
+          setSyncOpen(true)
+        }}
       />
+      <PublishedSyncDialog project={project} open={syncOpen} onClose={() => setSyncOpen(false)} />
     </div>
   )
 }

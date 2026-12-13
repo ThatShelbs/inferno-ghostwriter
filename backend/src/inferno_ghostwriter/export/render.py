@@ -101,15 +101,24 @@ def body_html(
     src: Callable[[Figure], str],
     heading_shift: int = 0,
     include_title: bool = False,
+    figure: Callable[[Figure, int, int], str] | None = None,
+    subtitle_tag: str = "h2",
 ) -> str:
-    """Render the post body to HTML, replacing placeholders with <figure> blocks."""
+    """Render the post body to HTML, replacing placeholders with <figure> blocks.
+
+    ``figure`` replaces the <figure> block: it gets the figure, its number (1-based, in reading order) and how many
+    pictures the post shows. ``subtitle_tag`` is the subtitle's element when headings are shifted (Medium wants h4)."""
     title, subtitle = split_title(markdown)
     text = markdown if include_title else strip_title(markdown)
+    shown = shown_figures(text, figures)
+    number = {fig.slot_id: i for i, fig in enumerate(shown, start=1)}
 
     def figure_html(match: re.Match[str]) -> str:
         fig = figures.get(match.group(1))
         if fig is None or fig.file_name is None:
             return ""
+        if figure is not None:
+            return f"\n\n{figure(fig, number.get(fig.slot_id, 0), len(shown))}\n\n"
         caption = html.escape(fig.full_caption)
         return (
             f'\n\n<figure><img src="{html.escape(src(fig))}" alt="{html.escape(fig.alt)}"'
@@ -126,8 +135,22 @@ def body_html(
     if title:
         head += f"<h1>{html.escape(title)}</h1>\n"
     if subtitle:
-        head += f"<h2>{html.escape(subtitle)}</h2>\n" if heading_shift else f'<p class="subtitle"><em>{html.escape(subtitle)}</em></p>\n'
+        head += (
+            f"<{subtitle_tag}>{html.escape(subtitle)}</{subtitle_tag}>\n"
+            if heading_shift
+            else f'<p class="subtitle"><em>{html.escape(subtitle)}</em></p>\n'
+        )
     return head + rendered
+
+
+def shown_figures(markdown: str, figures: dict[str, Figure]) -> list[Figure]:
+    """The pictures the post shows, in reading order (a placeholder with no picture yet is skipped)."""
+    out: list[Figure] = []
+    for slot_id in PLACEHOLDER_RE.findall(markdown):
+        fig = figures.get(slot_id)
+        if fig is not None and fig.file_name is not None and fig not in out:
+            out.append(fig)
+    return out
 
 
 def _shift_headings(rendered: str, shift: int) -> str:

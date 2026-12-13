@@ -7,7 +7,7 @@ from typing import Any, Literal
 from inferno_ghostwriter.db import Project, utcnow
 from inferno_ghostwriter.images import PLACEHOLDER_RE
 
-RevisionKind = Literal["tweak", "rewrite", "section", "edit", "restore", "reference", "image"]
+RevisionKind = Literal["tweak", "rewrite", "section", "edit", "restore", "reference", "image", "sync"]
 MAX_REVISIONS = 10
 
 

@@ -14,6 +14,10 @@ import type {
   AuthTestOut,
   BaselineDiffOut,
   CopyHtmlOut,
+  PasteImageOut,
+  PublishedIn,
+  SyncApplyIn,
+  SyncPreviewOut,
   DetectorStatusOut,
   AddReferenceUrlIn,
   ArchetypeOut,
@@ -993,6 +997,28 @@ export function useReferenceMutations(projectId: number) {
 }
 
 export const fetchCopyHtml = (projectId: number, platform: string) => api.get<CopyHtmlOut>(`/api/projects/${projectId}/copy/${platform}`)
+
+/** Sync from published: preview what the story on the platform changed, then apply it (a job; follow it with `useJob`). */
+export function usePublishedSync(projectId: number) {
+  const qc = useQueryClient()
+  return {
+    preview: useMutation({
+      mutationFn: (body: PublishedIn) => api.post<SyncPreviewOut>(`/api/projects/${projectId}/published/preview`, body),
+    }),
+    apply: useMutation({
+      mutationFn: (body: SyncApplyIn) => api.post<JobOut>(`/api/projects/${projectId}/published/apply`, body),
+    }),
+    refresh: () => qc.invalidateQueries({ queryKey: keys.project(projectId) }),
+  }
+}
+
+export const usePasteImages = (projectId: number, platform: string, enabled: boolean) =>
+  useQuery({
+    queryKey: [...keys.project(projectId), 'paste-images', platform],
+    queryFn: () => api.get<PasteImageOut[]>(`/api/projects/${projectId}/export/${platform}/images`),
+    enabled,
+    staleTime: 0,
+  })
 
 export const useLinkedInPost = (projectId: number, enabled: boolean) =>
   useQuery({

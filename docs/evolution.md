@@ -2,7 +2,7 @@
 
 A persona should get better with every post you publish. Inferno Ghostwriter learns from two things:
 
-1. **What you changed before publishing.** When you mark a post **Published**, the text you shipped is compared with the text Inferno Ghostwriter generated. Your edits become a few small proposed changes to the persona, so the next post needs fewer edits.
+1. **What you changed before publishing.** When you mark a post **Published**, the text you shipped is compared with the text Inferno Ghostwriter generated. Your edits become a few small proposed changes to the persona, so the next post needs fewer edits. Edited the post on the platform itself? [Sync from published](exporting.md#sync-from-published) first brings that version back, so the comparison sees what readers actually read.
 2. **What worked.** When you rate a published post **Medium hit** or **Big hit**, Claude works out its *secret sauce*: the moves readers probably responded to. These go into the persona's **playbook**, so it keeps writing posts like it.
 
 Nothing changes until you review a proposal and apply it.
