@@ -31,7 +31,7 @@ from inferno_ghostwriter.experiments.models import MONTAGE_SLOT, Scenario
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import board, handson, houserules, kinds, raster, signals
+from inferno_ghostwriter.images import board, handson, houserules, kinds, raster, signals, slides
 from inferno_ghostwriter.images import briefs as slot_briefs
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
@@ -122,6 +122,7 @@ HAND_EDIT = "The author edited the source by hand: keep the design as it is now"
 MAKER_TASKS = {
     "vega-lite": "chart image design",
     "claude-diagram": "diagram design",
+    slides.PROVIDER: "slide design",
     "claude-art": "opening data art",
     "claude-opening": "opening template build",
     "claude-meme": "meme ideas",
@@ -277,7 +278,14 @@ def has_svg(image: ProjectImage) -> bool:
     """Whether the picture on show can be downloaded as SVG (``ImageService.svg_source``): Claude's own SVG, a
     code-drawn diagram, or an SVG the author uploaded. Paintings, charts, memes (their words are set by code on the
     picture), art and other uploads cannot."""
-    return image.status == "ready" and (stored_svg(image) is not None or (image.provider == "claude-diagram" and bool(image.spec)))
+    return image.status == "ready" and (
+        stored_svg(image) is not None or (image.provider in ("claude-diagram", slides.PROVIDER) and bool(image.spec))
+    )
+
+
+def has_pptx(image: ProjectImage) -> bool:
+    """Whether the picture on show can be downloaded as an editable PowerPoint slide: one designed as a slide."""
+    return image.status == "ready" and image.provider == slides.PROVIDER and bool(image.spec)
 
 
 @dataclass(frozen=True)
@@ -301,6 +309,7 @@ SOURCE_KINDS: dict[str, tuple[str, str, str]] = {
     "svg": ("svg", "SVG drawing", "Rendered again exactly as you wrote it: your colors and shapes are not changed. No model call."),
     "vega": ("json", "Vega-Lite chart", "Rendered again by the chart engine. Data must stay inline. No model call."),
     "diagram": ("json", "Diagram", "Laid out again by code from these labels, notes and values. No model call."),
+    "slide": ("json", "Slide", "Drawn again by code from these elements (boxes, words, icons). No model call."),
     "art": ("json", "Data art settings", "Drawn again by the art engine from these dials. No model call."),
     "template": ("json", "Opening layout", "Laid out again by code. Numbers must stay the researched ones. No model call."),
     "meme": ("json", "Meme (words, cast, panels)", "Drawn again by code from these words and picks. No model call."),
@@ -373,6 +382,8 @@ def source_of(image: ProjectImage) -> Source | None:
         return _source("paint_prompt", str(stored["prompt"])) if stored and stored.get("prompt") else None
     if image.provider == "claude-diagram" and spec:
         return _source("diagram", _pretty_json(spec))
+    if image.provider == slides.PROVIDER and spec:
+        return _source("slide", _pretty_json(spec))
     if image.provider == "vega-lite" and spec:
         return _source("vega", _pretty_json(spec))
     if image.provider == "claude-svg" and spec.lstrip().startswith("<"):
@@ -1308,7 +1319,11 @@ class ImageService:
         if format is not None:
             # Another way to draw it (a diagram as a chart): one idea in that kind, from the chosen idea or the brief.
             base = dict(concepts[stored["chosen"]]) if isinstance(stored.get("chosen"), int) else {"concept": ctx.brief}
-            drawn = await self.body.draw({**base, "kind": format}, ctx, variation, usage)
+            if format == slides.TEMPLATE:  # the same idea designed as one slide, in the slot's own kind
+                way = {"kind": image.kind if image.kind in slides.KINDS else "diagram", "template": slides.TEMPLATE}
+            else:
+                way = {"kind": format, "template": "" if base.get("kind") != format else base.get("template", "")}
+            drawn = await self.body.draw({**base, **way}, ctx, variation, usage)
             # No stored idea is on show any more (the board stops marking the old one).
             return drawn, ({"ideas": {**ideas, "chosen": None}} if ideas else {})
         fresh_room = fanout(self.settings).body_candidates > 1 and not image.builds_on
@@ -1495,10 +1510,26 @@ class ImageService:
         if svg is None:
             try:
                 palette = brand_palette(self._kit(image, brand_kit))
-                svg = render_diagram(json.loads(image.spec), self._post_scheme(image.project_id, palette))
+                sch = self._post_scheme(image.project_id, palette)
+                if image.provider == slides.PROVIDER:
+                    svg = slides.render_slide_svg(slides.SlideSpec.model_validate_json(image.spec), sch)
+                else:
+                    svg = render_diagram(json.loads(image.spec), sch)
             except (ValueError, KeyError, TypeError):
                 return None
         return sanitize_svg(svg)
+
+    def pptx_source(self, image: ProjectImage, brand_kit: dict[str, Any] | None = None) -> bytes | None:
+        """The slide on show as an editable one-slide PowerPoint file in the post's colors (no model call), or None
+        when the picture was not designed as a slide (``has_pptx``)."""
+        if not has_pptx(image):
+            return None
+        try:
+            spec = slides.SlideSpec.model_validate_json(image.spec)
+        except ValueError:
+            return None
+        palette = brand_palette(self._kit(image, brand_kit))
+        return slides.slide_pptx(slides.layout(spec, self._post_scheme(image.project_id, palette)))
 
     # -- source: what made the picture, as the author can change it by hand ------------------
 
@@ -1599,7 +1630,7 @@ class ImageService:
         a diagram, data art, an opening layout, a code-drawn meme). A drawing's colors are in its SVG; a painting's
         in its pixels."""
         source = source_of(image)
-        return source is not None and source.kind in ("vega", "diagram", "art", "template", "meme")
+        return source is not None and source.kind in ("vega", "diagram", "slide", "art", "template", "meme")
 
     def source_download(self, image: ProjectImage, brand_kit: dict[str, Any] | None = None) -> tuple[str, str, str] | None:
         """The source as a file to take to another tool: (content, file extension, media type), or None when the
@@ -1658,6 +1689,17 @@ class ImageService:
             except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError) as exc:
                 raise ImageProviderError(f"This diagram could not be laid out: {exc}") from exc
             return Drawn(png, width, height, "claude-diagram", diagram.model_dump_json(), diagram.alt or image.alt, image.caption), {}
+        if kind == "slide":
+            # The author's own layout: only what would break the drawing is fixed (no slop rules on a hand edit).
+            slide, _ = slides.clean(slides.SlideSpec.model_validate(_json_object(text, "The slide")), strict=False)
+            try:
+                png, width, height = slides.render_slide_png(slide, self._post_scheme(image.project_id, palette))
+            except (ValueError, KeyError, TypeError, IndexError, ZeroDivisionError) as exc:
+                raise ImageProviderError(f"This slide could not be drawn: {exc}") from exc
+            alt = slide.alt or image.alt
+            return Drawn(
+                png, width, height, slides.PROVIDER, slide.model_dump_json(), alt, image.caption, data_origin=image.data_origin
+            ), {}
         if kind == "meme":
             state = load_state(meme_spec(image))
             if state is None:
@@ -1761,6 +1803,9 @@ class ImageService:
         scheme_ = self._post_scheme(image.project_id, brand_palette(brand_kit))
         if image.provider == "claude-diagram" and not houserules.freeform():
             return self._result(image, await self.body.edit_diagram(image.spec, instruction, scheme_, usage), persona)
+        if image.provider == slides.PROVIDER:
+            edited = await self.body.edit_slide(image.spec, instruction, scheme_, usage, kind=image.kind, post=markdown)
+            return self._result(image, edited, persona)
         if image.provider == "claude-diagram":
             # Freeform: a template can only change what it has a slot for, so the diagram becomes a drawing the edit
             # may change in any way (its laid-out SVG is the starting point).

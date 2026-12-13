@@ -17,6 +17,7 @@ import {
   Maximize2,
   MoreHorizontal,
   PencilLine,
+  Presentation,
   SkipForward,
   Trash2,
   Type,
@@ -332,6 +333,15 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       hint: 'The drawing as editable vector source',
       href: `/api/images/${image.id}/svg`,
       download: `${image.slot_id}.svg`,
+    })
+  }
+  if (image.has_pptx) {
+    more.push({
+      label: 'Download PowerPoint',
+      icon: <Presentation className="size-4" />,
+      hint: 'The slide this image was designed as, to edit or present in PowerPoint',
+      href: `/api/images/${image.id}/pptx`,
+      download: `${image.slot_id}.pptx`,
     })
   }
   if (image.source?.kind === 'vega') {

@@ -674,6 +674,7 @@ export interface ImageOut {
   aspect?: string;
   aspects?: string[];
   has_svg?: boolean;
+  has_pptx?: boolean;
   asset?: string;
   freeform?: boolean;
   palette?: string[];

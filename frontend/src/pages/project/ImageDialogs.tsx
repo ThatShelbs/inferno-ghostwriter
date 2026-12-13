@@ -20,6 +20,7 @@ const PROVIDER_LABEL: Record<string, string> = {
   'claude-scene': 'Claude scene',
   'claude-art': 'Claude generative art',
   'claude-diagram': 'Claude diagram',
+  'claude-slide': 'Claude slide',
   'gpt-image': 'GPT image (ChatGPT)',
   'hands-on-code': 'Real-data chart (code run on this computer)',
   montage: 'Side-by-side sheet',

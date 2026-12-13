@@ -623,7 +623,7 @@ def test_meme_formats_new_ideas_and_edits(client: TestClient, sample_docx: bytes
     assert sum(1 for f in formats if f.get("paint_only")) == 8
     assert client.get("/api/image-formats", params={"room": "nope"}).status_code == 422
     body_kinds = client.get("/api/image-formats", params={"room": "body", "kind": "diagram"}).json()
-    assert [f["id"] for f in body_kinds] == ["diagram", "illustration", "chart"]
+    assert [f["id"] for f in body_kinds] == ["diagram", "illustration", "chart", "slide"]
 
     project = ready_post(client, sample_docx)
     meme = next(i for i in project["images"] if i["kind"] == "meme")
@@ -704,24 +704,28 @@ def test_meme_ideas_board_and_word_editing_need_no_claude(client: TestClient, sa
 
 def test_an_image_that_cannot_be_drawn_gets_one_more_try(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM, monkeypatch) -> None:  # type: ignore[no-untyped-def]
     original = fake_llm.structured
-    broken = {"diagram image design": True}
+    broken = {"slide design": True}
 
     async def flaky(**kwargs):  # type: ignore[no-untyped-def]
         if kwargs["task"] == "image briefs":
-            # With no relation read for the slot, an idea that names no template stays a freehand drawing.
+            # With no relation read for the slot, an idea that names no template is designed as a slide.
             raise ValueError("No briefs this time.")
         result = await original(**kwargs)
         if broken.pop(kwargs["task"], False):
-            return result.model_copy(update={"svg": "<html>not a drawing</html>"})
+            # Two boxes that partly overlap: the free check sends the slide back for one targeted repair.
+            slide = result.slide.model_dump()
+            box = {"type": "shape", "x": 300, "y": 300, "w": 300, "h": 200}
+            slide["elements"] += [{"id": "x1", **box}, {"id": "x2", **{**box, "x": 450, "y": 400}}]
+            return result.model_validate({"slide": slide, "caption": result.caption})
         return result
 
     monkeypatch.setattr(fake_llm, "structured", flaky)
     project = ready_post(client, sample_docx)
 
     assert {img["kind"]: img["status"] for img in project["images"]}["diagram"] == "ready"
-    diagrams = [c for c in fake_llm.calls if c["task"] == "diagram image design"]
-    # Two ideas are drawn at once (a template fill and a freehand drawing); the broken drawing is asked again with the error quoted.
-    assert len(diagrams) == 2 and any("must be an <svg> document" in d["prompt"] for d in diagrams)
+    diagrams = [c for c in fake_llm.calls if c["task"] == "slide design"]
+    # Two ideas are drawn at once (a template fill and a slide); the broken slide is repaired with its problems quoted.
+    assert len(diagrams) == 2 and "Repair this design" in diagrams[1]["prompt"] and "`x1` and `x2` overlap" in diagrams[1]["prompt"]
     # Each drawing is told what the rest of the set shows.
     assert "The other images in this post" in diagrams[0]["prompt"] and "- hero `hero`:" in diagrams[0]["prompt"]
 

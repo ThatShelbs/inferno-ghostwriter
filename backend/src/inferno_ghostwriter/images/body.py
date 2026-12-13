@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, casting, houserules, medium, paint_refs, raster
+from inferno_ghostwriter.images import briefs, casting, houserules, medium, paint_refs, raster, slides
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -74,6 +74,7 @@ RENDER_WIDTH = {k: KINDS[k].render_width for k in BODY_KINDS}
 KIND_OPTIONS = {k: KINDS[k].redraw_as for k in BODY_KINDS}
 PITCHES = 4
 DIAGRAM = "claude-diagram"
+SLIDE = slides.PROVIDER
 FIGURES_LINE = "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
 
 
@@ -84,7 +85,11 @@ class BodyIdea(BaseModel):
     reader_takeaway: str = Field(description="At a glance a reader sees ___ and understands ___.")
     anchor: str = Field("", description="5-15 words copied exactly from the post that this image serves.")
     figures: str = Field("none", description="'none', or 'simple' for a few simple flat figures where a person helps the idea.")
-    template: str = Field("", description="For a diagram: a template id from the list (code draws it cleanly), or '' to draw freehand.")
+    template: str = Field(
+        "",
+        description="For a diagram: a template id from the list (code draws it cleanly). For a diagram, icon or chart: "
+        "'slide' to design it as one clean presentation slide (icons, a big number, bars, a few words). '' to draw freehand.",
+    )
     art_direction: str = Field("", description=medium.ART_DIRECTION)
 
 
@@ -93,6 +98,23 @@ class DiagramDesign(BaseModel):
 
     diagram: DiagramSpec
     caption: str = Field(description="Caption in the author's style, without the credit.")
+
+
+# The canvas a slide of each kind is designed on when the author chose no shape.
+SLIDE_CANVAS_HINT = {
+    "icon": "`banner` (1600x600) for a row of 2-4 icons, `1:1` (1200x1200) for a single icon",
+    "diagram": "`16:9` (1600x900) unless the idea's shape clearly wants `1:1` or `4:5`",
+    "chart": "`16:9` (1600x900)",
+}
+SLIDE_DATA_NOTE = (
+    "Numbers: use only numbers the post gives; when the point needs numbers the post does not give, make them realistic "
+    "but illustrative and set `data_is_illustrative` (the caption then says so). Never name a dataset or source for them."
+)
+
+
+def slide_kinds(kinds: list[str], providers: list[str]) -> list[str]:
+    """The sheet's kinds plus ``slide`` when any candidate was designed as a slide (its slop tells are judged too)."""
+    return [*kinds, "slide"] if SLIDE in providers else kinds
 
 
 class BodyIdeas(BaseModel):
@@ -154,8 +176,35 @@ def _canvas(svg: str) -> tuple[int, int]:
     return (round(float(match.group(1))), round(float(match.group(2)))) if match else (1600, 900)
 
 
+def templates_line(kinds: tuple[str, ...]) -> str:
+    """What the pitch prompt says about templates for the kinds a slot may be drawn as."""
+    parts = []
+    if "diagram" in kinds:
+        parts.append("the diagram templates listed in the system prompt (for a `diagram`)")
+    if any(k in slides.KINDS for k in kinds):
+        parts.append(
+            "`slide` (for a "
+            + " or ".join(f"`{k}`" for k in kinds if k in slides.KINDS)
+            + "): designed as one clean presentation slide, the Slides rules in the system prompt; strong for a row of "
+            "icons, a number that is the point, a flow with icons, an old-vs-new comparison"
+        )
+    return "; ".join(parts) if parts else "(none: this kind is drawn freehand)"
+
+
+def as_slide(kind: str, template: str, *, builds_on: str = "") -> bool:
+    """Whether an idea is designed as a slide: it asked for one, or it is a diagram with no code template (a slide
+    replaced the freehand SVG diagram, which stays only in Freeform and for an image that builds on another)."""
+    if kind not in slides.KINDS:
+        return False
+    if template == slides.TEMPLATE:
+        return True
+    return kind == "diagram" and template not in TEMPLATES and not builds_on and not houserules.freeform()
+
+
 def concept_text(idea: dict[str, Any]) -> str:
     parts = [f"Draw it as: {idea.get('kind')}", f"Idea: {idea.get('concept')}", f"Reader takeaway: {idea.get('reader_takeaway')}"]
+    if idea.get("template") == slides.TEMPLATE:
+        parts.append("Built as: one presentation slide (few words, one focus, lots of air)")
     if idea.get("figures") == "simple":
         parts.append("Use a few simple flat figures (round heads, soft rounded bodies, dot eyes, no real likenesses).")
     return "\n".join(p for p in parts if not p.endswith(": None"))
@@ -182,13 +231,14 @@ def spread(concepts: list[dict[str, Any]], pool: list[int], count: int) -> list[
 
 def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | None) -> None:
     """The relation picks the template: a diagram idea that named none (or one that does not exist) takes the first
-    template built for the slot's relation that no other idea uses; with none left it stays freehand."""
+    template built for the slot's relation that no other idea uses; with none left it is designed as a slide (drawn
+    freehand only in Freeform)."""
     fits = briefs.templates_for(detail)
     used = {str(c.get("template")) for c in concepts if c.get("kind") == "diagram" and c.get("template") in TEMPLATES}
     for c in concepts:
-        if c.get("kind") != "diagram" or c.get("template") in TEMPLATES:
+        if c.get("kind") != "diagram" or c.get("template") in TEMPLATES or c.get("template") == slides.TEMPLATE:
             continue
-        c["template"] = next((t for t in fits if t not in used), "")
+        c["template"] = next((t for t in fits if t not in used), "") or ("" if houserules.freeform() else slides.TEMPLATE)
         used.add(c["template"])
 
 
@@ -203,7 +253,9 @@ class BodyRoom:
                 + "\n\n## Diagram templates (code draws these cleanly in the author's style)\n"
                 + diagram_menu()
                 + "\n\n## Figure library\n"
-                + catalog_text(),
+                + catalog_text()
+                + "\n\n"
+                + render("image_slide_system", icons=slides.icon_menu()),
                 cache=True,
                 ttl="1h",
             )
@@ -237,9 +289,7 @@ class BodyRoom:
             if exclude
             else "",
             cards=deal(ctx.context, seed=seed),
-            templates="(listed in the system prompt under Diagram templates)"
-            if "diagram" in kinds
-            else "(none: this kind is drawn freehand)",
+            templates=templates_line(kinds),
             siblings=ctx.siblings,
             context=ctx.context,
             medium=medium.body_note(await self.paints(ctx), ctx.kind),
@@ -340,6 +390,7 @@ class BodyRoom:
             concept_text(concepts[i])
             + (f"\nLaid out as: {d.layout}" if d.layout else "")
             + (" (generated by GPT)" if d.provider == raster.PROVIDER else "")
+            + (" (designed as a slide)" if d.provider == SLIDE else "")
             for i, d in options
         ]
         kinds = [str(concepts[i].get("kind") or ctx.kind) for i, _ in options]
@@ -351,7 +402,7 @@ class BodyRoom:
             pngs=[thumbnail_png(d.png) for _, d in options],
             references=[*(load_png(refs, 512) if refs else []), *([ctx.reference] if ctx.reference else [])],
             reference_note="the author's own diagrams: the quality and style to aim for",
-            kinds=painted_kinds(kinds, [d.provider == raster.PROVIDER for _, d in options]),
+            kinds=slide_kinds(painted_kinds(kinds, [d.provider == raster.PROVIDER for _, d in options]), [d.provider for _, d in options]),
             usage=usage,
             post=post,
             claim=claim,
@@ -594,6 +645,8 @@ class BodyRoom:
             template = next(iter(briefs.templates_for(ctx.detail)), "")
         if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
             return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on):
+            return await self.slide(kind, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         brief = concept_text(idea) if idea else ctx.brief
         prompt = render(
             "image_spec",
@@ -687,6 +740,125 @@ class BodyRoom:
 
         made, (png, w, h) = await draw_with_retry(ask, draw)
         return Drawn(png, w, h, DIAGRAM, made.diagram.model_dump_json(), made.diagram.alt or made.caption, made.caption)
+
+    # -- slides ----------------------------------------------------------------------------------
+
+    async def slide(self, kind: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """An image designed as one presentation slide: Claude lays it out (one call), code checks it for slop, draws
+        it in the post's colors and can build it as a PowerPoint file (``images/slides``)."""
+        canvas = ctx.aspect if ctx.aspect in slides.CANVASES else ""
+        prompt = render(
+            "image_slide",
+            kind=kind,
+            title=ctx.title,
+            purpose=ctx.purpose,
+            idea=idea,
+            detail=briefs.describe(ctx.detail),
+            variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else "") + (f"\n{ctx.builds_on}" if ctx.builds_on else ""),
+            canvas=f"Canvas: `{canvas}` ({'x'.join(map(str, slides.CANVASES[canvas]))} px), chosen by the author."
+            if canvas
+            else f"Canvas: {SLIDE_CANVAS_HINT.get(kind, '`16:9`')}.",
+            data=SLIDE_DATA_NOTE if kind == "chart" else "",
+            siblings=ctx.siblings,
+            context=ctx.context,
+        )
+        if ctx.reference is not None:
+            prompt += (
+                "\nThe author attached the image shown as a style reference: match its density, emphasis and layout feel, "
+                "not its content.\n"
+            )
+        return await self.design_slide(
+            prompt,
+            kind=kind,
+            scheme=ctx.scheme,
+            usage=usage,
+            reference=ctx.reference,
+            system=with_post(self.system, ctx.markdown),
+            post=ctx.markdown,
+            canvas=canvas,
+        )
+
+    async def design_slide(
+        self,
+        prompt: str,
+        *,
+        kind: str,
+        scheme: Scheme | None,
+        usage: UsageSink | None,
+        reference: bytes | None = None,
+        system: list[SystemBlock] | None = None,
+        post: str = "",
+        canvas: str = "",
+        task: str = "slide design",
+        strict: bool = True,
+    ) -> Drawn:
+        """Ask for a slide and draw it. The slop check (``slides.problems``) sends its findings back as one targeted
+        repair; the last attempt is drawn as it is. ``strict=False`` (an author's edit, Freeform) checks only what
+        would break the drawing, so what the author asked for is drawn as asked."""
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        strict = strict and not houserules.freeform()
+        blocks = system or self.system
+
+        async def call(text: str, max_tokens: int, show: bool) -> slides.SlideDesign:
+            kwargs: dict[str, Any] = {
+                "task": task,
+                "system": blocks,
+                "prompt": text,
+                "schema": slides.SlideDesign,
+                "effort": self.settings.effort_images,
+                "max_tokens": max_tokens,
+                "usage": usage,
+            }
+            if reference is None or not show:
+                return await self.llm.structured(**kwargs)
+            try:
+                return await self.llm.structured(**kwargs, images=[reference])
+            except LLMImagesUnsupportedError:
+                return await self.llm.structured(**kwargs)
+
+        async def ask(note: str) -> slides.SlideDesign:
+            return await call(prompt + note, 16000, True)
+
+        async def fix(made: slides.SlideDesign, problems: str) -> slides.SlideDesign:
+            return await call(
+                repair_note(made.slide.model_dump_json(exclude_defaults=True), problems, alt=made.slide.alt, caption=made.caption),
+                REPAIR_MAX_TOKENS,
+                False,
+            )
+
+        def draw(made: slides.SlideDesign, last: bool) -> tuple[bytes, int, int]:
+            if canvas:
+                made.slide.canvas = canvas  # type: ignore[assignment]
+            made.slide, removed = slides.clean(made.slide, strict=strict)
+            if removed:
+                log.info("Slide cleaned by code: %s", "; ".join(removed))
+            laid = slides.layout(made.slide, scheme or house_scheme("inferno", "white"))
+            problems = slides.problems(made.slide, laid, kind=kind, post=post, strict=strict)
+            if problems and not last:
+                raise ImageProviderError("\n".join(problems))
+            return laid.png()
+
+        made, (png, w, h) = await draw_with_retry(ask, draw, repair=fix)
+        caption, origin = made.caption, ""
+        if kind == "chart":
+            caption = clean_chart_caption(made.caption, made.slide.data_is_illustrative)
+            origin = "illustrative" if made.slide.data_is_illustrative else "post_numbers"
+        return Drawn(png, w, h, SLIDE, made.slide.model_dump_json(), made.slide.alt, caption, data_origin=origin)
+
+    async def edit_slide(
+        self, spec: str, instruction: str, scheme: Scheme | None, usage: UsageSink | None, *, kind: str = "diagram", post: str = ""
+    ) -> Drawn:
+        """Change a slide as the author asks; everything the instruction does not mention stays where it is."""
+        current = slides.SlideSpec.model_validate_json(spec)
+        prompt = (
+            f"Edit this slide exactly as the author asks; keep every element the instruction does not mention as it is "
+            f"(same ids, boxes and words).\n<instruction>\n{instruction.strip()}\n</instruction>\nThe current slide:\n"
+            f"<current>\n{current.model_dump_json(exclude_defaults=True)}\n</current>\nReturn the whole edited slide and a caption."
+        )
+        return await self.design_slide(
+            prompt, kind=kind, scheme=scheme, usage=usage, post=post, canvas=current.canvas, task="slide edit", strict=False
+        )
 
     async def edit_diagram(self, spec: str, instruction: str, scheme: Scheme | None, usage: UsageSink | None) -> Drawn:
         """Change a code-drawn diagram's words, numbers or emphasis as the author asks; the layout stays code's."""

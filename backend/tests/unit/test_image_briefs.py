@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from inferno_ghostwriter.config import Settings, image_quality
 from inferno_ghostwriter.demo import DRAFT, FakeLLM
-from inferno_ghostwriter.images import briefs
+from inferno_ghostwriter.images import briefs, houserules
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom, settle_templates, spread
 from inferno_ghostwriter.images.briefs import RELATION_TEMPLATES, RELATIONS, SlotAsk
 from inferno_ghostwriter.images.diagrams import TEMPLATES
@@ -161,11 +161,17 @@ def test_the_relation_picks_the_template_for_a_diagram_idea_without_one() -> Non
         {"kind": "diagram", "template": ""},
     ]
     settle_templates(concepts, {"relation": "sequence"})
-    # Each takes the next template built for a sequence that no other idea uses; with none left it is drawn freehand.
-    assert [c["template"] for c in concepts] == ["pipeline", "timeline", "swimlane", "", ""]
+    # Each takes the next template built for a sequence that no other idea uses; with none left it is designed as a
+    # slide (a chart keeps its own way).
+    assert [c["template"] for c in concepts] == ["pipeline", "timeline", "swimlane", "", "slide"]
     loose: list[dict[str, Any]] = [{"kind": "diagram", "template": "spiral"}, {"kind": "diagram", "template": "venn"}]
     settle_templates(loose, {})
-    assert [c["template"] for c in loose] == ["", "venn"]
+    assert [c["template"] for c in loose] == ["slide", "venn"]
+    # In Freeform the freehand drawing stays.
+    with houserules.using(freeform=True):
+        free: list[dict[str, Any]] = [{"kind": "diagram", "template": ""}]
+        settle_templates(free, {})
+    assert free[0]["template"] == ""
 
 
 def test_candidates_are_spread_across_kinds_and_templates() -> None:
@@ -187,7 +193,7 @@ async def test_the_room_is_told_the_claim_and_draws_different_structures() -> No
     room = BodyRoom(llm, Settings())
     ctx = body_context(detail=DETAIL)
     ideas = await room.pitch(ctx, [], None)
-    assert [c["template"] for c in ideas["concepts"]] == ["pipeline", "timeline", "swimlane", ""]
+    assert [c["template"] for c in ideas["concepts"]] == ["pipeline", "timeline", "swimlane", "slide"]
     pitch, ranking = llm.calls[0], llm.calls[1]
     assert "Claim the picture must deliver: Validation takes the most time" in pitch["prompt"]
     assert "Diagram templates built for that relation: `pipeline`, `timeline`, `swimlane`" in pitch["prompt"]
@@ -217,10 +223,11 @@ async def test_a_slot_drawn_straight_from_its_brief_uses_the_relations_template(
     drawn = await room.draw(None, body_context(detail=cycle), "", None)
     assert drawn.provider == "claude-diagram" and json.loads(drawn.spec)["template"] == "cycle"
     assert "A four-step loop" in llm.calls[0]["prompt"] and llm.tasks() == ["diagram design"]
-    # Without a relation (an older image), or in a shape the templates do not have, it is drawn freehand as before.
+    # Without a relation (an older image), or in a shape the templates do not have, it is designed as a slide.
     plain = await room.draw(None, body_context(), "", None)
     square = await room.draw(None, body_context(detail=cycle, aspect="1:1"), "", None)
-    assert plain.provider == square.provider == "claude-svg"
+    assert plain.provider == square.provider == "claude-slide"
+    assert json.loads(square.spec)["canvas"] == "1:1" and (square.width, square.height) == (1200, 1200)
     assert "Claim the picture must deliver" in llm.calls[-1]["prompt"] and "Claim the picture" not in llm.calls[-2]["prompt"]
 
 

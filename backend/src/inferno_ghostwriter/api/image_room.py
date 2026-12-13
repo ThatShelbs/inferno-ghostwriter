@@ -22,7 +22,7 @@ from inferno_ghostwriter.api.schemas import (
 )
 from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import handson, kinds
+from inferno_ghostwriter.images import handson, kinds, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
 from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
 from inferno_ghostwriter.images.memes.generate import panel_scores
@@ -32,12 +32,14 @@ from inferno_ghostwriter.images.opening.room import sources_of
 from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import STYLES, get_style
 from inferno_ghostwriter.images.opening.templates import get_template, slot_texts
-from inferno_ghostwriter.images.service import has_svg, is_meme, meme_spec, remix_dimensions, source_of
+from inferno_ghostwriter.images.service import has_pptx, has_svg, is_meme, meme_spec, remix_dimensions, source_of
 
 # Views of the kind table (``images/kinds.py``) for in-body images.
 _LISTED = (*kinds.BODY_KINDS, "hands_on_viz")
 KIND_LABELS = {k: kinds.label(k) for k in _LISTED}
 KIND_USE = {k: kinds.KINDS[k].use for k in _LISTED}
+SLIDE_LABEL = "Designed slide"
+SLIDE_USE = "The same idea laid out as one clean presentation slide: icons, a big number or bars, few words. Also downloads as PowerPoint."
 # How many formats the board suggests.
 SUGGESTED = 4
 
@@ -102,6 +104,7 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
         # Only the last slot is the closing meme; a meme in the middle of the post (made in Image studio) is just a meme.
         kind_label=kind_label(image),
         has_svg=has_svg(image),
+        has_pptx=has_pptx(image),
         asset=image.asset if image.provider == "upload" else "",
         aspects=list(shapes.ASPECTS) if shapes.accepts(image.kind, bool(image.freeform)) and image.provider != "upload" else [],
     )
@@ -372,7 +375,8 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
         PitchOut(
             index=i,
             format=str(c.get("kind") or image.kind),
-            format_label=KIND_LABELS.get(str(c.get("kind") or image.kind), str(c.get("kind") or image.kind)),
+            format_label=KIND_LABELS.get(str(c.get("kind") or image.kind), str(c.get("kind") or image.kind))
+            + (" (slide)" if c.get("template") == slides.TEMPLATE else ""),
             hook=str(c.get("hook") or ""),
             concept=str(c.get("concept") or ""),
             anchor=str(c.get("anchor") or ""),
@@ -385,11 +389,11 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
         )
         for i, c in enumerate(ideas.get("concepts") or [])
     ]
-    kind = "chart" if image.provider == "vega-lite" else image.kind
+    kind = "chart" if image.provider == "vega-lite" else slides.TEMPLATE if image.provider == slides.PROVIDER else image.kind
     return ImageRoomOut(
         room="body",
         format=kind,
-        format_label=KIND_LABELS.get(kind, kind),
+        format_label=SLIDE_LABEL if kind == slides.TEMPLATE else KIND_LABELS.get(kind, kind),
         ideas_left=sum(1 for p in pitches if not p.tried),
         pitches=pitches,
     )
@@ -410,6 +414,8 @@ def image_formats(room: str, kind: str = "") -> list[ImageFormatOut]:
         return styles + memes
     kinds = KIND_OPTIONS.get(kind, tuple(KIND_LABELS))
     ways = [ImageFormatOut(id=k, label=KIND_LABELS.get(k, k), group="Ways to draw it", when_to_use=KIND_USE.get(k, "")) for k in kinds]
+    if kind in slides.KINDS:
+        ways.append(ImageFormatOut(id=slides.TEMPLATE, label=SLIDE_LABEL, group="Ways to draw it", when_to_use=SLIDE_USE))
     # "slot" is a middle slot in Image studio: the ways to draw it plus the whole meme bank (it becomes a meme).
     return ways + memes if room == "slot" and kind != "hands_on_viz" else ways
 
