@@ -1,12 +1,12 @@
 # Exporting
 
-Open a post and click **Export**. Each platform gives you a zip bundle; Medium, Substack, LinkedIn and X also offer **Copy**, which puts the post on your clipboard as rich HTML with the images embedded, ready to paste into the platform's editor.
+Open a post and click **Export**. Each platform gives you a zip bundle; Medium, Substack, LinkedIn and X also offer **Copy**, which puts the post on your clipboard as rich HTML, ready to paste into the platform's editor. Substack, LinkedIn and X get the images embedded; Medium gets a marker line where each image goes, and the [paste helper](#medium-copy-then-paste-the-images) hands you the images one by one.
 
 `thumbnail.png` is cut from the post's opening image at each platform's size: a centre crop, which every opening style is laid out to survive (everything that matters sits in the middle 5:2 band). An opening meme is padded instead of cropped, with the meme's own edge colour, so no caption is cut off. See [Opening images](images.md#opening-images).
 
 | Platform | Bundle contents | Notes |
 | --- | --- | --- |
-| **Medium** | `post.html`, `post.md`, `images/`, `thumbnail.png` (1400×560, 5:2), `README.txt` | Title → title, subtitle → subtitle, sections → Medium's large heading, subsections → small heading. The opening image becomes the story preview; Medium crops it to about 2.2:1, so an opening that must stay whole (a meme) is padded to 5:2 in the pasted HTML and `images/`. |
+| **Medium** | `post.html`, `post.md`, `images/`, `thumbnail.png` (1400×560, 5:2), `README.txt` | See [Medium](#medium-copy-then-paste-the-images). The opening image becomes the story preview; Medium crops it to about 2.2:1, so an opening that must stay whole (a meme, a painting) is padded to 5:2 in the paste helper and `images/`. |
 | **Substack** | `post.html`, `post.md`, `images/`, `thumbnail.png` (1200×630), `README.txt` | The copied body excludes the title and subtitle; paste those into Substack's fields (they are listed in the README). Use the thumbnail as the social preview. |
 | **LinkedIn** | `post.html`, `post.md`, `images/`, `thumbnail.png` (1920×1080 cover), `feed-post.txt`, `carousel.pdf`, `carousel.pptx`, `README.txt` | See below. |
 | **X** | `post.html`, `post.md`, `images/`, `thumbnail.png` (1500×600 header), `teaser-post.txt`, `README.txt` | See below. |
@@ -15,7 +15,34 @@ Open a post and click **Export**. Each platform gives you a zip bundle; Medium, 
 
 Captions follow the "caption; credit" style under every image in all formats.
 
-Images in the clipboard copy are shrunk to at most 1400 px wide (PNG or JPEG, whichever is smaller), because editors such as Medium re-upload every pasted image and fail ("Uh oh") on large ones. The zip keeps the full-size originals. If a pasted image still does not come through, drag it in from the bundle's `images/` folder.
+Images in the clipboard copy are shrunk to at most 1400 px wide (PNG or JPEG, whichever is smaller), because editors re-upload every pasted image and fail on large ones. The zip keeps the full-size originals. If a pasted image still does not come through, use **Images one by one** (the paste helper) or drag it in from the bundle's `images/` folder.
+
+## Medium: copy, then paste the images
+
+Medium drops images pasted inside an article, and a caption whose image was dropped is left behind as an ordinary paragraph. So the Medium copy is built for how Medium's editor works:
+
+- **Copy article** puts the title first and the subtitle right under it as a small heading, which Medium turns into its own title and subtitle. Sections become Medium's large heading and subsections its small heading.
+- Each image is a single marker line such as **[Image 2 of 6: paste it here]**, with no caption under it.
+- **Paste images** opens the paste helper. In Chrome and Edge it is a small window that stays on top of the Medium tab (Document Picture-in-Picture); elsewhere it opens inside the export dialog. Its **Copy next** button copies image 1, then caption 1, then image 2, and so on, and says where each one goes: triple-click the marker line and paste the image over it, then click *Type caption for image* under it and paste the caption. Every image also has its own *Copy image* and *Copy caption* buttons.
+
+Images are copied as PNG (the only image type the browser clipboard takes), at most 1400 px wide. Captions are copied as published: the caption, the chart's data note and the credit.
+
+## Sync from published
+
+Polished a post on Medium after pasting it (wording, a caption, a swapped image)? **Sync from published** brings that version back into the app. It is next to the post's stage (once the post is Ready or Published) and in the export dialog's Medium panel.
+
+1. Give the story's address, or paste the story. For an address, the app reads your public **RSS feed** (`medium.com/feed/@you` or the publication's feed), which has the full text of your latest stories; if the story is not there it reads the page itself. A draft, a member-only story or a site that refuses the app needs a paste instead. To paste, open the story (or its editor) on Medium, press Ctrl+A and Ctrl+C, then paste into the dialog.
+2. **Preview changes** lists every changed paragraph (before and after), the title and subtitle, captions, and what happens to each image. Nothing is saved yet. Images are matched by a small picture fingerprint (a 64-bit difference hash), so a re-encoded copy on Medium's CDN still counts as the same picture:
+   - **Same picture**: kept.
+   - **An earlier version comes back**: you published a version you had replaced in the app, so that version is back on show.
+   - **New picture**: the image you swapped in on Medium becomes this image's newest version (an upload, credited to you), and its alt text comes from Medium or one quick read of the picture.
+   - **Added** or **Removed** on the platform: an extra image gets its own slot; a missing in-body image leaves the post (the opening image and closing meme always stay).
+   - A marker line you never pasted over keeps its image.
+3. **Sync the post** makes it so, as one undo point in the text history: restoring the newest version brings back the old text, takes out images the sync added and returns ones it removed. Each image's own Versions keep the pictures it had.
+
+A paragraph that reads the same keeps the app's own Markdown, so only real edits show as changes (a code block keeps its language that way too). By default the sync also **learns from your edits** (short wording fixes go into the persona's lessons, as a manual save does) and **marks the post published**, which starts the [persona evolution](evolution.md) analysis of what you changed from the generated text. The story's address is kept for next time.
+
+The reader (`published/`) never signs in and only reads public http(s) addresses with the app's own generic client. No model call is made except reading a new picture that has no alt text.
 
 ## LinkedIn
 

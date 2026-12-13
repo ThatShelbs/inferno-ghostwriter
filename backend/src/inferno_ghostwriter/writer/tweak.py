@@ -56,6 +56,8 @@ TEXT_JOBS = (
     "run_experiment",
     # Planning the next part of a series fills in this (not yet written) post.
     "series_next",
+    # Bringing back the version the author polished on the platform (see published/).
+    "sync_published",
 )
 
 

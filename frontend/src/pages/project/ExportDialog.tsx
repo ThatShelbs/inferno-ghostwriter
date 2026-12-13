@@ -1,11 +1,14 @@
-import { Check, ClipboardCopy, Download, Sparkles } from 'lucide-react'
-import { useState } from 'react'
+import { Check, ClipboardCopy, Download, Images, RefreshCw, Sparkles } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { errorText } from '../../api/client'
 import { fetchCopyHtml, useKit, useLinkedInPost, useWriteLinkedInPost } from '../../api/hooks'
 import { Button, Dialog, Notice, Textarea } from '../../components/ui'
 import { cx } from '../../lib/cx'
+import { canFloat, openFloating } from '../../lib/floatingWindow'
 import { KitPanel } from './KitPanel'
+import { PasteHelper } from './PasteHelper'
 
 const POST_LIMIT = 3000
 const SEE_MORE_AT = 210
@@ -14,7 +17,7 @@ const PLATFORMS = [
   {
     id: 'medium',
     name: 'Medium',
-    tip: 'Copy, then paste into a new Medium story. Headings map to Medium’s large and small headings; the opening image becomes the preview.',
+    tip: 'Copy the article and paste it into a new Medium story: the title and subtitle land in Medium’s own fields, and each picture is a line such as “[Image 2 of 6: paste it here]”. Then paste the images: the helper copies each picture and its caption in turn (Medium drops pictures pasted inside an article).',
   },
   {
     id: 'substack',
@@ -100,6 +103,7 @@ export function ExportDialog({
   onClose,
   initial = 'medium',
   missingAlt = [],
+  onSync,
 }: {
   projectId: number
   open: boolean
@@ -107,6 +111,8 @@ export function ExportDialog({
   initial?: string
   /** Images in the post with no alt text (exports never fail on it; the author is warned). */
   missingAlt?: string[]
+  /** Open "Sync from published" (bring back the version edited on the platform). */
+  onSync?: () => void
 }) {
   const [platform, setPlatform] = useState<string>(initial)
   const [copied, flash] = useCopied()
@@ -114,6 +120,21 @@ export function ExportDialog({
   const [copying, setCopying] = useState(false)
   const current = PLATFORMS.find((p) => p.id === platform) ?? PLATFORMS[0]
   const kit = useKit(projectId, open)
+  // The paste helper: an always-on-top window where the browser has one, else inline in this dialog.
+  const [floating, setFloating] = useState<{ win: Window; platform: string } | null>(null)
+  const [inline, setInline] = useState(false)
+  useEffect(() => () => floating?.win.close(), [floating])
+
+  const openHelper = async () => {
+    floating?.win.close()
+    const win = canFloat() ? await openFloating(`Paste images · ${current.name}`) : null
+    if (!win) {
+      setInline(true)
+      return
+    }
+    win.addEventListener('pagehide', () => setFloating((f) => (f?.win === win ? null : f)))
+    setFloating({ win, platform })
+  }
 
   const copy = async () => {
     setError(null)
@@ -133,53 +154,89 @@ export function ExportDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title="Export your post" wide={platform === 'linkedin' || platform === 'kit'}>
-      <div className="space-y-5">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Platform">
-          {PLATFORMS.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              role="radio"
-              aria-checked={platform === p.id}
-              onClick={() => setPlatform(p.id)}
-              className={cx(
-                'rounded-xl border px-4 py-3 text-left font-semibold',
-                platform === p.id ? 'border-accent bg-accent-soft' : 'border-line hover:bg-surface-2',
+    <>
+      <Dialog open={open} onClose={onClose} title="Export your post" wide={platform === 'linkedin' || platform === 'kit'}>
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Platform">
+            {PLATFORMS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                role="radio"
+                aria-checked={platform === p.id}
+                onClick={() => {
+                  setPlatform(p.id)
+                  setInline(false)
+                }}
+                className={cx(
+                  'rounded-xl border px-4 py-3 text-left font-semibold',
+                  platform === p.id ? 'border-accent bg-accent-soft' : 'border-line hover:bg-surface-2',
+                )}
+              >
+                {p.name}
+                {p.id === 'kit' && kit.data?.fit.recommended && <span className="ml-2 text-xs font-normal text-accent">Recommended</span>}
+              </button>
+            ))}
+          </div>
+          {platform === 'kit' ? (
+            open && <KitPanel projectId={projectId} />
+          ) : (
+            <>
+              <p className="text-sm text-muted">{current.tip}</p>
+              <div className="flex flex-wrap gap-2">
+                {COPYABLE.has(platform) && (
+                  <Button icon={copied ? <Check className="size-4" /> : <ClipboardCopy className="size-4" />} onClick={copy} loading={copying}>
+                    {copied
+                      ? 'Copied!'
+                      : platform === 'medium'
+                        ? 'Copy article'
+                        : platform === 'linkedin'
+                          ? 'Copy article for LinkedIn'
+                          : `Copy for ${current.name}`}
+                  </Button>
+                )}
+                {COPYABLE.has(platform) && (
+                  <Button variant={platform === 'medium' ? 'primary' : 'secondary'} icon={<Images className="size-4" />} onClick={() => void openHelper()}>
+                    {platform === 'medium' ? 'Paste images' : 'Images one by one'}
+                  </Button>
+                )}
+                <a href={`/api/projects/${projectId}/export/${platform}`} download>
+                  <Button variant={COPYABLE.has(platform) ? 'secondary' : 'primary'} icon={<Download className="size-4" />}>
+                    Download bundle (.zip)
+                  </Button>
+                </a>
+              </div>
+              {error && <Notice tone="error">Could not copy: {error}. Download the bundle instead.</Notice>}
+              {inline && COPYABLE.has(platform) && (
+                <div className="rounded-xl border border-line p-3">
+                  <PasteHelper projectId={projectId} platform={platform} />
+                </div>
               )}
-            >
-              {p.name}
-              {p.id === 'kit' && kit.data?.fit.recommended && <span className="ml-2 text-xs font-normal text-accent">Recommended</span>}
-            </button>
-          ))}
+              {platform === 'medium' && onSync && (
+                <p className="flex flex-wrap items-center gap-2 text-sm text-muted">
+                  Edited it on Medium after pasting?
+                  <Button size="sm" variant="ghost" icon={<RefreshCw className="size-4" />} onClick={onSync}>
+                    Sync it back
+                  </Button>
+                </p>
+              )}
+              {missingAlt.length > 0 && (
+                <Notice tone="warn" title="Some images have no alt text">
+                  {missingAlt.join(', ')}: add it with Caption &amp; alt text on each image. Until then the export uses the image’s purpose.
+                </Notice>
+              )}
+            </>
+          )}
+          {platform === 'linkedin' && open && <LinkedInPost projectId={projectId} />}
         </div>
-        {platform === 'kit' ? (
-          open && <KitPanel projectId={projectId} />
-        ) : (
-          <>
-            <p className="text-sm text-muted">{current.tip}</p>
-            <div className="flex flex-wrap gap-2">
-              {COPYABLE.has(platform) && (
-                <Button icon={copied ? <Check className="size-4" /> : <ClipboardCopy className="size-4" />} onClick={copy} loading={copying}>
-                  {copied ? 'Copied!' : platform === 'linkedin' ? 'Copy article for LinkedIn' : `Copy for ${current.name}`}
-                </Button>
-              )}
-              <a href={`/api/projects/${projectId}/export/${platform}`} download>
-                <Button variant={COPYABLE.has(platform) ? 'secondary' : 'primary'} icon={<Download className="size-4" />}>
-                  Download bundle (.zip)
-                </Button>
-              </a>
-            </div>
-            {error && <Notice tone="error">Could not copy: {error}. Download the bundle instead.</Notice>}
-            {missingAlt.length > 0 && (
-              <Notice tone="warn" title="Some images have no alt text">
-                {missingAlt.join(', ')}: add it with Caption &amp; alt text on each image. Until then the export uses the image’s purpose.
-              </Notice>
-            )}
-          </>
+      </Dialog>
+      {floating &&
+        createPortal(
+          <div className="p-4">
+            <PasteHelper projectId={projectId} platform={floating.platform} win={floating.win} />
+          </div>,
+          floating.win.document.body,
         )}
-        {platform === 'linkedin' && open && <LinkedInPost projectId={projectId} />}
-      </div>
-    </Dialog>
+    </>
   )
 }

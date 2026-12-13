@@ -22,6 +22,7 @@ from inferno_ghostwriter.llm.claude import ClaudeLLM
 from inferno_ghostwriter.llm.claude_code import ClaudeCodeLLM
 from inferno_ghostwriter.llm.router import RoutingLLM
 from inferno_ghostwriter.llm.secondary import SecondaryCLI
+from inferno_ghostwriter.published.reader import HttpPublishedReader, NoPublishedReader, PublishedReader
 from inferno_ghostwriter.repos.facts import HttpGitHubFacts, NoGitHubFacts
 from inferno_ghostwriter.repos.reader import RepoReaders
 from inferno_ghostwriter.repos.snapshot import RepoStore
@@ -74,6 +75,8 @@ class Services:
     sandbox: Sandbox
     # Reads the repos, folders, pages and posts a post is about (see sources/); tests and demo mode never go online.
     sources: SourceReaders
+    # Reads a published story back ("Sync from published"); tests and demo mode never go online.
+    published: PublishedReader
 
     @property
     def kit(self) -> KitContext:
@@ -164,11 +167,13 @@ def build_services(
     github: GitHubCLI | None = None,
     sandbox: Sandbox | None = None,
     sources: SourceReaders | None = None,
+    published: PublishedReader | None = None,
 ) -> Services:
     # Only the real Claude finds real links worth checking; a stand-in LLM (tests, demo mode) never goes online.
     online = llm is None and not settings.demo
     links = links or (HttpLinkChecker() if online else NoLinkChecker())
     pages = pages or (HttpPageReader() if online else NoPageReader())
+    published = published or (HttpPublishedReader() if online else NoPublishedReader())
     if sources is None:
         cloner = GitRepoCloner.discover() if online else NoRepoCloner()
         sources = SourceReaders(
@@ -226,4 +231,5 @@ def build_services(
         github=github,
         sandbox=sandbox,
         sources=sources,
+        published=published,
     )

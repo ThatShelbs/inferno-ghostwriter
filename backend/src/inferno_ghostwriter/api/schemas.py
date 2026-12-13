@@ -1289,6 +1289,9 @@ class ProjectOut(BaseModel):
     stage: str
     outcome: str | None
     published_at: datetime | None
+    # The published story's address and when it was last synced back ("Sync from published").
+    published_url: str = ""
+    published_synced_at: datetime | None = None
     # True when the generated text is on record, so edits can be compared with it.
     has_baseline: bool
     # Share of the generated text the author changed so far (None without a baseline).
@@ -1333,6 +1336,79 @@ class ChartDataIn(BaseModel):
 
 class CopyHtmlOut(BaseModel):
     html: str
+
+
+class PasteImageOut(BaseModel):
+    """One picture to paste by hand (the Medium copy has a marker line where it goes)."""
+
+    slot_id: str
+    number: int
+    total: int
+    label: str
+    caption: str
+    alt: str
+    # The line in the copied article it replaces, e.g. "[Image 2 of 6: paste it here]".
+    marker: str
+    width: int
+    height: int
+    # Always a PNG (the browser clipboard takes no other picture type).
+    png_url: str
+
+
+class PublishedIn(BaseModel):
+    """The published story: its address, or its HTML as the author copied it (one of the two)."""
+
+    url: str = Field(default="", max_length=2000)
+    html: str = Field(default="", max_length=8_000_000)
+
+
+class SyncImageOut(BaseModel):
+    action: Literal["kept", "restore", "replace", "add", "remove"]
+    slot_id: str
+    label: str
+    # The picture in the app now, and the published one (served from the preview) when it differs.
+    current_url: str | None = None
+    published_url: str | None = None
+    # The caption as published (without the credit), None = unchanged; and the app's caption now.
+    caption: str | None = None
+    old_caption: str = ""
+    note: str = ""
+
+
+class SyncChangeOut(BaseModel):
+    before: str
+    after: str
+
+
+class SyncPreviewOut(BaseModel):
+    token: str
+    # Where it was read from: the RSS feed, the page, or what the author pasted.
+    source: Literal["feed", "page", "paste"]
+    url: str
+    title: str
+    old_title: str
+    subtitle: str
+    old_subtitle: str
+    title_changed: bool
+    subtitle_changed: bool
+    changes: list[SyncChangeOut]
+    images: list[SyncImageOut]
+    words_before: int
+    words_after: int
+    # Share of the post's words that changed (0-1).
+    changed_share: float
+    warnings: list[str]
+    # Nothing to bring back: the app already has the published version.
+    unchanged: bool
+    stage: str
+
+
+class SyncApplyIn(BaseModel):
+    token: str = Field(min_length=8, max_length=64)
+    # Learn short wording fixes for the persona, as a manual save does.
+    learn: bool = True
+    # Mark the post published (which compares it with what was generated, for the persona's evolution).
+    mark_published: bool = True
 
 
 class LinkedInPostOut(BaseModel):

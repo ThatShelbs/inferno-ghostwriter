@@ -908,6 +908,19 @@ export interface OpeningStyleOut {
   min_humor: number;
 }
 
+export interface PasteImageOut {
+  slot_id: string;
+  number: number;
+  total: number;
+  label: string;
+  caption: string;
+  alt: string;
+  marker: string;
+  width: number;
+  height: number;
+  png_url: string;
+}
+
 export interface PersonaCreate {
   name: string;
   display_name?: string;
@@ -1142,6 +1155,8 @@ export interface ProjectOut {
   stage: string;
   outcome: string | null;
   published_at: string | null;
+  published_url?: string;
+  published_synced_at?: string | null;
   has_baseline: boolean;
   edit_rate: number | null;
   evolutions: EvolutionOut[];
@@ -1181,6 +1196,11 @@ export interface ProjectUpdate {
   persona_id?: number | null;
   stage?: "draft" | "ready" | "published" | null;
   outcome?: "too_early" | "small" | "good" | "viral" | null;
+}
+
+export interface PublishedIn {
+  url?: string;
+  html?: string;
 }
 
 export interface RedrawAllIn {
@@ -1760,6 +1780,48 @@ export interface SurpriseOut {
   spec: Record<string, unknown>;
   archetype: ArchetypeOut;
   secondary: ArchetypeOut | null;
+}
+
+export interface SyncApplyIn {
+  token: string;
+  learn?: boolean;
+  mark_published?: boolean;
+}
+
+export interface SyncChangeOut {
+  before: string;
+  after: string;
+}
+
+export interface SyncImageOut {
+  action: "kept" | "restore" | "replace" | "add" | "remove";
+  slot_id: string;
+  label: string;
+  current_url?: string | null;
+  published_url?: string | null;
+  caption?: string | null;
+  old_caption?: string;
+  note?: string;
+}
+
+export interface SyncPreviewOut {
+  token: string;
+  source: "feed" | "page" | "paste";
+  url: string;
+  title: string;
+  old_title: string;
+  subtitle: string;
+  old_subtitle: string;
+  title_changed: boolean;
+  subtitle_changed: boolean;
+  changes: SyncChangeOut[];
+  images: SyncImageOut[];
+  words_before: number;
+  words_after: number;
+  changed_share: number;
+  warnings: string[];
+  unchanged: boolean;
+  stage: string;
 }
 
 export interface TemplateSectionIn {

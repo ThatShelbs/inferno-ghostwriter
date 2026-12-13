@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import asdict
 from typing import Annotated, Any
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
@@ -37,6 +38,7 @@ from inferno_ghostwriter.api.schemas import (
     MoveImageIn,
     OpeningCatalogOut,
     OpeningStyleOut,
+    PasteImageOut,
     PickIn,
     PriorityTagOut,
     ProjectCreate,
@@ -65,6 +67,7 @@ from inferno_ghostwriter.evolution import change_stage, edit_rate, start_analysi
 from inferno_ghostwriter.experiments.models import Experiment, Scenario, default_scenarios
 from inferno_ghostwriter.experiments.service import rerun as rerun_experiment
 from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post, missing_alt
+from inferno_ghostwriter.export.paste import paste_png, paste_steps
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, houserules, kinds, priorities, raster
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import remix as remixing
@@ -543,9 +546,10 @@ def restore_revision(project_id: int, index: int, session: SessionDep, services:
     for added in [entry["added_slot"]] if entry.get("added_slot") else entry.get("added_slots") or []:
         # The text from before an image was added: the image goes too, or its placeholder would come straight back.
         _drop_added_image(session, services, project, str(added))
-    if isinstance(entry.get("removed_image"), dict):
-        # The text from before an image was removed: the image comes back with it (its files were kept).
-        _bring_back_image(session, project, entry["removed_image"])
+    for removed in [entry.get("removed_image"), *(entry.get("removed_images") or [])]:
+        if isinstance(removed, dict):
+            # The text from before an image was removed: the image comes back with it (its files were kept).
+            _bring_back_image(session, project, removed)
     push_revision(project, f"Before restoring: {entry.get('label', '')}", "restore")
     project.markdown = finish_text(str(entry.get("markdown", "")), project.plan)
     _reorder_images(session, project)
@@ -1654,6 +1658,26 @@ def export_copy_html(project_id: int, platform: str, session: SessionDep, servic
     project = project_or_404(session, project_id)
     html = copy_html(project, project_images(session, project_id), services.storage.image_dir(project_id), _check_platform(platform))
     return CopyHtmlOut(html=html)
+
+
+@router.get("/projects/{project_id}/export/{platform}/images", response_model=list[PasteImageOut])
+def export_paste_images(project_id: int, platform: str, session: SessionDep, services: ServicesDep) -> list[PasteImageOut]:
+    """The post's pictures in reading order, for pasting one by one (with their captions as published)."""
+    project = project_or_404(session, project_id)
+    checked = _check_platform(platform)
+    steps = paste_steps(project, project_images(session, project_id), services.storage.image_dir(project_id))
+    return [
+        PasteImageOut(**asdict(step), png_url=f"/api/projects/{project_id}/export/{checked}/images/{step.slot_id}.png") for step in steps
+    ]
+
+
+@router.get("/projects/{project_id}/export/{platform}/images/{slot_id}.png")
+def export_paste_png(project_id: int, platform: str, slot_id: str, session: SessionDep, services: ServicesDep) -> Response:
+    project_or_404(session, project_id)
+    png = paste_png(project_images(session, project_id), services.storage.image_dir(project_id), _check_platform(platform), slot_id)
+    if png is None:
+        raise HTTPException(404, "That image has no picture yet.")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/projects/{project_id}/linkedin-post", response_model=LinkedInPostOut)

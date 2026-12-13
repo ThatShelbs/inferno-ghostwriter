@@ -47,9 +47,11 @@ THUMBNAIL_SIZE = {
 INSTRUCTIONS = {
     "medium": """Publishing on Medium
 ====================
-1. In Inferno Ghostwriter's export dialog, click "Copy for Medium" and paste into a new Medium story
-   (images are embedded in the copied content). If any image does not come through, drag it in
-   from the images/ folder and paste its caption from post.md.
+1. In Inferno Ghostwriter's export dialog, click "Copy article" and paste into a new Medium story.
+   The title and subtitle land in Medium's own fields; each picture is a line such as
+   "[Image 2 of 6: paste it here]". Then click "Paste images": the helper copies each picture and
+   its caption in turn (select the marker line and paste, then click under the picture and paste
+   the caption). The pictures are also in the images/ folder; captions are in post.md.
 2. Medium crops the story preview from the first image (about 2.2:1). The opening image in this export
    is already padded so nothing is cut off; if you pick "Change preview image", use thumbnail.png (5:2).
 3. Headings are mapped to Medium's two heading sizes (large = section, small = subsection).
@@ -111,9 +113,11 @@ def copy_html(project: Project, images: list[ProjectImage], image_dir: Path, pla
     """HTML for the clipboard: images embedded as data URIs so a paste carries them."""
     figures = figures_for(images, image_dir)
     if platform == "medium":
-        # Medium: title h1, subtitle h2, sections h3 (large heading), subsections h4 (small heading).
-        keep_whole = thumbnail_fit(images) == "contain"
-        return body_html(project.markdown, figures, src=lambda f: _medium_uri(f, keep_whole), heading_shift=1)
+        # Medium keeps two heading sizes: h3 (large) and h4 (small). The title is the first line and a small heading
+        # right under it becomes Medium's subtitle, so: title h1, subtitle h4, sections h3, subsections h4.
+        # Medium drops pasted data-URI pictures and leaves their captions behind as body text, so each picture is a
+        # marker line instead; the export dialog's paste helper copies the pictures and captions one by one.
+        return body_html(project.markdown, figures, src=lambda f: "", heading_shift=1, subtitle_tag="h4", figure=medium_marker)
     if platform in ("substack", "linkedin", "x"):
         # The title (and subtitle) go in the platform's own fields; ## and ### map to its two heading sizes.
         return body_html(strip_title(project.markdown), figures, src=web_uri, include_title=True)
@@ -202,6 +206,17 @@ def build_bundle(
 
 
 MEDIUM_PREVIEW_SIZE = (1600, 640)
+
+# What stands in for a picture in the Medium copy. ``published.html_md`` reads leftovers back to the slot.
+MARKER_RE = re.compile(r"\[Image (\d+) of (\d+)[^\]]*\]")
+
+
+def marker_text(number: int, total: int) -> str:
+    return f"[Image {number} of {total}: paste it here]"
+
+
+def medium_marker(fig: Figure, number: int, total: int) -> str:
+    return f"<p><strong>{marker_text(number, total)}</strong></p>"
 
 
 def _medium_uri(fig: Figure, keep_whole: bool) -> str:

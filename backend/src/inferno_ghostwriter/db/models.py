@@ -150,6 +150,9 @@ class Project(SQLModel, table=True):
     # How a published post did: too_early | small | good | viral; None until published.
     outcome: str | None = None
     published_at: datetime | None = None
+    # Where the post went live (the story's address), and when its published version was last synced back (see published/).
+    published_url: str = ""
+    published_synced_at: datetime | None = None
     # The text exactly as the app last generated it (reset by each full generation), to compare with what was published.
     baseline_markdown: str = Field(default="", sa_column=Column(Text, default=""))
     baseline_title: str = ""
