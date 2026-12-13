@@ -247,12 +247,35 @@ describe('ImageCard', () => {
     )
     await userEvent.click(screen.getByRole('button', { name: 'More' }))
     expect(screen.getByRole('menuitem', { name: /Download SVG/ })).toHaveAttribute('href', '/api/images/8/svg')
+    expect(screen.queryByRole('menuitem', { name: /Download PowerPoint/ })).not.toBeInTheDocument()
     await userEvent.click(screen.getByRole('menuitem', { name: /Move up/ }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/images/8/move' && init?.method === 'POST')).toBe(true))
     await userEvent.click(screen.getByRole('button', { name: 'More' }))
     await userEvent.click(screen.getByRole('menuitem', { name: /Remove image/ }))
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Remove this image?' })).getByRole('button', { name: 'Remove image' }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([url, init]) => url === '/api/images/8' && init?.method === 'DELETE')).toBe(true))
+  })
+
+  it('offers a slide as PowerPoint and SVG, and only a slide as PowerPoint', async () => {
+    const slide = meme({
+      id: 9,
+      kind: 'diagram',
+      slot_id: 'img3',
+      provider: 'claude-slide',
+      has_svg: true,
+      has_pptx: true,
+      room: { ...ROOM, room: 'body', slots: [] },
+    })
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageCard projectId={3} image={slide} images={[slide]} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'More' }))
+    const pptx = screen.getByRole('menuitem', { name: /Download PowerPoint/ })
+    expect(pptx).toHaveAttribute('href', '/api/images/9/pptx')
+    expect(pptx).toHaveAttribute('download', 'img3.pptx')
+    expect(screen.getByRole('menuitem', { name: /Download SVG/ })).toBeInTheDocument()
   })
 
   it('has no Move or Remove for the closing meme', async () => {

@@ -958,6 +958,21 @@ def image_svg(image_id: int, session: SessionDep, services: ServicesDep) -> Resp
     return Response(svg, media_type="image/svg+xml", headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@router.get("/images/{image_id}/pptx")
+def image_pptx(image_id: int, session: SessionDep, services: ServicesDep) -> Response:
+    """The picture on show as an editable one-slide PowerPoint file (an image designed as a slide); 404 otherwise."""
+    image = image_or_404(session, image_id)
+    project = project_or_404(session, image.project_id)
+    deck = services.images.pptx_source(image, project.brand_kit)
+    if deck is None:
+        raise HTTPException(404, "This picture was not designed as a slide: download the PNG instead.")
+    name = f"{image.slot_id or 'image'}.pptx"
+    return Response(deck, media_type=PPTX_TYPE, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+
+
 def _palette_or_422(palette: list[str]) -> list[str]:
     """An image's own colors as the author typed them: 3-8 hex colors, or none (the post's)."""
     if any(not houserules.HEX.fullmatch(str(color).strip()) for color in palette):

@@ -114,7 +114,7 @@ def test_formats_for_a_middle_slot_include_the_meme_bank(client: TestClient) -> 
     assert ids[:3] == ["diagram", "illustration", "chart"] and "nope_yep" in ids
     # The body list the card uses is unchanged.
     body = client.get("/api/image-formats", params={"room": "body", "kind": "diagram"}).json()
-    assert [f["id"] for f in body] == ["diagram", "illustration", "chart"]
+    assert [f["id"] for f in body] == ["diagram", "illustration", "chart", "slide"]
 
 
 def test_priorities_are_saved_for_the_post_and_can_become_the_persona_default(client: TestClient, sample_docx: bytes) -> None:

@@ -4,6 +4,7 @@ This is the place to read (and change) what differs between kinds. The rooms and
 rules from here (``body.PAINTABLE``, ``body.KIND_OPTIONS``, ``remix.KIND_DIMENSIONS``, ``api.image_room.KIND_LABELS``
 are views of it), and ``ImageOut.kind_label`` sends the label to the app. To add a kind: add it to
 ``writer.schemas.ImageKind``, add a ``KindSpec`` here, then teach its room to draw it (see ``docs/images.md``).
+Which kinds may also be designed as one presentation slide is ``images.slides.KINDS``.
 """
 
 from __future__ import annotations

@@ -897,6 +897,8 @@ class ImageOut(BaseModel):
     aspects: list[str] = []
     # Whether GET /api/images/{id}/svg has the picture as SVG (Claude's SVG, a code-drawn diagram or an uploaded SVG).
     has_svg: bool = False
+    # Whether the picture was designed as a slide and downloads as an editable PowerPoint file (GET /images/{id}/pptx).
+    has_pptx: bool = False
     # The repository figure this slot shows (see repos/): its id, set while the figure itself is on show ("" otherwise).
     asset: str = ""
     # Freeform: the house style rules are off for this image (any colors, words, characters and shape); see docs/images.md.

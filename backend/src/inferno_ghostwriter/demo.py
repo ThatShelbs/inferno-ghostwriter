@@ -658,6 +658,8 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         }
     if name == "BodyIdeas":
         return body_ideas_payload(prompt)
+    if name == "SlideDesign":
+        return slide_design_payload(prompt)
     if name == "MemeStagingEdit":
         return meme_staging_edit_payload(prompt)
     if name == "ChartSpec":
@@ -1420,6 +1422,21 @@ def body_ideas_payload(prompt: str) -> dict[str, Any]:
             for i in range(int(count.group(1)) if count else 4)
         ]
     }
+
+
+def slide_design_payload(prompt: str) -> dict[str, Any]:
+    """A slide: an edit or repair returns the slide it was shown; a new one is a hand-made sample for the kind, moved
+    onto the canvas the author chose."""
+    from inferno_ghostwriter.images.slides.samples import sample
+
+    current = re.search(r"<current>\s*(\{.*?\})\s*</current>", prompt, flags=re.DOTALL)
+    if current:
+        return {"slide": json.loads(current.group(1)), "caption": "The idea at a glance"}
+    kind = re.search(r"Design the \*\*([a-z_]+)\*\* image", prompt)
+    canvas = re.search(r"Canvas: `([0-9a-z:]+)` \(", prompt)
+    name = {"icon": "icons", "chart": "number"}.get(kind.group(1) if kind else "", "flow")
+    slide = sample(name, canvas.group(1) if canvas else "")
+    return {"slide": slide.model_dump(), "caption": "The idea at a glance"}
 
 
 def meme_staging_edit_payload(prompt: str) -> dict[str, Any]:

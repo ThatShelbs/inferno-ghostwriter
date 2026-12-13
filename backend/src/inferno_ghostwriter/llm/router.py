@@ -85,7 +85,7 @@ def image_category(task: str) -> ImageCategory | None:
     if task in ("image pitch judge", "image sheet judge", "image refine judge"):
         return "judge"
     if (
-        task in ("chart image design", "chart image edit", "diagram design", "opening data art")
+        task in ("chart image design", "chart image edit", "diagram design", "slide design", "slide edit", "opening data art")
         or task.startswith("meme edit (")
         or (task.startswith("opening ") and task.endswith(" build"))
     ):

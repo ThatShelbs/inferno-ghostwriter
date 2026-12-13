@@ -307,9 +307,12 @@ async def test_an_in_body_image_gets_ideas_candidates_and_finalists() -> None:
     assert len(ideas["concepts"]) == 4 and all(c["kind"] == "diagram" for c in ideas["concepts"])
     drawn, index = await room.run(ideas, body_context(), None)
     assert index == 0 and ideas["tried"] == [0, 1]
-    # The first idea fills a code diagram template; the second is drawn freehand. Code also draws the filled pipeline
-    # as a list (no call), so the judge compares three pictures from two design calls.
-    assert llm.tasks().count("diagram image design") == 1 and llm.tasks().count("diagram design") == 1
+    # The first idea fills a code diagram template; the second (no template) is designed as a slide. Code also draws
+    # the filled pipeline as a list (no call), so the judge compares three pictures from two design calls.
+    assert llm.tasks().count("slide design") == 1 and llm.tasks().count("diagram design") == 1
+    assert "diagram image design" not in llm.tasks() and drawn.finalists[2].provider == "claude-slide"
+    sheet = next(c for c in llm.calls if c["task"] == "image sheet judge")
+    assert "(designed as a slide)" in sheet["prompt"] and "Slides: judge it as a slide" in sheet["prompt"]
     assert [f.layout for f in drawn.finalists] == ["Pipeline, in a row", "Pipeline, as a list", ""]
     assert next(c for c in llm.calls if c["task"] == "image sheet judge")["images"] == 3
     assert drawn.provider == "claude-diagram" and "image sheet judge" in llm.tasks()
@@ -340,8 +343,11 @@ async def test_every_room_reads_the_post_and_menus_from_the_cached_system_prompt
             assert system[-1] == block, call["task"]
         if call["task"] in ("opening ideas", "meme ideas"):  # in-body prompts keep only the text around their slot
             assert sentence not in call["prompt"], call["task"]
-    designs = [c for c in llm.calls if c["task"] == "diagram image design"]
+    from inferno_ghostwriter.images.slides import icon_menu
+
+    designs = [c for c in llm.calls if c["task"] == "slide design"]
     assert designs and catalog_text() in designs[0]["system"][0].text and catalog_text() not in designs[0]["prompt"]
+    assert icon_menu() in designs[0]["system"][0].text and icon_menu() not in designs[0]["prompt"]
 
 
 async def test_an_svg_that_fails_its_lint_gets_a_targeted_repair() -> None:
