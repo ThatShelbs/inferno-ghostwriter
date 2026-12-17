@@ -3,10 +3,11 @@
 Vega-Lite places a ``text`` mark where the spec says and cannot move it out of a line's way, so a value label at a
 point, a callout or a legend can end up crossed by a line. Authors asked for exactly this to be cleaned up ("no
 collisions", "the labels on the line"), and 4 of 27 of one author's freehand charts had it (LOOP.md, round 8). The
-check reads the chart's scenegraph (``vl_convert.vegalite_to_scenegraph``, no model call): every text mark's box, from
-its position, offset, alignment, baseline and font size (width estimated at 0.56 em per character), against every
-segment of every line mark, in the same coordinates. It errs toward missing a crossing (layered groups it cannot place
-are skipped), never toward inventing one.
+check reads the chart's scenegraph
+(``vl_convert.vegalite_to_scenegraph``, no model call): every text mark's box, from its position, offset, alignment,
+baseline and font size (width estimated at 0.56 em per character), against every segment of every line mark, in the
+same coordinates, with exact segment clipping (a line that clips a label's corner counts). It errs toward missing a
+crossing (marks it cannot place are skipped), never toward inventing one.
 """
 
 from __future__ import annotations
@@ -22,13 +23,17 @@ log = logging.getLogger(__name__)
 
 Box = tuple[str, float, float, float, float]
 Segment = tuple[tuple[float, float], tuple[float, float]]
+# A line mark's segment, and whether that mark is one segment only (a callout's leader line can be).
+LineSegment = tuple[Segment, bool]
 # Box sides are pulled in this much, so a line that only grazes a label's edge does not count.
 INSET = 1.0
 CHAR_EM = 0.56
-SAMPLES = 20
+# A segment this short (px) with an end this close to a label is that label's leader line, not a crossing.
+LEADER_MAX = 60.0
+LEADER_REACH = 6.0
 
 
-def _collect(node: Any, ox: float, oy: float, texts: list[Box], lines: list[Segment]) -> None:
+def _collect(node: Any, ox: float, oy: float, texts: list[Box], lines: list[LineSegment]) -> None:
     if isinstance(node, list):
         for item in node:
             _collect(item, ox, oy, texts, lines)
@@ -61,22 +66,49 @@ def _collect(node: Any, ox: float, oy: float, texts: list[Box], lines: list[Segm
             for i in node.get("items", [])
             if isinstance(i, dict) and i.get("x") is not None and i.get("y") is not None
         ]
-        lines.extend(itertools.pairwise(points))
+        single = len(points) == 2
+        lines.extend((segment, single) for segment in itertools.pairwise(points))
         return
     for key in ("root", "scenegraph", "items"):
         if key in node:
             _collect(node[key], ox, oy, texts, lines)
 
 
-def _crosses(segment: Segment, box: Box) -> bool:
+def _leader(segment: Segment, single: bool, box: Box) -> bool:
+    """A callout's leader line: a line mark of one short segment that ends at the label it points to (meant to touch
+    it). A curve is many short segments, so it never counts as one."""
+    if not single:
+        return False
     (px, py), (qx, qy) = segment
     _, x0, y0, x1, y1 = box
-    for step in range(SAMPLES + 1):
-        t = step / SAMPLES
-        x, y = px + (qx - px) * t, py + (qy - py) * t
-        if x0 < x < x1 and y0 < y < y1:
-            return True
-    return False
+    if ((qx - px) ** 2 + (qy - py) ** 2) ** 0.5 > LEADER_MAX:
+        return False
+    near = LEADER_REACH + INSET
+    return any(x0 - near <= x <= x1 + near and y0 - near <= y <= y1 + near for x, y in segment)
+
+
+def _crosses(line: LineSegment, box: Box) -> bool:
+    """Whether the segment passes through the box's inside (Liang-Barsky clipping: exact, however short the overlap)."""
+    segment, single = line
+    if _leader(segment, single, box):
+        return False
+    (px, py), (qx, qy) = segment
+    _, x0, y0, x1, y1 = box
+    dx, dy = qx - px, qy - py
+    low, high = 0.0, 1.0
+    for p, q in ((-dx, px - x0), (dx, x1 - px), (-dy, py - y0), (dy, y1 - py)):
+        if p == 0:
+            if q <= 0:
+                return False  # parallel to this side and outside it
+            continue
+        t = q / p
+        if p < 0:
+            low = max(low, t)
+        else:
+            high = min(high, t)
+        if low >= high:
+            return False
+    return True
 
 
 def crossed_labels(spec: dict[str, Any]) -> list[str]:
@@ -89,7 +121,7 @@ def crossed_labels(spec: dict[str, Any]) -> list[str]:
     if isinstance(graph, str):
         graph = json.loads(graph)
     texts: list[Box] = []
-    lines: list[Segment] = []
+    lines: list[LineSegment] = []
     _collect(graph, 0.0, 0.0, texts, lines)
     if not lines:
         return []

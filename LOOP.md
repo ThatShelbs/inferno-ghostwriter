@@ -52,6 +52,7 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 | 6 | 7.5 | 7 | 7.5 | 7 | 8 | 5 images at once; slow paintings cut after a 120 s grace |
 | 7 | 8 | 7 | 7.5 | 7 | 8 | meme room learns the author's kept vs passed-over formats, says so on the card |
 | 8 | 8 | 7 | 7.5 | 7 | 8 | free line-through-label chart check with one targeted repair; per-action size report |
+| 9 | 8 | 7 | 7.5 | 7 | 8.5 | exact chart check (Pareto now caught), leader lines exempt, round 8 claim corrected |
 
 ## Rejected / parked ideas
 
@@ -63,6 +64,8 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 - Strengthen re-sent edits (R4): rejected, 0 of 45 consecutive edit pairs are re-sends.
 - Hide Who makes it without other models (R5): rejected, deliberate discoverability decision.
 - Raise image concurrency (R5): rejected then; **reversed in R6** with new evidence (real image-phase timings, per-backend caps already in place).
+- Points-over-label chart check (R9): rejected, 1 of 27.
+- Per-persona colour ramp learning (R9): rejected, pins were a series look.
 - Label-on-label overlap check (R8): rejected, 0 of 27 real charts.
 - Code-enforced "no dual axes" (R8): rejected, Pareto briefs need them.
 - Give the image judge the author's format taste (R7): rejected, keep the judge independent.
@@ -412,10 +415,47 @@ Generic families (comic strips, caption, chat thread) are shown a lot and rarely
 - Full backend suite: 1856 passed, 4 skipped (17m09s); ruff, mypy clean.
 
 **Critique**
-- The check misses some layouts (the Pareto's nested layer groups), so it under-reports; it never invents a crossing on the 27 real charts (all 4 hits checked by eye).
+- The check misses some layouts (the Pareto's nested layer groups), so it under-reports; it never invents a crossing on the 27 real charts (all 4 hits checked by eye). **Corrected in round 9:** only 2 of the 4 had been checked by eye; the Pareto miss was a sampling gap, not layering (see round 9).
 - A repair is an extra call on ~15% of freely designed charts. That is the price of fixing what authors complained about; recipe charts and code templates are untouched.
 - Character-width estimate (0.56 em) is approximate; wide glyphs or emoji could be mis-boxed.
 
 **Scores after round 8**: quality 8, UX 7, speed 7.5, cost 7, reliability 8.
 
 **Next round priorities**: chart Edits through the same check; Image studio (bulk) flow review; then the final consolidation round.
+
+### Round 9: a sharper chart check, and checking my own claims
+
+**Evidence**
+- Round 8's LOOP entry said all 4 flagged charts were checked by eye; only 2 had been. Checked now: the raincloud chart's violin outline runs into "half violin (the cloud)" (real); the 3-D ZIP chart's "19 in Week 7" is crossed by a faint floor line of the 3-D grid (borderline).
+- The Pareto chart the author complained about was missed because its line clips the "25%" label over only ~6 px while the detector sampled each segment every ~7 px (scenegraph: segment (70,162)→(205,94.5), label box x 192-218, y 98-114). Not a layering problem, as round 8 guessed.
+- Freehand chart Edits already go through `BodyRoom.design` (`service.py:1904`), so they get the check; recipe edits are code-built. No change needed.
+- Points covering a label (≥2 symbols inside a label box): 1 of 27 charts. Too rare to check.
+- Image studio: `Project.image_priorities` set on 0 of 29 posts, `Persona.default_image_priorities` empty for both personas. The 6 posts with a pinned ramp are one series' shared look (series 1, viridis on white), not individual taste.
+
+**Ideas (10)**
+1. Exact segment-rectangle clipping (Liang-Barsky) instead of sampling. **Chosen**
+2. Exempt callout leaders (a one-segment line mark ending at its label). **Chosen** (first tried "any short segment": it also excused curves, which are many short segments, dropping real hits 5 → 1; narrowed to one-segment marks)
+3. Correct the record (round 8's "checked by eye"). **Chosen**
+4. Run the chart check on Edits. Not needed: already covered.
+5. Points-over-label check. Rejected: 1 of 27.
+6. Hide or remove the Studio's Priorities tab (unused). Parked: one author's history; the round 7 meme learning covers the commonest need automatically; a removal deserves a decision by the owner.
+7. Learn the colour ramp per persona. Rejected: the only pins are a series look.
+8. Faint gridlines under labels count as crossings. Accepted as is (borderline), noted.
+9. A house axis theme. Still parked (round 8).
+10. Check recipe charts too. Rejected: code lays them out.
+
+**Implemented**
+- `images/chart_lint.py`: `_crosses` uses Liang-Barsky clipping; `LineSegment` carries whether its mark is one segment; `_leader` exempts a one-segment mark with an end within `LEADER_REACH` (6 px) of the label and length ≤ `LEADER_MAX` (60 px). Docs updated.
+
+**Validation**
+- On the 27 real freehand charts: 5 flagged (Pareto "25%" now caught; network, horizon, raincloud as before; the ZIP chart borderline). By eye: 4 clear, 1 borderline, 0 false.
+- `tests/unit/test_chart_lint.py::test_a_line_that_clips_a_label_corner_counts_but_a_callout_leader_does_not` (the real Pareto segment and label box; a one-segment leader ending at the label is not flagged, the same segment as part of a curve is).
+- Full backend suite: 1857 passed, 4 skipped (18m18s); ruff, mypy clean.
+
+**Critique**
+- This round was mostly about the honesty and precision of round 8's check, not new user-facing features. That was the right call: an imprecise check that fires a paid repair on false hits costs money and trust.
+- The leader exemption is a heuristic (one-segment mark, ≤60 px, end within 6 px).
+
+**Scores after round 9**: quality 8, UX 7, speed 7.5, cost 7, reliability 8.5.
+
+**Next round (10, final)**: consolidate. Re-measure the baseline numbers end to end, review the whole diff for regressions and leftover complexity, then the final report.

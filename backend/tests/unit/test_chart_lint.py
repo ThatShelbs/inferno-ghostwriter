@@ -35,6 +35,16 @@ def test_a_label_on_the_line_is_found_and_one_off_it_is_not() -> None:
     assert len(problems) == 1 and '"Halfway there"' in problems[0] and "dx/dy" in problems[0]
 
 
+def test_a_line_that_clips_a_label_corner_counts_but_a_callout_leader_does_not() -> None:
+    from inferno_ghostwriter.images.chart_lint import _crosses
+
+    box = ("25%", 192.0, 98.0, 218.0, 114.0)
+    pareto = ((70.0, 162.0), (205.0, 94.5))  # the real Pareto segment: inside the box for only a few pixels
+    assert _crosses((pareto, False), box)
+    leader = ((150.0, 106.0), (190.0, 106.0))  # one short segment ending at the label's left edge
+    assert not _crosses((leader, True), box) and _crosses((((150.0, 106.0), (200.0, 106.0)), False), box)
+
+
 def test_a_chart_with_no_line_or_an_unreadable_spec_is_never_flagged() -> None:
     bars = prepare_vega_spec(
         {"data": {"values": [{"a": "x", "b": 1}]}, "mark": "bar", "encoding": {"x": {"field": "a"}, "y": {"field": "b"}}}
