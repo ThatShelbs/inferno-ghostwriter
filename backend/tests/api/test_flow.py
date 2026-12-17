@@ -634,7 +634,9 @@ def test_meme_formats_new_ideas_and_edits(client: TestClient, sample_docx: bytes
     assert sum(1 for f in formats if f.get("paint_only")) == 8
     assert client.get("/api/image-formats", params={"room": "nope"}).status_code == 422
     body_kinds = client.get("/api/image-formats", params={"room": "body", "kind": "diagram"}).json()
-    assert [f["id"] for f in body_kinds] == ["diagram", "illustration", "chart", "slide"]
+    # The kinds first, then the slide layouts, chart types and diagram templates it may be drawn as.
+    assert [f["id"] for f in body_kinds][:4] == ["diagram", "illustration", "chart", "slide"]
+    assert {f["group"] for f in body_kinds[4:]} == {"Slide layouts", "Chart types", "Diagram templates"}
 
     project = ready_post(client, sample_docx)
     meme = next(i for i in project["images"] if i["kind"] == "meme")

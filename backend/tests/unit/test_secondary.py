@@ -234,6 +234,8 @@ def test_image_routing_and_quality_are_saved_field_by_field(client: TestClient, 
         "meme_share": 0.9,
         "art_share": 0.9,
         "cheat_share": 0.9,
+        "icon_share": 0.5,
+        "infographic_share": 0.35,
         "style_refs": True,
     }
     assert out["image_quality"] == "lean"
