@@ -46,12 +46,15 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 | 0 (baseline) | 7 | 5 | 6 | 6 | 7 | rich but heavy; many controls |
 | 1 | 7 | 5.5 | 6.5 | 7 | 7 | twin test reused on picture actions; opener starts before briefs; click to enlarge |
 | 2 | 7.5 | 6 | 6.5 | 7 | 7 | recasting edits stick; quoted words lettered exactly; Next idea only on the Ideas board |
+| 3 | 7.5 | 6 | 6.5 | 7 | 8 | images survive a Claude limit; body room rescues failed draws; truthful limit errors |
 
 ## Rejected / parked ideas
 
 - Fewer opener candidates to cut cost (R2): rejected, fit not cost drives the 4.5 actions per opener.
 - `story.condense` caching (R1): rejected, already memoized.
 - Silent persona cast learning (R2): parked, `cast:` priorities exist.
+- Draw from the slot brief after all ideas fail (R3): rejected, mislabels the board.
+- Auto-retry after a limit reset (R3): rejected, jobs are in-memory.
 
 ## Rounds
 
@@ -144,3 +147,44 @@ Code reading: `casting.requested_kind` read the pin and the redraw note but **no
 **Scores after round 2**: quality 7.5, UX 6, speed 6.5, cost 7, reliability 7.
 
 **Next round priorities**: the two failure modes in the history: Claude usage limits failing images, and "None of the ideas for this image could be drawn".
+
+### Round 3: images survive a Claude usage limit and a failed design
+
+**Evidence**
+- History: 5 of 263 images ended in `error`. 3 were Claude plan usage limits (an opener, a meme, a diagram); 2 (one post, Dec 13) said "None of the ideas for this image could be drawn".
+- `llm/router.py`: on `LLMLimitError` only `FALLBACK_TASKS` (writing stages, `opening ideas`, `meme ideas`) could move, and only to the opt-in `settings.secondary.fallback` list (empty by default). Hand-drawn SVG, `image briefs`, `image text sync` and `image description` are Claude-only paths under Auto, so a limit there failed the picture even with ChatGPT signed in for images.
+- `images/body.py`: `_safe_draw` swallowed every `LLMError`, a usage limit included, so a limit read as "None of the ideas could be drawn"; and `run` gave up after its 2 picks although the room pitches 4 (the opener falls back up to 3 concepts, the meme to its next pitch then a caption meme: the body room lacked that parity).
+
+**Ideas (10)**
+1. Image work falls back to signed-in models on a Claude limit, no setting needed, unless routed to Claude. **Chosen**
+2. Body room tries its untried ideas before failing. **Chosen**
+3. Report a usage limit or lost sign-in as itself, not as a drawing failure. **Chosen**
+4. Fall back to drawing from the slot's brief after all ideas fail. Rejected during implementation: the board would mark idea 0 as on show for a picture it did not make.
+5. A "Try with ChatGPT" button on a limit error. Rejected: idea 1 does it without a click.
+6. Retry a limit after its reset time automatically. Rejected: jobs are in-memory; hours-long waits do not belong in a job.
+7. Pre-flight: warn before *Redraw all* when the plan is near its limit. Parked: no reliable remaining-quota signal from Claude Code.
+8. Keep partial results when a bulk redraw hits a limit midway (already true per image: each image fails alone). No change needed.
+9. Show which model made each candidate on the finalist strip. Parked for a UX round.
+10. Log why a design failed (error text) on the image's `remix` for later diagnosis. Parked: small, but no reader for it yet.
+
+**Implemented**
+- `llm/router.py`: `RoutingLLM._image_fallback` (every image category incl. `svg`, plus `IMAGE_TEXT_TASKS` = image briefs, image text sync, image description), signed-in models in `LIMIT_FALLBACK` order (ChatGPT, then Gemini; images only to ChatGPT), skipped when the category is routed to `claude` in Settings or the job's *Who makes it* is Claude; a model tried first is not asked again.
+- `images/body.py`: `_safe_draw(blocked=)` collects limit/sign-in errors; `_next_that_draws` tries up to `RESCUE_TRIES` (2) more untried ideas; when nothing drew and a limit was seen, that error is raised (the card shows "usage limit … resets at …").
+- Docs: `docs/configuration.md` (Images keep drawing at the Claude limit), `docs/images.md`, `CLAUDE.md`.
+
+**Self-correction during the round**: I first excluded hand-drawn SVG from the limit fallback (an existing test protects "no Claude rendering in the writing fallback"). The new test showed that under Auto, pitch/design/judge already try ChatGPT first, so the fallback would only have covered the small text tasks. SVG is the main Claude-only image path, so it is included for the limit case (same sanitizer, lint, palette snap and judge apply); pinned-to-Claude routing still never moves.
+
+**Validation**
+- `tests/unit/test_secondary.py::test_image_work_finishes_on_a_signed_in_model_when_claude_hits_its_limit` (no fallback list set; text tasks and SVG move; Claude-pinned design, Claude-pinned SVG and a job with *Who makes it* = Claude do not; signed out raises the limit).
+- `tests/unit/test_image_room.py::test_a_body_image_tries_its_other_ideas_before_failing_and_names_a_usage_limit` (2 picks fail → idea 3 drawn; all limited → `LLMLimitError` "usage limit", not "none could be drawn").
+- Not validated against a real limit (cannot be triggered for free); the router path is unit-tested with mocks.
+- Full backend suite: 1848 passed, 4 skipped (17m53s); ruff and mypy clean.
+
+**Critique**
+- Under a limit, ChatGPT-authored SVG may look less like the house style than Claude's; the judge still scores it, and the alternative was no picture.
+- Rescue tries cost up to 2 more design calls only when both candidates already failed: no cost on the happy path (`usage_report` unchanged).
+- The two historical "none could be drawn" errors may have been limits (now named correctly) or real render failures (now rescued); the history cannot tell which.
+
+**Scores after round 3**: quality 7.5, UX 6, speed 6.5, cost 7, reliability 8.
+
+**Next round priorities**: the opener (4.5 author actions on average): what the first draft gets wrong. Then the full suite time (17-18 min per round here) as a developer-speed concern only if it blocks.

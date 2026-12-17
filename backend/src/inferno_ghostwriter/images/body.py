@@ -64,7 +64,7 @@ from inferno_ghostwriter.images.slides import archetypes as slide_layouts
 from inferno_ghostwriter.images.specs import ChartSpec, SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, post_block, with_post
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
-from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, UsageSink
+from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, LLMLimitError, LLMNotConfiguredError, UsageSink
 from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
@@ -77,6 +77,8 @@ PAINT_SIZE = {k: KINDS[k].paint_size for k in PAINTABLE}
 RENDER_WIDTH = {k: KINDS[k].render_width for k in BODY_KINDS}
 KIND_OPTIONS = {k: KINDS[k].redraw_as for k in BODY_KINDS}
 PITCHES = 4
+# Ideas tried one by one after every picked candidate failed to draw (with 2 candidates, all 4 pitches get a go).
+RESCUE_TRIES = 2
 DIAGRAM = "claude-diagram"
 SLIDE = slides.PROVIDER
 FIGURES_LINE = "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
@@ -552,6 +554,7 @@ class BodyRoom:
         # Code-drawn candidates differ in kind or template where the pitches allow it (``spread``).
         picks = spread(concepts, untried, count) or pool[:1] or [0]
         options: list[tuple[int, Drawn]] = []
+        blocked: list[LLMError] = []
         await drawing(len(picks))
         if await self.paints(ctx):
             # GPT paints this slot instead of code drawing it: the same number of candidates, all painted, from the
@@ -562,13 +565,17 @@ class BodyRoom:
             made = await asyncio.gather(*(self._painted(concepts[i], ctx, usage) for i in ideas_ok))
             options = [(i, d) for i, d in zip(ideas_ok, made, strict=True) if d is not None]
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches
-            results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage) for i in picks))
+            results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage, blocked) for i in picks))
             options = [(i, d) for i, d in zip(picks, results, strict=True) if d is not None]
             # A diagram may also get one painted infographic of its best idea, judged beside the drawings.
             if options and await self.paints_infographic(ctx, concepts[options[0][0]]):
                 info = await self._infographic(concepts[options[0][0]], ctx, usage)
                 if info is not None:
                     options.append((options[0][0], info))
+        if not options and not blocked:
+            options = await self._next_that_draws(concepts, [i for i in untried if i not in picks], ctx, usage, blocked)
+        if not options and blocked:
+            raise blocked[0]  # the usage limit or sign-in, as it is: no other idea would have drawn either
         if not options:
             raise ImageProviderError("None of the ideas for this image could be drawn. Click Redraw to try again.")
         options = self.with_layouts(options, ctx)
@@ -885,9 +892,30 @@ class BodyRoom:
             f"<instruction>\n{fix}\n</instruction>\nThe current design:\n<current>\n{current.spec[:20000]}\n</current>\n"
         )
 
-    async def _safe_draw(self, idea: dict[str, Any], ctx: BodyContext, extra: str, usage: UsageSink | None) -> Drawn | None:
+    async def _next_that_draws(
+        self, concepts: list[dict[str, Any]], rest: list[int], ctx: BodyContext, usage: UsageSink | None, blocked: list[LLMError]
+    ) -> list[tuple[int, Drawn]]:
+        """When every picked idea failed to draw: the next untried ideas, one at a time (at most ``RESCUE_TRIES``), before
+        the image is given up as an error (the opening and meme rooms fall back to their next pitch the same way)."""
+        for i in rest[:RESCUE_TRIES]:
+            if (drawn := await self._safe_draw(concepts[i], ctx, "", usage, blocked)) is not None:
+                return [(i, drawn)]
+            if blocked:
+                break
+        return []
+
+    async def _safe_draw(
+        self, idea: dict[str, Any], ctx: BodyContext, extra: str, usage: UsageSink | None, blocked: list[LLMError] | None = None
+    ) -> Drawn | None:
+        """One idea drawn, or None when it could not be (the next idea may well draw). A usage limit or a lost sign-in
+        is kept in ``blocked``, so an image that ends with nothing says why instead of "none of the ideas could be drawn"."""
         try:
             return await self.draw(idea, ctx, extra, usage)
+        except (LLMLimitError, LLMNotConfiguredError) as exc:
+            if blocked is not None:
+                blocked.append(exc)
+            log.info("Body idea could not be drawn: %s", exc)
+            return None
         except (ImageProviderError, LLMError) as exc:
             log.info("Body idea could not be drawn: %s", exc)
             return None

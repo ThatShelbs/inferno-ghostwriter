@@ -11,7 +11,7 @@ from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import FakeLLM
 from inferno_ghostwriter.images.judge import PitchRanking, PitchScore, SheetScore, SheetVerdict, judge_sheet, rank_pitches
 from inferno_ghostwriter.llm.base import LLMError, LLMImagesUnsupportedError, LLMLimitError, LLMNotConfiguredError, LLMRefusalError
-from inferno_ghostwriter.llm.router import RoutingLLM
+from inferno_ghostwriter.llm.router import RoutingLLM, image_model
 from inferno_ghostwriter.llm.secondary import MODEL_IDS, SecondaryCLI
 from inferno_ghostwriter.main import create_app
 from inferno_ghostwriter.services import Services, load_runtime_settings
@@ -64,6 +64,34 @@ async def test_quota_fallback_excludes_claude_rendering_and_refusals(settings: S
     codex.complete.assert_not_awaited()
     claude.structured.side_effect = LLMLimitError("Quota")
     assert await router.structured(task="post plan", **request) == Answer(word="example")
+
+
+async def test_image_work_finishes_on_a_signed_in_model_when_claude_hits_its_limit(settings: Settings) -> None:
+    claude = FakeLLM()
+    claude.structured = AsyncMock(side_effect=LLMLimitError("Quota"))
+    codex = SecondaryCLI("codex", discover=False)
+    codex.signed_in = AsyncMock(return_value=True)
+    codex.complete = AsyncMock(return_value=Answer(word="example"))
+    settings.secondary.images.design = "claude"  # a first choice of Claude still falls back on a limit only when auto
+    settings.secondary.images.pitch = "auto"
+    router = RoutingLLM(settings, api=claude, subscription=claude, secondary={"codex": codex})
+    request = dict(system=[], prompt="Example", schema=Answer, effort="medium")
+    # No fallback list is set: signing in to ChatGPT for images is enough.
+    assert not settings.secondary.fallback
+    for task in ("image briefs", "image text sync"):
+        assert await router.structured(task=task, **request) == Answer(word="example")
+    # Hand-drawn SVG stays with Claude on Auto, but under a limit another model draws rather than nothing.
+    assert await router.structured(task="illustration image design", **request) == Answer(word="example")
+    with pytest.raises(LLMLimitError):  # the author routed designs to Claude: no other model takes them
+        await router.structured(task="diagram design", **request)
+    settings.secondary.images.svg = "claude"
+    with pytest.raises(LLMLimitError):
+        await router.structured(task="illustration image design", **request)
+    with image_model("claude"), pytest.raises(LLMLimitError):  # this job asked for Claude
+        await router.structured(task="image briefs", **request)
+    codex.signed_in.return_value = False
+    with pytest.raises(LLMLimitError):
+        await router.structured(task="image briefs", **request)
 
 
 async def test_writing_stages_can_mix_claude_and_both_secondary_models(settings: Settings) -> None:

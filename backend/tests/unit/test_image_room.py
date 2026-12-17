@@ -321,6 +321,37 @@ async def test_an_in_body_image_gets_ideas_candidates_and_finalists() -> None:
     assert drawn.alt == drawn.reads_as == "A clear, friendly picture of the post's point."
 
 
+async def test_a_body_image_tries_its_other_ideas_before_failing_and_names_a_usage_limit() -> None:
+    from unittest.mock import patch
+
+    from inferno_ghostwriter.images.base import ImageProviderError
+    from inferno_ghostwriter.llm.base import LLMLimitError
+
+    llm = FakeLLM()
+    room = BodyRoom(llm, Settings())
+    ideas = await room.pitch(body_context(), [], None)
+    real = room.draw
+    calls: list[str] = []
+
+    async def first_two_break(idea, ctx, variation, usage):  # type: ignore[no-untyped-def]
+        calls.append(idea["concept"])
+        if len(calls) <= 2:
+            raise ImageProviderError("the design did not render")
+        return await real(idea, ctx, variation, usage)
+
+    with patch.object(room, "draw", side_effect=first_two_break):
+        drawn, index = await room.run(ideas, body_context(), None)
+    # Both picked candidates failed; the third idea drew instead of an error.
+    assert index == 2 and drawn.png and len(calls) >= 3
+
+    async def limited(idea, ctx, variation, usage):  # type: ignore[no-untyped-def]
+        raise LLMLimitError("Your Claude plan's usage limit is reached.")
+
+    ideas = await room.pitch(body_context(), [], None)
+    with patch.object(room, "draw", side_effect=limited), pytest.raises(LLMLimitError, match="usage limit"):
+        await room.run(ideas, body_context(), None)
+
+
 async def test_every_room_reads_the_post_and_menus_from_the_cached_system_prompt() -> None:
     from inferno_ghostwriter.images.figures import catalog_text
     from inferno_ghostwriter.images.story import post_block
