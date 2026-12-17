@@ -364,6 +364,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   // What the judge saw in the picture on show (also its alt text): a check that it reads as meant, kept with the quiet notes.
   const readsAs = (image.finalists ?? []).find((f) => f.current)?.reads_as
   if (readsAs) about.push({ key: 'reads', node: <p aria-label="What the judge saw in it">Reads as: {readsAs}</p> })
+  if (room?.taste) about.push({ key: 'taste', node: <p aria-label="How your earlier memes steered it">{room.taste}</p> })
   if (room?.why) {
     about.push({
       key: 'why',

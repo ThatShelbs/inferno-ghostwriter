@@ -50,6 +50,7 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 | 4 | 7.5 | 6.5 | 6.5 | 7 | 8 | clean finalist/version labels; outcome-true version labels; opener/meme actions measured |
 | 5 | 7.5 | 7 | 6.5 | 7 | 8 | Redraw options: 4 up front, the rest under More options; quieter card |
 | 6 | 7.5 | 7 | 7.5 | 7 | 8 | 5 images at once; slow paintings cut after a 120 s grace |
+| 7 | 8 | 7 | 7.5 | 7 | 8 | meme room learns the author's kept vs passed-over formats, says so on the card |
 
 ## Rejected / parked ideas
 
@@ -61,6 +62,7 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 - Strengthen re-sent edits (R4): rejected, 0 of 45 consecutive edit pairs are re-sends.
 - Hide Who makes it without other models (R5): rejected, deliberate discoverability decision.
 - Raise image concurrency (R5): rejected then; **reversed in R6** with new evidence (real image-phase timings, per-backend caps already in place).
+- Give the image judge the author's format taste (R7): rejected, keep the judge independent.
 - Straggler grace in the mixed-candidate opener (R6): rejected, it would cut every painting.
 - Group runner-ups in Versions (R4): rejected, the "Shown on the post only" filter exists.
 
@@ -322,3 +324,55 @@ Relevance check: only 4 of 742 stored pitches quote an anchor that is not in the
 **Scores after round 6**: quality 7.5, UX 7, speed 7.5, cost 7, reliability 8.
 
 **Next round priorities**: the Ideas board and Image studio (the other two big surfaces), and closing-meme quality signals in the history (memes average 3.1 actions).
+
+### Round 7: the meme room learns which formats this author keeps
+
+**Evidence (history, 28 memes of persona 1)**
+Formats shown to the author per meme (first draft, finalists, every version) versus the format kept on show:
+
+| format | shown in | kept |
+|---|---|---|
+| Three-panel comic strip | 12 | 1 |
+| Gru's plan | 9 | 2 |
+| Classic caption | 9 | 1 |
+| Nope / Yep | 8 | 3 |
+| Team chat thread | 6 | 1 |
+| Expanding brain | 6 | 3 |
+| Right? Right? | 6 | 3 |
+| Panik / Kalm / Panik | 4 | 3 |
+| Is this a…? | 4 | 2 |
+| Two buttons | 2 | 2 |
+
+Generic families (comic strips, caption, chat thread) are shown a lot and rarely kept; famous formats are kept in half or more. The room had no memory of this: `MemeContext.recent_formats` only avoids repeats, and the judge (which ranks comics well) does not know the author's taste. Earlier memes average 3.1 author actions (round 4).
+
+**Ideas (10)**
+1. Per-persona format taste from history (shown vs kept), model-free. **Chosen**
+2. Tell the writers' room; nudge the ranking (−3 / +1 on a 3-30 total), never filter. **Chosen** (with 1)
+3. Say it on the card (*About this image*) so the learning is never silent (round 2's concern). **Chosen**
+4. Lower the comic family's house share for everyone. Rejected: one author's data; per-persona learning covers it.
+5. Give the judge the taste too. Rejected: the judge should stay an independent reader; the nudge already acts on the ranking.
+6. Decay old memes in the record. Parked: little history yet (28 memes); revisit when a persona has 100+.
+7. Same learning for opener styles. Parked: first drafts are almost all `editorial` and recent ones are kept (round 4), so there is no contrast to learn from yet.
+8. Show the record as chips in Priorities (`meme:` prefer/avoid). Parked: would duplicate the automatic nudge; maybe as a "make it explicit" button later.
+9. Re-pitch automatically when every pitch is a passed-over format. Rejected: costs a call; the note steers the first round.
+10. Body-image kind taste (which kinds get replaced). Parked: body images average 1.6 actions; little signal.
+
+**Implemented**
+- `images/memes/taste.py`: `read` (shown vs kept per format; an upload counts as nothing kept), `FormatTaste.nudge`, `note` (the pitch-room line), `shown_note` (the card line). Thresholds `SHOWN_MIN` 3, `PASSED_SHARE` 0.25, `LIKED_SHARE` 0.5 (and kept ≥2).
+- `ImageService._meme_taste` (persona's memes in other posts, A/B variants excluded) → `MemeContext.taste`; `MemeMaker._ideate` adds the note and stores `state["taste"]`; `_scores` adds the nudge.
+- `ImageRoomOut.taste` (`api/image_room`), `types.gen.ts`, card *About this image* line. Docs: `docs/images.md` (Memes), `CLAUDE.md`.
+
+**Validation**
+- On the real history the module concludes: likes Expanding brain, Right? Right?, Is this a…?, Panik / Kalm / Panik, Two buttons; passes over Three-panel comic strip, Classic caption, Gru's plan, Team chat thread, Distracted boyfriend, Pointing twins (matches the table; Distracted and Pointing twins count more appearances persona-wide than the per-meme table above because uploads and older versions are included).
+- Tests: `test_memes.py::test_the_room_learns_which_formats_this_author_keeps`, `::test_the_pitch_room_hears_the_authors_taste_and_ranks_with_it` (prompt carries the note; every score moves by exactly the nudge); `ImageCard.test.tsx` (the About line). `usage_report`: meme ideas prompt 26.0 → 26.1 kB on the demo post (cause of the 0.1 kB not isolated; the note itself is about 400 characters for a persona with history). Calls unchanged.
+- Not validated: whether kept-rates improve after the change (needs new posts by the author).
+- Full backend suite: 1853 passed, 4 skipped (17m10s); ruff, mypy clean; frontend `ImageCard.test.tsx` 27 passed, typecheck and oxlint clean.
+
+**Critique**
+- A self-reinforcing loop is possible: a passed-over format is pitched less, so it is shown less and its record freezes. The nudge is small and the note still allows it "when clearly the funniest fit"; decay is parked until there is more history.
+- "Kept" means "on show when the author stopped", which includes giving up. An upload counts as nothing kept, which is the honest reading.
+- The thresholds are tuned on one author (28 memes). They are constants in one module, easy to revisit.
+
+**Scores after round 7**: quality 8, UX 7, speed 7.5, cost 7, reliability 8.
+
+**Next round priorities**: Image studio / bulk flows (Redraw all) and cost: the critique call on every Redraw, and the sheet judge's image count.

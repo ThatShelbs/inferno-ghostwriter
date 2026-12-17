@@ -811,6 +811,8 @@ class ImageRoomOut(BaseModel):
     sources: list[SourceOut] = []
     # Formats that suit this image best, best first (shown as "Suggested" on the board).
     suggested: list[str] = []
+    # A meme: which formats its pitches were nudged toward, from the author's earlier memes ("" = none).
+    taste: str = ""
 
 
 class FinalistOut(BaseModel):

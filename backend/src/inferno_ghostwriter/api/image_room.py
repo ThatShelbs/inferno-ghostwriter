@@ -25,6 +25,7 @@ from inferno_ghostwriter.images.body import KIND_OPTIONS
 from inferno_ghostwriter.images.diagrams import TEMPLATES
 from inferno_ghostwriter.images.diagrams.origin import origin as diagram_origin
 from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
+from inferno_ghostwriter.images.memes import taste as meme_taste
 from inferno_ghostwriter.images.memes.generate import panel_scores
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.room import ruled_out as opening_ruled_out
@@ -358,6 +359,7 @@ def _meme_room(state: dict[str, Any]) -> ImageRoomOut:
         fallback_from=failed.name if failed else "",
         pitches=pitches,
         slots=_meme_slots(state),
+        taste=meme_taste.shown_note(state.get("taste")),
     )
 
 

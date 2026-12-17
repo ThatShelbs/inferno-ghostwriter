@@ -43,7 +43,7 @@ from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with
 from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
 from inferno_ghostwriter.images.memes import scenes
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
-from inferno_ghostwriter.images.memes.formats import FALLBACK, FAMILIES, MemeFormat, build_spec, get_format, menu, paint_name
+from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FALLBACK, FAMILIES, MemeFormat, build_spec, get_format, menu, paint_name
 from inferno_ghostwriter.images.memes.settings import configure as configure_settings
 from inferno_ghostwriter.images.memes.specs import (
     CastPick,
@@ -55,6 +55,8 @@ from inferno_ghostwriter.images.memes.specs import (
     MemeText,
     PanelPick,
 )
+from inferno_ghostwriter.images.memes.taste import FormatTaste
+from inferno_ghostwriter.images.memes.taste import note as taste_note
 from inferno_ghostwriter.images.palettes import Scheme, from_id
 from inferno_ghostwriter.images.palettes import pick as pick_colors
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
@@ -118,6 +120,8 @@ class MemeContext:
     note: str = ""
     # Seeds the angle cards; a new one each run keeps pitches fresh.
     seed: int | None = None
+    # Which formats this author keeps and passes over, from their own memes (``memes/taste.py``).
+    taste: FormatTaste = field(default_factory=FormatTaste)
 
 
 def position_guide(post: MemeContext) -> str:
@@ -1026,7 +1030,8 @@ class MemeMaker:
                 "unless one of these is clearly the funniest fit.\n"
                 if recent and not only
                 else ""
-            ),
+            )
+            + ("" if only else taste_note(post.taste, {f.id: f.name for f in ALL_FORMATS})),
         )
         system = with_post(self.system, post.markdown)
         ideas = await self.llm.structured(
@@ -1074,7 +1079,7 @@ class MemeMaker:
         entries = [c.model_dump() for c in concepts]
         for i, concept in enumerate(concepts):
             entries[i]["anchored"] = anchored(concept.anchor, post.markdown)
-        scores = self._scores(concepts, entries, ranking_)
+        scores = self._scores(concepts, entries, ranking_, post.taste)
         chosen = max(range(len(concepts)), key=lambda i: (scores[i], total(concepts[i])))
         words = None
         fmt = get_format(concepts[chosen].format)
@@ -1090,6 +1095,8 @@ class MemeMaker:
         }
         why = ranking_.notes[chosen] if ranking_ and ranking_.notes[chosen] else ideas.why
         state.update(concepts=entries, chosen=chosen, why=why)
+        if post.taste:  # said on the card, so the nudge is never silent
+            state["taste"] = {"liked": list(post.taste.liked), "passed": list(post.taste.passed)}
         return state
 
     async def _ideate_more(
@@ -1123,11 +1130,16 @@ class MemeMaker:
         }
 
     @staticmethod
-    def _scores(concepts: list[MemeConcept], entries: list[dict[str, Any]], ranking_: Ranking | None) -> list[float]:
-        """One score per pitch: the judge's (writers' own as a stand-in), with vetoed and unanchored pitches last."""
+    def _scores(
+        concepts: list[MemeConcept], entries: list[dict[str, Any]], ranking_: Ranking | None, taste: FormatTaste | None = None
+    ) -> list[float]:
+        """One score per pitch: the judge's (writers' own as a stand-in), with vetoed and unanchored pitches last, nudged
+        by the formats this author keeps or passes over (``memes/taste.py``)."""
         scores = []
         for i, concept in enumerate(concepts):
             score = ranking_.totals[i] if ranking_ else total(concept)[0] / 3
+            if taste is not None:
+                score += taste.nudge(concept.format)
             if ranking_ and i in ranking_.vetoed:
                 score -= 100
             if not entries[i]["anchored"]:

@@ -167,6 +167,16 @@ describe('ImageCard', () => {
     await waitFor(() => expect(sent('/api/images/7/pick')).toEqual({ index: 1 }))
   })
 
+  it('says when the author’s earlier memes steered the ideas', () => {
+    const taste = 'Its ideas favored formats you usually keep (Nope / Yep), from your earlier memes.'
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageCard projectId={3} image={meme({ room: { ...ROOM, taste } })} images={[]} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByLabelText('How your earlier memes steered it')).toHaveTextContent(taste)
+  })
+
   it('opens the shared ideas room, ranks pitches and sends a steer with new pitches', async () => {
     const { sent } = setup()
     await userEvent.click(screen.getByRole('button', { name: 'Ideas' }))
