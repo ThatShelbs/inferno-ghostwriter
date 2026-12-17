@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from typing import Any
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import FakeLLM
@@ -133,3 +134,55 @@ async def test_icons_have_their_own_paint_share() -> None:
     assert not await BodyRoom(llm, _painting_settings(icon_share=0.0, native_share=1.0)).paints(ctx)
     assert await BodyRoom(llm, _painting_settings(icon_share=1.0, native_share=0.0)).paints(ctx)
     assert await BodyRoom(llm, _painting_settings(icon_share=0.0, native_share=1.0)).paints(body_context(kind="illustration"))
+
+
+class _WeakJudge(FakeLLM):
+    """Scores every first-round picture 3 and prefers the second picture in a before/after look."""
+
+    async def structured(self, **kwargs: Any) -> Any:
+        made = await super().structured(**kwargs)
+        if kwargs["task"] == "image sheet judge":
+            for s in made.scores:
+                s.score, s.concept_fit, s.teaches = 3, 3, 3
+        if kwargs["task"] == "image refine judge":
+            for s in made.scores:
+                s.score = 9 if s.candidate == 1 else 2
+        return made
+
+
+async def test_a_weak_winner_is_swapped_for_a_different_kind_of_picture_once() -> None:
+    from tests.unit.test_image_briefs import DETAIL
+
+    llm = _WeakJudge()
+    room = BodyRoom(llm, Settings())
+    ctx = body_context(detail=DETAIL)
+    ideas = await room.pitch(ctx, [], None)
+    drawn_shapes = [(c["kind"], c["template"]) for c in ideas["concepts"]]
+    drawn, index = await room.run(ideas, ctx, None)
+    # The two drawn first are kept as finalists behind the swap, which is a shape not drawn before.
+    assert drawn.score > 8 and drawn_shapes[index] not in drawn_shapes[:2]
+    # One more design and one before/after look (the demo judge asks for no fix, so nothing was refined first).
+    assert llm.tasks().count("diagram design") == 3 and llm.tasks().count("image refine judge") == 1
+
+    # A strong winner is never swapped (the usual budget holds).
+    llm2 = FakeLLM()
+    room2 = BodyRoom(llm2, Settings())
+    await room2.run(await room2.pitch(ctx, [], None), ctx, None)
+    assert llm2.tasks().count("diagram design") == 2
+
+
+async def test_the_authors_priorities_can_rule_a_maker_out() -> None:
+    from inferno_ghostwriter.images import priorities
+
+    ids = {t.id for t in priorities.catalog()}
+    assert {"shape:diagram", "shape:diagram:flowchart", "shape:slide:key_points", "maker:paint", "maker:python"} <= ids
+    llm = FakeLLM()
+    llm.painter = True
+    room = BodyRoom(llm, _painting_settings(native_share=1.0, icon_share=1.0))
+    assert await room.paints(body_context(kind="illustration"))
+    assert not await room.paints(body_context(kind="illustration", makers_avoided=("paint",)))
+    # Without recipes, a chart that named one is designed freely.
+    drawn = await BodyRoom(FakeLLM(), Settings()).draw(
+        {"kind": "chart", "concept": "c", "template": "slope"}, body_context(kind="chart", makers_avoided=("recipe",)), "", None
+    )
+    assert drawn.provider == "vega-lite" and charts.recipe_of(drawn.spec) is None

@@ -167,6 +167,8 @@ class BodyContext:
     # The post's visual mix (``images/mix.py``): the shape suggested for this slot and those of the other images.
     planned_shape: str = ""
     sibling_shapes: tuple[str, ...] = ()
+    # Makers the author's Priorities rule out ("paint", "python", "recipe"; ``images/priorities.MAKERS``).
+    makers_avoided: tuple[str, ...] = ()
 
 
 _SOURCE_CLAIM = re.compile(
@@ -396,6 +398,8 @@ class BodyRoom:
         """Whether GPT paints this slot (an illustration or icon, the roll in ``raster.use_native``; icons have their
         own share, so about half are code-drawn rows of labelled icons)."""
         kind: raster.PaintKind = "icon" if ctx.kind == "icon" else "illustration"
+        if "paint" in ctx.makers_avoided and raster.chosen_medium() != "paint":
+            return False
         return ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, self.paint_seed(ctx), kind)
 
     async def paints_infographic(self, ctx: BodyContext, idea: dict[str, Any]) -> bool:
@@ -403,6 +407,8 @@ class BodyRoom:
         numbers (a value diagram's numbers may be the post's, and a chart's always matter), no exact form to match and
         no image it builds on; then a share of such slots (``infographic_share``)."""
         if ctx.kind != "diagram" or ctx.form or ctx.builds_on or str(idea.get("kind") or ctx.kind) != "diagram":
+            return False
+        if "paint" in ctx.makers_avoided:
             return False
         if str(idea.get("template") or "") in VALUE_TEMPLATES:
             return False
@@ -648,6 +654,11 @@ class BodyRoom:
                 options[best_k] = (i, fixed)
         else:
             order = list(range(min(keep, len(options))))
+        if sheet is not None and order:
+            swapped = await self.escalate(concepts, ideas, options, order[0], ctx, usage, context=context, post=post, claim=claim)
+            if swapped is not None:
+                options.append(swapped)
+                order = [len(options) - 1, *order][:keep]
         finalists = []
         for k in order:
             i, d = options[k]
@@ -661,6 +672,63 @@ class BodyRoom:
         winner_index, winner = finalists[0]
         winner.finalists = [d for _, d in finalists] if len(finalists) > 1 else []
         return winner, winner_index
+
+    async def escalate(
+        self,
+        concepts: list[dict[str, Any]],
+        ideas: dict[str, Any],
+        options: list[tuple[int, Drawn]],
+        best_k: int,
+        ctx: BodyContext,
+        usage: UsageSink | None,
+        *,
+        context: str,
+        post: SystemBlock,
+        claim: str,
+    ) -> tuple[int, Drawn] | None:
+        """When the best picture still scores below ``escalate_below``, polishing it again rarely saves it: draw the
+        best untried idea of a different kind of picture once (another kind or template; never for an exact form or an
+        image that builds on another) and keep it only if the judge prefers it. Returns the new option or None."""
+        i, best = options[best_k]
+        if best.score is None or best.score >= fanout(self.settings).escalate_below or ctx.form or ctx.builds_on:
+            return None
+        drawn_shapes = {shape_of(concepts[j]) for j, _ in options}
+        tried = {*ideas.get("tried", []), *(j for j, _ in options)}
+        other = next(
+            (
+                j
+                for j in range(len(concepts))
+                if j not in tried and shape_of(concepts[j]) not in drawn_shapes and concepts[j].get("anchored", True)
+            ),
+            None,
+        )
+        if other is None:
+            return None
+        await stage(*REFINING)
+        fresh = await self._safe_draw(concepts[other], ctx, "", usage)
+        if fresh is None:
+            return None
+        second = await rejudge(
+            self.llm,
+            self.settings,
+            context=context,
+            candidate=concept_text(concepts[other]),
+            fix=f"Show it as a different kind of picture: {concepts[other].get('kind')} {concepts[other].get('template') or ''}".strip(),
+            before=best.png,
+            after=fresh.png,
+            usage=usage,
+            post=post,
+            kind=str(concepts[other].get("kind") or ctx.kind),
+            claim=claim,
+        )
+        if second is None or not second.keep_after or second.score <= best.score:
+            return None
+        fresh.score, fresh.reads_as = second.score, second.reads_as
+        fresh.alt = alt_from(fresh.reads_as, fresh.alt)
+        if second.concept_fit:
+            concepts[other]["concept_fit"] = second.concept_fit
+        log.info("Body image %s: swapped a weak %s for %s", ctx.slot_id, shape_of(concepts[i]), shape_of(concepts[other]))
+        return other, fresh
 
     @staticmethod
     def claim(ctx: BodyContext) -> str:
@@ -837,9 +905,10 @@ class BodyRoom:
             return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         if kind == "screenshot" and template in CARD_TEMPLATES and cards.nearby_blocks(ctx.markdown, ctx.slot_id):
             return await self.card(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
-        if kind == "chart" and template in charts.RECIPES and not ctx.builds_on:
+        if kind == "chart" and template in charts.RECIPES and not ctx.builds_on and "recipe" not in ctx.makers_avoided:
             return await self.chart_recipe(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
-        if kind == "chart" and template == PYTHON_CHART and not ctx.builds_on and self.pychart is not None and self.pychart.can_run():
+        python_ok = "python" not in ctx.makers_avoided and self.pychart is not None and self.pychart.can_run()
+        if kind == "chart" and template == PYTHON_CHART and not ctx.builds_on and python_ok:
             return await self.python_chart(concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on, form=ctx.form):
             layout = slide_layout(template, kind)

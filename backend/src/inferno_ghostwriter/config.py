@@ -50,9 +50,12 @@ class Fanout:
     body_candidates: int
     refine: int
     refine_below: float
+    # A body image whose best picture still scores below this after refining gets one try at a different kind of
+    # picture (another template, a chart, a slide), kept only if the judge prefers it (``BodyRoom.escalate``).
+    escalate_below: float = 6.5
 
 
-QUALITY_FANOUT: dict[str, Fanout] = {"lean": Fanout(3, 2, 1, 8.0), "max": Fanout(6, 3, 3, 11.0)}
+QUALITY_FANOUT: dict[str, Fanout] = {"lean": Fanout(3, 2, 1, 8.0, 6.5), "max": Fanout(6, 3, 3, 11.0, 7.5)}
 
 # A persona's own image quality (``Persona.image_quality``) for the image job running now; None = the app setting.
 _quality: ContextVar[str | None] = ContextVar("image_quality", default=None)
@@ -73,7 +76,8 @@ def fanout(settings: Settings) -> Fanout:
     chosen = _quality.get()
     if chosen is not None:
         return QUALITY_FANOUT[chosen]
-    return Fanout(settings.image_builds, settings.image_body_candidates, settings.image_refine, settings.image_refine_below)
+    escalate = QUALITY_FANOUT.get(settings.image_quality, QUALITY_FANOUT["lean"]).escalate_below
+    return Fanout(settings.image_builds, settings.image_body_candidates, settings.image_refine, settings.image_refine_below, escalate)
 
 
 # "api": Anthropic API (Console credits). "subscription": the user's Claude Pro/Max plan via Claude Code.

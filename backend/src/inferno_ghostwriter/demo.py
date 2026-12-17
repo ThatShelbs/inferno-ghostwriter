@@ -1419,6 +1419,7 @@ def sheet_verdict_payload(prompt: str) -> dict[str, Any]:
                 "fidelity": 0,
                 # Asked only when the sheet has a claim; the same for every candidate, so the order stays by score.
                 "concept_fit": 8 if "`concept_fit` 1-10" in prompt else 0,
+                "teaches": 8 if "`teaches` 1-10" in prompt else 0,
                 "fix": "",
             }
             for i in range(max(1, _candidate_count(prompt)))

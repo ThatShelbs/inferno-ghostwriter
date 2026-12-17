@@ -18,9 +18,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from inferno_ghostwriter.images import remix
+from inferno_ghostwriter.images.diagrams import TEMPLATES
 from inferno_ghostwriter.images.kinds import KINDS
 from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FAMILIES
 from inferno_ghostwriter.images.opening.styles import STYLES
+from inferno_ghostwriter.images.slides.archetypes import LAYOUTS
 
 PREFER, AVOID = "prefer", "avoid"
 VALUES = (PREFER, AVOID)
@@ -33,6 +35,23 @@ GROUPS = {
     "medium": "Medium",
     "cast": "Who is in it",
     "staging": "Staging",
+    "shape": "Picture types",
+    "maker": "Who makes it",
+}
+
+# The kinds of picture the post's visual mix weighs (``images/mix.py`` reads ``shape:`` tags).
+SHAPE_FAMILIES = {
+    "diagram": ("Diagrams", "Code-drawn diagrams: flows, architectures, trees, tables, maps of parts"),
+    "chart": ("Charts", "Charts of numbers: the post's own or illustrative"),
+    "slide": ("Summary slides", "One clean slide: key points, a big number, old vs new"),
+    "illustration": ("Illustrations", "A drawn or painted picture of the idea"),
+    "icon": ("Icon rows", "A few labelled icons that anchor a list"),
+    "card": ("Code and prompt cards", "The post's own code, shell session or prompt with callouts"),
+}
+MAKERS = {
+    "paint": ("Painted by ChatGPT", "Paintings and painted infographics (needs a ChatGPT sign-in)"),
+    "python": ("Charts from Python code", "Charts drawn by plotting code (needs Run example code)"),
+    "recipe": ("Polished chart types", "Ranked bars, slopes, waterfalls and other chart types built by code"),
 }
 
 
@@ -50,6 +69,10 @@ def catalog() -> list[Tag]:
     tags = [Tag(f"style:{s.id}", s.label, GROUPS["style"], s.summary) for s in STYLES if s.id != "meme"]
     tags += [Tag(f"meme:{f.id}", f.name, f"{GROUPS['meme']}: {FAMILIES[f.family]}", f.when_to_use) for f in ALL_FORMATS]
     tags += [Tag(f"kind:{k.id}", k.label, GROUPS["kind"], k.use) for k in KINDS.values() if k.id not in ("hero", "meme", "hands_on_viz")]
+    tags += [Tag(f"shape:{k}", label, GROUPS["shape"], hint) for k, (label, hint) in SHAPE_FAMILIES.items()]
+    tags += [Tag(f"shape:diagram:{t.id}", t.name, f"{GROUPS['shape']}: diagrams", t.use_when) for t in TEMPLATES.values()]
+    tags += [Tag(f"shape:slide:{lay.id}", f"Slide: {lay.name}", f"{GROUPS['shape']}: slides", lay.use_when) for lay in LAYOUTS.values()]
+    tags += [Tag(f"maker:{k}", label, GROUPS["maker"], hint) for k, (label, hint) in MAKERS.items()]
     for dimension in (remix.PALETTE, remix.MEDIUM, remix.CAST, remix.STAGING):
         tags += [
             Tag(f"{dimension}:{t.id}", t.label, GROUPS[dimension], swatch=tuple(t.colors)) for t in remix.TWEAKS if t.dimension == dimension

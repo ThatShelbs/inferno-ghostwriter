@@ -1500,6 +1500,7 @@ class ImageService:
             form=slot_briefs.form_of(image.form, slot_briefs.detail_for(image.brief_detail, image.prompt)),
             # The post's visual mix: this slot's suggested shape and what the others are planned as.
             planned_shape=image.planned_shape,
+            makers_avoided=tuple(priorities_.ids(priorities, "maker", priorities_.AVOID)),
             sibling_shapes=self._sibling_shapes(image),
         )
 
