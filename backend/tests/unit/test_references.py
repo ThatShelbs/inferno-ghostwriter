@@ -5,6 +5,7 @@ import pytest
 
 from inferno_ghostwriter.db import ProjectReference
 from inferno_ghostwriter.llm import Citation, ResearchResult
+from inferno_ghostwriter.writer.closing import ClosingPlan
 from inferno_ghostwriter.writer.dials import auto_reference_count
 from inferno_ghostwriter.writer.links import HttpLinkChecker
 from inferno_ghostwriter.writer.references import (
@@ -48,7 +49,7 @@ def edit(replace: str, *, url: str = "", quote: str = "") -> ReferenceEdit:
     return ReferenceEdit(slot="r1", find="", replace=replace, url=url, title="", speaker="", quote=quote)
 
 
-@pytest.mark.parametrize(("words", "count"), [(800, 5), (2000, 5), (2500, 6), (3000, 7), (6000, 12)])
+@pytest.mark.parametrize(("words", "count"), [(800, 8), (1500, 10), (2000, 13), (3000, 20), (4500, 30), (6000, 30)])
 def test_reference_count_grows_with_length(words: int, count: int) -> None:
     assert auto_reference_count(words) == count
 
@@ -57,7 +58,7 @@ def test_plan_keeps_placeable_slots_only() -> None:
     plan = ReferencePlan(
         slots=[
             slot("source", "First paragraph says something."),
-            slot("quote", "First paragraph says something.", "blockquote"),  # same paragraph: dropped
+            slot("quote", "First paragraph says something.", "blockquote"),  # overlaps the source's sentence: dropped
             slot("quote", "Second paragraph makes a claim.", "blockquote"),
             slot("source", 'code = "Do not anchor here."'),  # in code: dropped
             slot("source", "# Title"),  # the title: dropped
@@ -67,17 +68,59 @@ def test_plan_keeps_placeable_slots_only() -> None:
         ]
     )
     planned = plan_references(plan, POST, count=10, kinds=["source", "quote", "social_post", "resource", "related_article"])
+    # Inline references in reading order, then the list.
     assert [(p.slot_id, p.kind, p.placement) for p in planned] == [
         ("r1", "source", "inline"),
         ("r2", "quote", "blockquote"),
-        ("r3", "resource", "go_deeper"),
-        ("r4", "social_post", "blockquote"),
+        ("r3", "social_post", "blockquote"),
+        ("r4", "resource", "go_deeper"),
         ("r5", "related_article", "go_deeper"),
     ]
     # A blockquote anchor runs to the end of its paragraph so the quote goes after it.
-    assert planned[3].anchor == "Third paragraph wraps up."
+    assert planned[2].anchor == "Third paragraph wraps up."
     assert plan_references(plan, POST, count=2, kinds=["quote"], start_index=4)[0].slot_id == "r4"
     assert plan_references(plan, POST, count=0, kinds=["source"]) == []
+
+
+def test_a_paragraph_holds_two_references_that_never_overlap() -> None:
+    plan = ReferencePlan(
+        slots=[
+            slot("source", "First paragraph says something."),
+            slot("quote", "It has two sentences.", "blockquote"),
+            slot("social_post", "It has two sentences.", "blockquote"),  # a second blockquote in the paragraph: dropped
+            slot("source", "It has two sentences."),  # overlaps the quote's anchor: dropped
+        ]
+    )
+    planned = plan_references(plan, POST, count=10, kinds=["source", "quote", "social_post"])
+    assert [(p.kind, p.anchor) for p in planned] == [
+        ("source", "First paragraph says something."),
+        ("quote", "It has two sentences."),
+    ]
+
+
+def test_books_are_capped_and_the_closing_list_is_padded_by_code() -> None:
+    plan = ReferencePlan(slots=[slot("book", placement="go_deeper") for _ in range(4)])
+    closing = ClosingPlan(list_size=5, own_slots=1, flavor="one thing to read, one to watch, one to try")
+    planned = plan_references(
+        plan, POST, count=8, kinds=["book", "resource", "related_article", "own_post"], closing=closing, topic="Charts", title="Pies"
+    )
+    kinds = [p.kind for p in planned]
+    assert all(p.placement == "go_deeper" for p in planned) and len(planned) == 5
+    # The author's own post first, two books at most, then code-planned items that search for different things.
+    assert kinds[0] == "own_post" and kinds.count("book") == 2 and kinds.count("own_post") == 1
+    padded = [p for p in planned if p.kind in ("resource", "related_article")]
+    assert padded and len({p.query for p in padded}) == len(padded) and all(p.query.startswith("Charts Pies") for p in padded)
+    assert [p.slot_id for p in planned] == ["r1", "r2", "r3", "r4", "r5"]
+
+
+def test_a_list_of_one_or_two_links_is_left_out() -> None:
+    plan = ReferencePlan(slots=[slot("source", "First paragraph says something."), slot("resource", placement="go_deeper")])
+    no_list = ClosingPlan(list_size=0, own_slots=0, flavor="")
+    planned = plan_references(plan, POST, count=5, kinds=["source", "resource"], closing=no_list)
+    assert [p.kind for p in planned] == ["source"]
+    # Added to a list the post already has, one more item is fine.
+    planned = plan_references(plan, POST, count=5, kinds=["source", "resource"], closing=no_list, listed_before=3)
+    assert [p.kind for p in planned] == ["source", "resource"]
 
 
 def test_check_edit_rejects_invented_urls_and_quotes() -> None:
@@ -174,3 +217,24 @@ async def test_page_reader_extracts_text_and_refuses_private_addresses() -> None
     ):
         with pytest.raises(PageReadError):
             await reader.read(bad)
+
+
+async def test_many_slots_are_woven_in_batches() -> None:
+    from inferno_ghostwriter.config import Settings
+    from inferno_ghostwriter.db import Persona
+    from inferno_ghostwriter.demo import FakeLLM
+    from inferno_ghostwriter.writer.dials import Dials, resolve
+    from inferno_ghostwriter.writer.references import WEAVE_BATCH, weave_batches
+
+    llm = FakeLLM()
+    slots = [
+        (
+            PlannedReference(f"r{i}", "resource", "go_deeper", "", "p", "q"),
+            ResearchResult(text="", citations=[Citation(url=f"https://example.com/r/{i}", title=f"R{i}")]),
+        )
+        for i in range(1, WEAVE_BATCH + 4)
+    ]
+    dials = resolve(Dials(), Persona(name="P"), "Pie charts", default_revisions=0)
+    heading, edits = await weave_batches(llm=llm, settings=Settings(), system=[], markdown=POST, dials=dials, slots=slots)
+    assert heading == "Go deeper" and sorted(edits) == sorted(p.slot_id for p, _ in slots)
+    assert sum(1 for c in llm.calls if c.get("task") == "reference weave") == 2

@@ -10,7 +10,7 @@ import { FormulaFields } from '../components/FormulaFields'
 import { SampleUploader } from '../components/SampleUploader'
 import { VoiceProfilePanel } from '../components/VoiceProfilePanel'
 import { VoiceStart } from '../components/VoiceStart'
-import { Badge, Button, Card, Dialog, Field, Input, Notice, PageHeader, Select, Slider, Spinner, Switch } from '../components/ui'
+import { Badge, Button, Card, Dialog, Field, Input, Notice, PageHeader, Select, Slider, Spinner, Switch, Textarea } from '../components/ui'
 import { VoiceChips } from '../components/VoicePicker'
 import { Tabs } from '../components/tabs'
 import { panelDomId, tabDomId } from '../lib/tabs'
@@ -115,10 +115,12 @@ function defaultsFrom(persona: PersonaOut) {
     default_education: persona.default_education as Education,
     default_target_words: persona.default_target_words,
     default_image_count: persona.default_image_count ?? 0,
-    // null = automatic (at least five), 0 = none
+    // null = automatic (about one per 150 words), 0 = none
     default_reference_count: persona.default_reference_count,
     favorite_voices: persona.favorite_voices ?? [],
     blocked_voices: persona.blocked_voices ?? [],
+    own_sites: persona.own_sites ?? [],
+    amazon_affiliate_tag: persona.amazon_affiliate_tag ?? '',
     default_storytelling: persona.default_storytelling,
     default_opinion: persona.default_opinion,
     default_formality: persona.default_formality,
@@ -288,7 +290,7 @@ function SettingsTab({ persona }: { persona: PersonaOut }) {
         <Slider
           label="References per post"
           min={-1}
-          max={12}
+          max={30}
           value={draft.default_reference_count ?? -1}
           onChange={(v) => set({ default_reference_count: v < 0 ? null : v })}
           format={(v) => (v < 0 ? `Automatic (~${autoReferenceCount(draft.default_target_words)})` : v === 0 ? 'None' : `${v} references`)}
@@ -309,6 +311,32 @@ function SettingsTab({ persona }: { persona: PersonaOut }) {
               names={draft.blocked_voices}
               onChange={(names) => set({ blocked_voices: names })}
             />
+            <Field
+              label="Your blog or profile pages"
+              hint="One address per line, e.g. your Medium profile or Substack. Posts usually link one of your earlier posts found there (writing samples you imported by URL count too)."
+              htmlFor="p-own-sites"
+            >
+              <Textarea
+                id="p-own-sites"
+                rows={3}
+                value={draft.own_sites.join('\n')}
+                placeholder="https://medium.com/@you"
+                onChange={(e) => set({ own_sites: e.target.value.split('\n').slice(0, 10) })}
+              />
+            </Field>
+            <Field
+              label="Amazon Associates tag (optional)"
+              hint="Book links go to the publisher's page first. Amazon links get your tag and say (affiliate link); every other book link says (non-affiliate link)."
+              htmlFor="p-affiliate-tag"
+            >
+              <Input
+                id="p-affiliate-tag"
+                value={draft.amazon_affiliate_tag}
+                maxLength={40}
+                placeholder="yourname-20"
+                onChange={(e) => set({ amazon_affiliate_tag: e.target.value })}
+              />
+            </Field>
           </div>
         )}
         <Slider label="Humor" min={0} max={10} value={draft.default_humor} onChange={(v) => set({ default_humor: v })} format={(v) => `${v}/10`} />

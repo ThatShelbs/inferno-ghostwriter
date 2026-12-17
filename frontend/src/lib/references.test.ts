@@ -25,7 +25,9 @@ function reference(extra: Partial<ReferenceOut> = {}): ReferenceOut {
 
 describe('references', () => {
   it('matches the backend default count', () => {
-    expect([800, 2000, 2500, 3000, 6000].map(autoReferenceCount)).toEqual([5, 5, 6, 7, 12])
+    expect([800, 1500, 2000, 3000, 4500, 6000].map(autoReferenceCount)).toEqual([8, 10, 13, 20, 30, 30])
+    // Python rounds halves to even: 1,575 words is 10.5 -> 10, 1,725 is 11.5 -> 12.
+    expect([1575, 1725].map(autoReferenceCount)).toEqual([10, 12])
   })
 
   it('finds the reference a link belongs to, only while it is in the post', () => {
@@ -37,7 +39,7 @@ describe('references', () => {
 
   it('labels and limits kinds', () => {
     expect(domain('https://www.example.com/x')).toBe('example.com')
-    expect(kindsFor(reference({ placement: 'go_deeper', kind: 'resource' }))).toEqual(['resource', 'related_article'])
-    expect(kindsFor(reference())).toHaveLength(5)
+    expect(kindsFor(reference({ placement: 'go_deeper', kind: 'resource' }))).toEqual(['resource', 'related_article', 'book', 'own_post'])
+    expect(kindsFor(reference())).toHaveLength(7)
   })
 })

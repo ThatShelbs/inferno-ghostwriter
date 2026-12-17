@@ -150,7 +150,7 @@ def build_challenger(
     changed["image_count"] = images
     _tweak(tweaks, "Settings", "Images", control.image_count, images, "persona", field="default_image_count", value=images)
     if control.reference_count > 0:
-        references = _move(rng, control.reference_count, 1, 12)
+        references = _move(rng, control.reference_count, 1, 30)
         changed["reference_count"] = references
         _tweak(
             tweaks,

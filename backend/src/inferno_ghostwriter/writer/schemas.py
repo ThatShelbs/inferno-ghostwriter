@@ -127,10 +127,11 @@ ReferencePlacement = Literal["inline", "blockquote", "go_deeper"]
 
 
 class ReferenceSlot(BaseModel):
-    kind: Literal["source", "quote", "social_post", "resource", "related_article"]
+    kind: Literal["source", "quote", "social_post", "resource", "related_article", "book", "own_post"]
     placement: ReferencePlacement = Field(
         description="inline: a link worked into the anchor sentence. blockquote: a quote or post set off right after the anchor "
-        "paragraph. go_deeper: one line in the short list of things to explore next (resources and related articles only)."
+        "paragraph. go_deeper: one line in the list of things to explore next (resources, related articles, books and the "
+        "author's own posts only)."
     )
     anchor: str = Field(
         description="One sentence copied exactly from the post that this reference backs up or extends; empty for go_deeper."
@@ -159,6 +160,9 @@ class ReferenceEdit(BaseModel):
     title: str = Field(description="A short name for what is linked: the page, paper, package, video or post.")
     speaker: str = Field(description="Who said or wrote it, for quotes and social posts; empty otherwise.")
     quote: str = Field(description="The exact words quoted, as found in the research; empty if nothing is quoted.")
+    book_link: bool = Field(
+        False, description="True when the URL is a page for a book (its publisher's page or a store page), e.g. a quote's source."
+    )
 
 
 class ReferenceEdits(BaseModel):
