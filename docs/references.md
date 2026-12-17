@@ -1,6 +1,6 @@
 # References
 
-Every post includes real references that back it up and give the reader something to explore next. By default there are at least five, chosen from five kinds. (References are what the app *finds* on the web. Material you *give* it, such as a repo, a folder or a tweet to write about, is a [source](sources.md).)
+Every post includes real references that back it up and give the reader something to explore next. By default there are about one per 150 words (at least 8, at most 30), chosen from seven kinds. (References are what the app *finds* on the web. Material you *give* it, such as a repo, a folder or a tweet to write about, is a [source](sources.md).)
 
 | Kind | What it is | Where it goes |
 | --- | --- | --- |
@@ -9,24 +9,49 @@ Every post includes real references that back it up and give the reader somethin
 | **Social post** | A widely shared post on X, Bluesky, Threads, LinkedIn or Mastodon from an AI/ML voice | A blockquote with the author, handle and a link to the post |
 | **Resource** | A tutorial, Python package or YouTube video | Inline if the post mentions it, otherwise the short *Go deeper* list before the closing meme |
 | **Related article** | A closely related article or post | Same as a resource |
+| **Book** | A book the post quotes, or *the* book on its subject (never a loosely related one); at most two | Inline if the post mentions it, otherwise the list. Linked to the publisher's page, Amazon only as a fallback, and always labelled *(affiliate link)* or *(non-affiliate link)* |
+| **Your post** | One of your own earlier posts | Inline where this post touches its subject, otherwise the list |
 
-The default count is `max(5, 5 + (words − 2,000) / 500)`, capped at 12: five for a typical post, seven for 3,000 words. Change it, or pick which kinds may be used, per post (New post → Customize, or **Edit brief & settings**) or per persona (Personas → Settings & defaults). Set it to 0 for no references.
+The default count is `max(8, min(30, round(words / 150)))`: ten for a 1,500-word post, twenty for 3,000 words, thirty from 4,500. Change it (up to 30), or pick which kinds may be used, per post (New post → Customize, or **Edit brief & settings**) or per persona (Personas → Settings & defaults). Set it to 0 for no references. Every reference is its own web search, so more references take longer and cost more; `INFERNO_GHOSTWRITER_REFERENCE_PARALLEL` sets how many are researched at once.
 
 ## How they are added
 
 References are a later pass, like the images, so they never get in the way of the voice edit. After the draft is critiqued and revised, `writer/references.py`:
 
-1. **Plans** where references would strengthen the finished post (`prompts/reference_plan.md`, structured output `ReferencePlan`). Each slot has a kind, a placement, an *anchor* sentence copied from the post, and a search query. Code keeps only slots that can really be placed: allowed kinds, at most two of a kind (more only when the count requires it), one per paragraph, never in the title, a heading, a code block or an image placeholder, and at most three *Go deeper* items.
+1. **Plans** where references would strengthen the finished post (`prompts/reference_plan.md`, structured output `ReferencePlan`). Each slot has a kind, a placement, an *anchor* sentence copied from the post, and a search query. Code keeps only slots that can really be placed: allowed kinds, a varied mix (two books at most), at most two references per paragraph on sentences that never overlap (one blockquote at most), never in the title, a heading, a code block or an image placeholder, and at most six items in the closing list. Code also decides how the post ends (see below) and adds list slots itself when the planner came up short.
 2. **Researches** each slot with web search (`llm.research`, `prompts/reference_research.md`), three at a time, up to `reference_max_searches` searches each. URLs already tried are excluded. With `check_reference_links` on, every URL is fetched once: a 404, 410 or a host that does not resolve counts as dead, and the slot searches again once without it. Sites that block bots (403, 429, timeouts) are kept.
-3. **Weaves** them in with one structured call (`prompts/reference_weave.md`, `ReferenceEdits`) that returns a small find/replace edit per slot, written in the author's voice with the same cached system prompt as the rest of the post.
+3. **Weaves** them in with structured calls (`prompts/reference_weave.md`, `ReferenceEdits`) of at most ten slots each, run in parallel over the same text, that return a small find/replace edit per slot, written in the author's voice with the same cached system prompt as the rest of the post.
 4. **Checks** every edit in code before applying it (`check_edit`):
    - every new link must be one of that slot's search citations;
    - a quote (or the words of a social post) must appear in the research, ignoring case, curly quotes and spacing, and the post must quote the same words;
    - the edit must not rewrite much more than its anchor.
 
+   - a page the post already links is not linked again.
+
    An edit that fails stays out of the post, and that one reference shows an error with **Redraw**. Nothing is invented (every link comes from the search, or is one you pasted), and a failed reference never fails the post.
 
 Then the AI-detection report and the images run on the final text.
+
+## How a post ends
+
+Left to itself, the planner used to end a post with a *Go deeper* heading and one link. Code now decides the ending before planning (`writer/closing.py`, no model call), seeded on the title and text, so a regenerated post can roll differently:
+
+- About nine posts in ten end with a list of **three to five** things to explore next, placed before the closing meme. Each post is dealt a mix to cover ("one thing to read, one to watch, one to try", "a classic everyone cites, a recent piece and something practical", and others), and the weave writes a heading in the author's voice. The rest keep every reference in the text.
+- If the planner plans fewer list items than wanted, code adds search-only items (an in-depth article, a hands-on tutorial, a talk, a case study, a tool). A list that would end up with one or two links is left out instead; list items that fail get one more search and weave.
+
+## Your own posts
+
+On the persona page, **Your blog or profile pages** lists where your posts live (a Medium profile, a Substack, your blog; up to ten). Writing samples you imported by URL count too, and are used as they are with no search. About 85% of posts (`OWN_CHANCE` in `writer/closing.py`) link one of your earlier posts, and posts with 16 or more references sometimes link two: worked into a sentence that already touches the subject, or at the top of the closing list. The search is kept to your sites, and code keeps only results under one of them (`writer/own_posts.py`, `on_own_site`), so a *Your post* link can never point anywhere else. Without any addresses the kind is simply not used.
+
+## Books and affiliate links
+
+A **Book** is planned only when the post (or a planned quote) quotes it, or it is the book on the post's main subject, and at most two per post. Research looks for the publisher's own page first and the Amazon page only when the publisher has none; a quote taken from a book links the book the same way.
+
+Every link to a book's page (a book reference, a quote's book, or any Amazon product page) says whether it is an affiliate link, decided by code from the final address (`writer/books.py`):
+
+- Links the search finds never keep anyone else's affiliate or tracking codes; an Amazon link is reduced to its `/dp/<ASIN>` page.
+- With an **Amazon Associates tag** on the persona page, Amazon links get your tag and read *(affiliate link)*. Publisher pages never get a tag and read *(non-affiliate link)*, as do all book links when no tag is set.
+- A link you paste yourself is kept exactly as pasted; it reads *(affiliate link)* when it carries an affiliate code.
 
 **Virality cannot be verified.** The prompt asks for widely shared posts by recognized voices, and the checks prove the post exists and the words are real, but a search cannot prove how far a post spread.
 
@@ -81,11 +106,14 @@ Paste a URL under **Add your own link** in the References card (optionally say w
 
 | Setting | Default | Where |
 | --- | --- | --- |
-| References per post | automatic (at least 5) | Per post or persona; `reference_count` dial, `Persona.default_reference_count` (null = automatic, 0 = none) |
-| Kinds allowed | all five | Per post; `reference_kinds` dial |
+| References per post | automatic (about 1 per 150 words, 8-30) | Per post or persona, up to 30; `reference_count` dial, `Persona.default_reference_count` (null = automatic, 0 = none) |
+| Kinds allowed | all seven | Per post; `reference_kinds` dial |
+| Your blog or profile pages | none | Persona; `Persona.own_sites` |
+| Amazon Associates tag | none | Persona; `Persona.amazon_affiliate_tag` |
 | Who to quote | the rotation | Per post `reference_note`; persona *Voices you like to quote* / *Never quote* |
 | `INFERNO_GHOSTWRITER_EFFORT_REFERENCES` | `medium` | Effort for planning, research and weaving |
 | `INFERNO_GHOSTWRITER_REFERENCE_MAX_SEARCHES` | `3` | Web searches per reference |
+| `INFERNO_GHOSTWRITER_REFERENCE_PARALLEL` | `4` | References researched at the same time |
 | `INFERNO_GHOSTWRITER_CHECK_REFERENCE_LINKS` | `true` | Fetch each URL once and drop dead ones |
 
 Tests and demo mode never go online: they use `NoLinkChecker`, and `demo.FakeLLM` returns example.com links and canned quotes from invented demo voices (never words put in a real person's mouth).

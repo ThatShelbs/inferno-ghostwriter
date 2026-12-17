@@ -70,7 +70,7 @@ export function DialsFields({
           <Slider
             label="References"
             min={0}
-            max={12}
+            max={30}
             value={referenceCount}
             onChange={(v) => onChange({ referenceCount: v })}
             format={(v) => (v === 0 ? 'None' : `${v} sources, quotes and resources`)}

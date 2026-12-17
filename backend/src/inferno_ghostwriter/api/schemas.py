@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field, field_validator
 from inferno_ghostwriter.config import Connection, ImageMedium, ImageRoute, SecondaryProvider, SecondarySettings
 from inferno_ghostwriter.experiments.models import DEFAULT_MODEL as DEFAULT_EXPERIMENT_MODEL
 from inferno_ghostwriter.experiments.models import MAX_SCENARIOS, Experiment
+from inferno_ghostwriter.writer.books import clean_tag
 from inferno_ghostwriter.writer.dials import Dials, HandsOnCharts, IncludeCode, Platform, ReferenceKind
 from inferno_ghostwriter.writer.formulas import ArticleType, FormulaOption, FormulaParts
 
@@ -119,8 +120,8 @@ class PersonaDefaults(BaseModel):
     default_target_words: int | None = Field(None, ge=300, le=6000)
     # 0 = choose automatically from the length.
     default_image_count: int | None = Field(None, ge=0, le=22)
-    # null = choose from the length (at least 5), 0 = no references.
-    default_reference_count: int | None = Field(None, ge=0, le=12)
+    # null = choose from the length (about one per 150 words, 8-30), 0 = no references.
+    default_reference_count: int | None = Field(None, ge=0, le=30)
     default_storytelling: int | None = Field(None, ge=0, le=10)
     default_opinion: int | None = Field(None, ge=0, le=10)
     default_formality: int | None = Field(None, ge=0, le=10)
@@ -138,6 +139,22 @@ class PersonaDefaults(BaseModel):
     # Who quotes and social posts draw on: people the author likes quoting, and people never to quote (see writer.voices).
     favorite_voices: list[str] | None = Field(None, max_length=40)
     blocked_voices: list[str] | None = Field(None, max_length=40)
+    # Where the author's own posts live (blog or profile pages), so posts can link their earlier ones.
+    own_sites: list[str] | None = Field(None, max_length=10)
+    # The author's Amazon Associates tag for book links ("" = none: every book link is labelled non-affiliate).
+    amazon_affiliate_tag: str | None = Field(None, max_length=40)
+
+    @field_validator("own_sites")
+    @classmethod
+    def _sites(cls, value: list[str] | None) -> list[str] | None:
+        from inferno_ghostwriter.writer.own_posts import clean_sites  # it imports the database models
+
+        return None if value is None else clean_sites(value)
+
+    @field_validator("amazon_affiliate_tag")
+    @classmethod
+    def _tag(cls, value: str | None) -> str | None:
+        return None if value is None else clean_tag(value)
 
 
 class PersonaUpdate(PersonaDefaults):
@@ -265,6 +282,8 @@ class PersonaOut(BaseModel):
     default_reference_count: int | None
     favorite_voices: list[str] = Field(default_factory=list)
     blocked_voices: list[str] = Field(default_factory=list)
+    own_sites: list[str] = Field(default_factory=list)
+    amazon_affiliate_tag: str = ""
     default_storytelling: int
     default_opinion: int
     default_formality: int
@@ -1156,7 +1175,7 @@ class ReferenceVoiceOut(BaseModel):
 
 class EnrichIn(BaseModel):
     # How many references to add; left out = enough to reach the post's reference count.
-    count: int | None = Field(None, ge=1, le=12)
+    count: int | None = Field(None, ge=1, le=30)
     kinds: list[ReferenceKind] | None = None
 
 

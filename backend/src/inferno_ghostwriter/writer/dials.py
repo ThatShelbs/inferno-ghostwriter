@@ -25,8 +25,9 @@ Education = Literal["beginner", "intermediate", "expert"]
 Platform = Literal["medium", "substack", "linkedin", "x", "gumroad", "markdown"]
 IncludeCode = Literal["auto", "yes", "no"]
 HandsOnCharts = Literal["auto", "lots", "few", "none"]
-ReferenceKind = Literal["source", "quote", "social_post", "resource", "related_article"]
-REFERENCE_KINDS: tuple[ReferenceKind, ...] = ("source", "quote", "social_post", "resource", "related_article")
+ReferenceKind = Literal["source", "quote", "social_post", "resource", "related_article", "book", "own_post"]
+REFERENCE_KINDS: tuple[ReferenceKind, ...] = ("source", "quote", "social_post", "resource", "related_article", "book", "own_post")
+MAX_REFERENCES = 30
 
 TOPICS: dict[str, list[str]] = {
     "Data Science": ["data science", "data scientist", "analysis", "dataset", "statistics", "eda", "sql"],
@@ -189,7 +190,7 @@ class Dials(FormulaParts):
     target_words: int | None = Field(None, ge=300, le=6000)
     image_count: int | None = Field(None, ge=2, le=22)
     # External references worked into the post (0 = none); the kinds the mix may draw from (empty = all).
-    reference_count: int | None = Field(None, ge=0, le=12)
+    reference_count: int | None = Field(None, ge=0, le=MAX_REFERENCES)
     reference_kinds: list[ReferenceKind] | None = None
     # Who to quote in this post, in the author's words ("practitioners, not academics"); empty = the usual rotation.
     reference_note: str | None = Field(None, max_length=300)
@@ -283,8 +284,8 @@ def auto_image_count(target_words: int, words_per_image: float | None = None) ->
 
 
 def auto_reference_count(target_words: int) -> int:
-    """At least five; one more for every 500 words past 2,000."""
-    return max(5, min(12, 5 + (target_words - 2000) // 500))
+    """About one per 150 words: at least eight, at most thirty."""
+    return max(8, min(MAX_REFERENCES, round(target_words / 150)))
 
 
 def _guide(guides: dict[range, str], value: int) -> str:

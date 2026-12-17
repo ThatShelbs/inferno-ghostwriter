@@ -9,13 +9,15 @@ from inferno_ghostwriter.llm import ResearchResult
 from tests.api.test_flow import create_persona, ready_post, upload
 
 
-def test_generation_weaves_in_five_verified_references(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
+def test_generation_weaves_in_verified_references(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
     project = ready_post(client, sample_docx)
     refs = project["references"]
 
     assert project["status"] == "ready"
-    assert len(refs) == 5 and all(r["status"] == "ready" and r["in_post"] for r in refs)
-    assert {r["kind"] for r in refs} == {"source", "quote", "social_post", "resource", "related_article"}
+    # About one per 150 words (a 1,500-word post gets ten); the author has no own posts on the web, so none link them.
+    assert len(refs) == 10 and all(r["status"] == "ready" and r["in_post"] for r in refs)
+    assert {r["kind"] for r in refs} >= {"source", "quote", "social_post", "resource", "related_article"}
+    assert "own_post" not in {r["kind"] for r in refs}
     for ref in refs:
         assert f"]({ref['url']})" in project["markdown"]
         assert len(ref["history"]) == 1
@@ -25,6 +27,14 @@ def test_generation_weaves_in_five_verified_references(client: TestClient, sampl
     deeper = project["markdown"].index("## Go deeper")
     assert project["markdown"].index("](https://example.com/resource/") > deeper
     assert deeper < project["markdown"].index("{{image:meme}}")
+    # The post ends with a real list of things to explore, not one lonely link.
+    listed = [r for r in refs if r["placement"] == "go_deeper"]
+    assert 3 <= len(listed) <= 6
+    lines = project["markdown"].split("\n")
+    assert all(any(line.startswith("- [") and f"]({r['url']})" in line for line in lines) for r in listed)
+    # Every book link says whether it is an affiliate link.
+    for book in (r for r in refs if r["kind"] == "book"):
+        assert f"]({book['url']}) (non-affiliate link)" in project["markdown"]
     # References are researched and woven before the images are drawn, so images see the final text.
     tasks = fake_llm.tasks()
     assert tasks.index("reference plan") < tasks.index("research") < tasks.index("reference weave") < tasks.index("opening ideas")
@@ -63,7 +73,7 @@ def test_redraw_revert_and_remove_one_reference(client: TestClient, sample_docx:
     out = client.get(url).json()
     redrawn = next(r for r in out["references"] if r["id"] == source["id"])
     assert redrawn["url"] != source["url"] and redrawn["in_post"]
-    assert source["url"] not in out["markdown"] and redrawn["url"] in out["markdown"]
+    assert f"({source['url']})" not in out["markdown"] and f"({redrawn['url']})" in out["markdown"]
     assert len(redrawn["history"]) == 2
     assert {r["id"]: r["url"] for r in out["references"] if r["id"] != source["id"]} == others
     assert out["revisions"][0]["kind"] == "reference"
@@ -85,7 +95,7 @@ def test_redraw_revert_and_remove_one_reference(client: TestClient, sample_docx:
     # Remove puts the sentence back the way it read before.
     out = client.delete(f"/api/references/{source['id']}").json()
     assert source["id"] not in [r["id"] for r in out["references"]]
-    assert source["url"] not in out["markdown"]
+    assert f"({source['url']})" not in out["markdown"]
     assert "Pie charts have a fan club." in out["markdown"]
 
     # Removing every "Go deeper" item also removes its heading.
@@ -148,7 +158,13 @@ def test_invented_links_and_quotes_are_rejected(client: TestClient, sample_docx:
     monkeypatch.setattr(fake_llm, "structured", liar)
     project = ready_post(client, sample_docx)
     statuses = {r["kind"]: r["status"] for r in project["references"]}
-    assert statuses == {"source": "error", "quote": "error", "social_post": "error", "resource": "ready", "related_article": "ready"}
+    assert {k: v for k, v in statuses.items() if k != "book"} == {
+        "source": "error",
+        "quote": "error",
+        "social_post": "error",
+        "resource": "ready",
+        "related_article": "ready",
+    }
     assert "made-up.example" not in project["markdown"] and "nobody ever said" not in project["markdown"]
 
 
@@ -161,7 +177,7 @@ def test_regeneration_replaces_references_and_deletes_clean_up(client: TestClien
     old_urls = {r["url"] for r in project["references"]}
     client.post(f"/api/projects/{project['id']}/generate")
     out = client.get(f"/api/projects/{project['id']}").json()
-    assert len(out["references"]) == 5 and not old_urls & {r["url"] for r in out["references"]}
+    assert len(out["references"]) == 10 and not old_urls & {r["url"] for r in out["references"]}
     assert all(f"]({r['url']})" in out["markdown"] for r in out["references"])
 
     client.delete(f"/api/projects/{project['id']}")
@@ -175,7 +191,7 @@ def test_section_add_source_is_tracked_as_a_reference(client: TestClient, sample
     assert selection in project["markdown"]
     out = client.post(f"/api/projects/{project['id']}/rewrite", json={"selection": selection, "action": "add_source"}).json()
     added = out["references"][-1]
-    assert added["url"] == "https://example.com/guide" and added["in_post"] and added["slot_id"] == "r6"
+    assert added["url"] == "https://example.com/guide" and added["in_post"] and added["slot_id"] == "r11"
 
 
 def test_reference_settings_and_persona_default(client: TestClient) -> None:
@@ -275,3 +291,30 @@ def test_voice_lists_and_picker(client: TestClient, sample_docx: bytes) -> None:
     assert len(voices) > len(suggested)
     found = client.get("/api/reference-voices", params={"q": "wick"}).json()
     assert [v["name"] for v in found] == ["Hadley Wickham"] and found[0]["platforms"]
+
+
+def test_own_posts_and_affiliate_settings(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    from inferno_ghostwriter.writer import closing
+
+    monkeypatch.setattr(closing, "OWN_CHANCE", 1.0)  # usually, not always: make this post one that links the author's
+    persona = create_persona(client)
+    url = f"/api/personas/{persona['id']}"
+    assert persona["own_sites"] == [] and persona["amazon_affiliate_tag"] == ""
+    out = client.patch(url, json={"own_sites": ["example.com/own-post/", "https://example.com/own-post"], "amazon_affiliate_tag": "me-20"})
+    assert out.status_code == 200, out.text
+    assert out.json()["own_sites"] == ["https://example.com/own-post"] and out.json()["amazon_affiliate_tag"] == "me-20"
+    assert client.patch(url, json={"amazon_affiliate_tag": "not a tag!"}).status_code == 422
+    assert client.patch(url, json={"own_sites": ["not a site"]}).status_code == 422
+    assert client.patch(url, json={"default_reference_count": 31}).status_code == 422
+    assert client.patch(url, json={"default_reference_count": 30}).json()["default_reference_count"] == 30
+    client.patch(url, json={"default_reference_count": None})
+
+    upload(client, persona["id"], sample_docx)
+    client.post(f"{url}/voice-profile")
+    created = client.post("/api/projects", json={"prompt": "Pie charts", "dials": {"revision_passes": 0}}).json()
+    project = client.get(f"/api/projects/{created['project']['id']}").json()
+    own = [r for r in project["references"] if r["kind"] == "own_post" and r["status"] == "ready"]
+    # The author's own post is searched for on their own site only, and linked.
+    assert own and all(r["url"].startswith("https://example.com/own-post/") and f"]({r['url']})" in project["markdown"] for r in own)
+    research = next(c for c in fake_llm.calls if c["kind"] == "research" and "Reference kind: own_post" in c["prompt"])["prompt"]
+    assert "Search only these sites" in research and "https://example.com/own-post" in research

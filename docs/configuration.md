@@ -46,6 +46,7 @@ Inferno Ghostwriter works with zero configuration. Most settings live in the app
 | `INFERNO_GHOSTWRITER_IMAGE_FINALISTS` | How many judged candidates are kept for you to swap between | `3` |
 | `INFERNO_GHOSTWRITER_IMAGE_REFERENCE_DIR` | Your local reference library of example images the judge compares against (git-ignored; optional); see [images.md](images.md#the-reference-library) | `examples/` at the repository root (`references` in the app folder for the installed app) |
 | `INFERNO_GHOSTWRITER_REFERENCE_MAX_SEARCHES` | Web searches per reference | `3` |
+| `INFERNO_GHOSTWRITER_REFERENCE_PARALLEL` | References researched at the same time | `4` |
 | `INFERNO_GHOSTWRITER_OPENING_MAX_SEARCHES` | Web searches for the numbers behind a data opener (chart or big number) | `4` |
 | `INFERNO_GHOSTWRITER_IDEA_MAX_SEARCHES` | Idea Lab: web searches per research scout at standard depth | `8` |
 | `INFERNO_GHOSTWRITER_IDEA_WINDOW_DAYS` | Idea Lab: how many days back the feeds and scouts look | `14` |

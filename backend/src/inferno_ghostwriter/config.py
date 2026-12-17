@@ -248,6 +248,8 @@ class Settings(BaseSettings):
     research_max_searches: int = 8
     # Web searches per reference; each reference is researched on its own.
     reference_max_searches: int = 3
+    # References researched at the same time (a post can have up to 30).
+    reference_parallel: int = 4
     # Fetch every reference URL once and drop the ones that are gone (404/410/no such host).
     check_reference_links: bool = True
 
