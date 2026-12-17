@@ -38,6 +38,7 @@ from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.art import DataArtSpec, render_art
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
 from inferno_ghostwriter.images.body import RENDER_WIDTH, BodyContext, BodyRoom
+from inferno_ghostwriter.images.body import way_to_draw as body_way
 from inferno_ghostwriter.images.codeblocks import code_before, replace_code
 from inferno_ghostwriter.images.diagrams import parse_diagram, render_diagram, render_diagram_png
 from inferno_ghostwriter.images.figures import FigureColors, defs_for, ids_in
@@ -1319,8 +1320,9 @@ class ImageService:
         if format is not None:
             # Another way to draw it (a diagram as a chart): one idea in that kind, from the chosen idea or the brief.
             base = dict(concepts[stored["chosen"]]) if isinstance(stored.get("chosen"), int) else {"concept": ctx.brief}
-            if format == slides.TEMPLATE:  # the same idea designed as one slide, in the slot's own kind
-                way = {"kind": image.kind if image.kind in slides.KINDS else "diagram", "template": slides.TEMPLATE}
+            named = body_way(format, image.kind)  # a slide, a slide layout or a diagram template
+            if named is not None:
+                way = named
             else:
                 way = {"kind": format, "template": "" if base.get("kind") != format else base.get("template", "")}
             drawn = await self.body.draw({**base, **way}, ctx, variation, usage)

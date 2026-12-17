@@ -22,6 +22,7 @@ from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import handson, kinds, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
+from inferno_ghostwriter.images.diagrams import TEMPLATES
 from inferno_ghostwriter.images.diagrams.origin import origin as diagram_origin
 from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
 from inferno_ghostwriter.images.memes.generate import panel_scores
@@ -32,6 +33,7 @@ from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import STYLES, get_style
 from inferno_ghostwriter.images.opening.templates import get_template, slot_texts
 from inferno_ghostwriter.images.service import has_pptx, has_svg, is_meme, meme_spec, remix_dimensions, source_of
+from inferno_ghostwriter.images.slides import archetypes as slide_layouts
 
 # Views of the kind table (``images/kinds.py``) for in-body images.
 _LISTED = (*kinds.BODY_KINDS, "hands_on_viz")
@@ -367,7 +369,7 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
             index=i,
             format=str(c.get("kind") or image.kind),
             format_label=KIND_LABELS.get(str(c.get("kind") or image.kind), str(c.get("kind") or image.kind))
-            + (" (slide)" if c.get("template") == slides.TEMPLATE else ""),
+            + (" (slide)" if str(c.get("template") or "").partition(":")[0] == slides.TEMPLATE else ""),
             hook=str(c.get("hook") or ""),
             concept=str(c.get("concept") or ""),
             anchor=str(c.get("anchor") or ""),
@@ -407,6 +409,16 @@ def image_formats(room: str, kind: str = "") -> list[ImageFormatOut]:
     ways = [ImageFormatOut(id=k, label=KIND_LABELS.get(k, k), group="Ways to draw it", when_to_use=KIND_USE.get(k, "")) for k in kinds]
     if kind in slides.KINDS:
         ways.append(ImageFormatOut(id=slides.TEMPLATE, label=SLIDE_LABEL, group="Ways to draw it", when_to_use=SLIDE_USE))
+        # Named slide layouts (code places every box) and, for a diagram slot, each code-drawn diagram template.
+        ways += [
+            ImageFormatOut(id=f"{slides.TEMPLATE}:{lay.id}", label=f"Slide: {lay.name}", group="Slide layouts", when_to_use=lay.use_when)
+            for lay in slide_layouts.layouts_for(kind if kind != "icon" else "icon")
+        ]
+    if kind == "diagram":
+        ways += [
+            ImageFormatOut(id=f"diagram:{t.id}", label=t.name, group="Diagram templates", when_to_use=t.use_when)
+            for t in TEMPLATES.values()
+        ]
     # "slot" is a middle slot in Image studio: the ways to draw it plus the whole meme bank (it becomes a meme).
     return ways + memes if room == "slot" and kind != "hands_on_viz" else ways
 

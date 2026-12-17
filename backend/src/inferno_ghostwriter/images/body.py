@@ -58,6 +58,7 @@ from inferno_ghostwriter.images.palettes import Scheme
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.render import svg_to_png, vega_to_png
 from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
+from inferno_ghostwriter.images.slides import archetypes as slide_layouts
 from inferno_ghostwriter.images.specs import ChartSpec, SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, post_block, with_post
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
@@ -89,7 +90,10 @@ class BodyIdea(BaseModel):
     template: str = Field(
         "",
         description="For a diagram: a template id from the list (code draws it cleanly). For a diagram, icon or chart: "
-        "'slide' to design it as one clean presentation slide (icons, a big number, bars, a few words). '' to draw freehand.",
+        "'slide:<layout>' for a slide layout from the list (key points, a big number, three stats, old vs new...; code places "
+        "every box), or 'slide' to place a presentation slide's elements freely. For a screenshot: a card type "
+        "('code_card', 'terminal_card', 'prompt_card') to show the post's own code, shell session or prompt with callouts. "
+        "'' to draw freehand.",
     )
     art_direction: str = Field("", description=medium.ART_DIRECTION)
 
@@ -193,7 +197,14 @@ def templates_line(kinds: tuple[str, ...]) -> str:
             "`slide` (for a "
             + " or ".join(f"`{k}`" for k in kinds if k in slides.KINDS)
             + "): designed as one clean presentation slide, the Slides rules in the system prompt; strong for a row of "
-            "icons, a number that is the point, a flow with icons, an old-vs-new comparison"
+            "icons, a number that is the point, a flow with icons, an old-vs-new comparison; or `slide:<layout>` for one "
+            "of these layouts, where code places every box: "
+            + ", ".join(f"`slide:{lay.id}` ({lay.name})" for k in kinds for lay in slide_layouts.layouts_for(k))
+        )
+    if "screenshot" in kinds:
+        parts.append(
+            "`code_card`, `terminal_card` or `prompt_card` (for a `screenshot`): the post's own code, shell session or "
+            "LLM prompt drawn as a polished window with highlighted lines and 2-3 callouts (only when the post has that block)"
         )
     return "; ".join(parts) if parts else "(none: this kind is drawn freehand)"
 
@@ -204,9 +215,35 @@ def as_slide(kind: str, template: str, *, builds_on: str = "", form: str = "") -
     exact form no template draws: a Sankey must be drawn as one, not turned into a slide)."""
     if kind not in slides.KINDS:
         return False
-    if template == slides.TEMPLATE:
+    if is_slide(template):
         return True
     return kind == "diagram" and template not in TEMPLATES and not builds_on and not form and not houserules.freeform()
+
+
+def is_slide(template: str) -> bool:
+    """Whether a template asks for a slide: placed freely (`slide`) or by a named layout (`slide:key_points`)."""
+    return template == slides.TEMPLATE or template.startswith(f"{slides.TEMPLATE}:")
+
+
+def slide_layout(template: str, kind: str) -> str:
+    """The layout a `slide:<layout>` template names, when it exists and suits the kind; '' = placed freely."""
+    name = template.partition(":")[2] if template.startswith(f"{slides.TEMPLATE}:") else ""
+    layout = slide_layouts.LAYOUTS.get(name)
+    return name if layout is not None and kind in layout.kinds else ""
+
+
+def way_to_draw(format: str, slot_kind: str) -> dict[str, str] | None:
+    """The kind and template a body format id asks for (`slide`, `slide:key_points`, `diagram:decision_tree`), or
+    None for a plain kind."""
+    head, _, rest = format.partition(":")
+    if head == slides.TEMPLATE:
+        kind = slot_kind if slot_kind in slides.KINDS else "diagram"
+        if rest and kind not in slide_layouts.LAYOUTS.get(rest, slide_layouts.LAYOUTS["key_points"]).kinds:
+            kind = "diagram"
+        return {"kind": kind, "template": format}
+    if head == "diagram" and rest in TEMPLATES:
+        return {"kind": "diagram", "template": rest}
+    return None
 
 
 def _words(text: str) -> str:
@@ -226,7 +263,7 @@ def form_template(form: str) -> str:
 
 def concept_text(idea: dict[str, Any]) -> str:
     parts = [f"Draw it as: {idea.get('kind')}", f"Idea: {idea.get('concept')}", f"Reader takeaway: {idea.get('reader_takeaway')}"]
-    if idea.get("template") == slides.TEMPLATE:
+    if is_slide(str(idea.get("template") or "")):
         parts.append("Built as: one presentation slide (few words, one focus, lots of air)")
     if idea.get("figures") == "simple":
         parts.append("Use a few simple flat figures (round heads, soft rounded bodies, dot eyes, no real likenesses).")
@@ -271,13 +308,13 @@ def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | No
     if form:
         exact = form_template(form)
         for c in concepts:
-            if c.get("kind") == "diagram" and c.get("template") != slides.TEMPLATE:
+            if c.get("kind") == "diagram" and not is_slide(str(c.get("template") or "")):
                 c["template"] = exact
         return
     fits = briefs.templates_for(detail)
     used = {str(c.get("template")) for c in concepts if c.get("kind") == "diagram" and c.get("template") in TEMPLATES}
     for c in concepts:
-        if c.get("kind") != "diagram" or c.get("template") in TEMPLATES or c.get("template") == slides.TEMPLATE:
+        if c.get("kind") != "diagram" or c.get("template") in TEMPLATES or is_slide(str(c.get("template") or "")):
             continue
         c["template"] = next((t for t in fits if t not in used), "") or ("" if houserules.freeform() else slides.TEMPLATE)
         used.add(c["template"])
@@ -691,7 +728,8 @@ class BodyRoom:
         if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
             return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on, form=ctx.form):
-            return await self.slide(kind, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+            layout = slide_layout(template, kind)
+            return await self.slide(kind, concept_text(idea) if idea else ctx.brief, ctx, variation, usage, layout=layout)
         brief = concept_text(idea) if idea else ctx.brief
         prompt = render(
             "image_spec",
@@ -788,12 +826,15 @@ class BodyRoom:
 
     # -- slides ----------------------------------------------------------------------------------
 
-    async def slide(self, kind: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+    async def slide(self, kind: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None, *, layout: str = "") -> Drawn:
         """An image designed as one presentation slide: Claude lays it out (one call), code checks it for slop, draws
-        it in the post's colors and can build it as a PowerPoint file (``images/slides``)."""
+        it in the post's colors and can build it as a PowerPoint file (``images/slides``). With a ``layout``
+        (``slides/archetypes.py``) Claude fills only the words, icons and numbers and code places every box."""
         canvas = ctx.aspect if ctx.aspect in slides.CANVASES else ""
         prompt = render(
-            "image_slide",
+            "image_slide_fill" if layout else "image_slide",
+            layout=layout,
+            layout_guide=slide_layouts.guide(layout) if layout else "",
             kind=kind,
             title=ctx.title,
             purpose=ctx.purpose,
@@ -821,6 +862,7 @@ class BodyRoom:
             system=with_post(self.system, ctx.markdown),
             post=ctx.markdown,
             canvas=canvas,
+            layout=layout,
         )
 
     async def design_slide(
@@ -836,6 +878,7 @@ class BodyRoom:
         canvas: str = "",
         task: str = "slide design",
         strict: bool = True,
+        layout: str = "",
     ) -> Drawn:
         """Ask for a slide and draw it. The slop check (``slides.problems``) sends its findings back as one targeted
         repair; the last attempt is drawn as it is. ``strict=False`` (an author's edit, Freeform) checks only what
@@ -846,6 +889,8 @@ class BodyRoom:
         blocks = system or self.system
 
         async def call(text: str, max_tokens: int, show: bool) -> slides.SlideDesign:
+            if layout:
+                return await filled(text, max_tokens, show)
             kwargs: dict[str, Any] = {
                 "task": task,
                 "system": blocks,
@@ -862,24 +907,49 @@ class BodyRoom:
             except LLMImagesUnsupportedError:
                 return await self.llm.structured(**kwargs)
 
+        fills: dict[int, slides.SlideFillDesign] = {}
+
+        async def filled(text: str, max_tokens: int, show: bool) -> slides.SlideDesign:
+            """A layout fill turned into an ordinary slide (code places every box), so the rest is the same path."""
+            kwargs: dict[str, Any] = {
+                "task": task,
+                "system": blocks,
+                "prompt": text,
+                "schema": slides.SlideFillDesign,
+                "effort": self.settings.effort_images,
+                "max_tokens": max_tokens,
+                "usage": usage,
+            }
+            made: slides.SlideFillDesign
+            if reference is None or not show:
+                made = await self.llm.structured(**kwargs)
+            else:
+                try:
+                    made = await self.llm.structured(**kwargs, images=[reference])
+                except LLMImagesUnsupportedError:
+                    made = await self.llm.structured(**kwargs)
+            design = slides.SlideDesign(slide=slides.to_spec(made.fill, canvas), caption=made.caption)
+            fills[id(design)] = made
+            return design
+
         async def ask(note: str) -> slides.SlideDesign:
             return await call(prompt + note, 16000, True)
 
         async def fix(made: slides.SlideDesign, problems: str) -> slides.SlideDesign:
-            return await call(
-                repair_note(made.slide.model_dump_json(exclude_defaults=True), problems, alt=made.slide.alt, caption=made.caption),
-                REPAIR_MAX_TOKENS,
-                False,
+            fill = fills.get(id(made))
+            source = (
+                fill.fill.model_dump_json(exclude_defaults=True) if fill is not None else made.slide.model_dump_json(exclude_defaults=True)
             )
+            return await call(repair_note(source, problems, alt=made.slide.alt, caption=made.caption), REPAIR_MAX_TOKENS, False)
 
         def draw(made: slides.SlideDesign, last: bool) -> tuple[bytes, int, int]:
-            if canvas:
+            if canvas and not layout:
                 made.slide.canvas = canvas  # type: ignore[assignment]
             made.slide, removed = slides.clean(made.slide, strict=strict)
             if removed:
                 log.info("Slide cleaned by code: %s", "; ".join(removed))
             laid = slides.layout(made.slide, scheme or house_scheme("inferno", "white"))
-            problems = slides.problems(made.slide, laid, kind=kind, post=post, strict=strict)
+            problems = slides.problems(made.slide, laid, kind=kind, post=post, strict=strict, archetype=layout)
             if problems and not last:
                 raise ImageProviderError("\n".join(problems))
             return laid.png()
