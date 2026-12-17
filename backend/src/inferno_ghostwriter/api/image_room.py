@@ -382,7 +382,9 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
         )
         for i, c in enumerate(ideas.get("concepts") or [])
     ]
-    kind = "chart" if image.provider == "vega-lite" else slides.TEMPLATE if image.provider == slides.PROVIDER else image.kind
+    kind = (
+        "chart" if image.provider in ("vega-lite", "python-chart") else slides.TEMPLATE if image.provider == slides.PROVIDER else image.kind
+    )
     return ImageRoomOut(
         room="body",
         format=kind,

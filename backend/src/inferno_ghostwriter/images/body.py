@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, casting, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import briefs, casting, charts, houserules, medium, paint_refs, raster, slides
 from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
@@ -55,6 +55,7 @@ from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kind
 from inferno_ghostwriter.images.kinds import BODY_KINDS, KINDS
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
+from inferno_ghostwriter.images.pychart import PythonChart
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.render import svg_to_png, vega_to_png
 from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
@@ -91,7 +92,10 @@ class BodyIdea(BaseModel):
         "",
         description="For a diagram: a template id from the list (code draws it cleanly). For a diagram, icon or chart: "
         "'slide:<layout>' for a slide layout from the list (key points, a big number, three stats, old vs new...; code places "
-        "every box), or 'slide' to place a presentation slide's elements freely. For a screenshot: a card type "
+        "every box), or 'slide' to place a presentation slide's elements freely. For a chart: a chart recipe id from the "
+        "list (code builds a polished chart from your rows), 'python' for a chart drawn by Python plotting code (any form "
+        "Vega-Lite does poorly: Sankey, treemap, UpSet, ridgeline, network, chord...), or '' for a Vega-Lite chart you "
+        "design freely. For a screenshot: a card type "
         "('code_card', 'terminal_card', 'prompt_card') to show the post's own code, shell session or prompt with callouts. "
         "'' to draw freehand.",
     )
@@ -201,6 +205,13 @@ def templates_line(kinds: tuple[str, ...]) -> str:
             "of these layouts, where code places every box: "
             + ", ".join(f"`slide:{lay.id}` ({lay.name})" for k in kinds for lay in slide_layouts.layouts_for(k))
         )
+    if "chart" in kinds:
+        parts.append(
+            "for a `chart`: a recipe id when the chart is exactly that form ("
+            + ", ".join(f"`{r}`" for r in charts.RECIPES)
+            + "; code builds it polished), `python` for a form Vega-Lite does poorly (drawn by Python code when example "
+            "code may run, else as Vega-Lite), or '' to design any other chart freely in Vega-Lite"
+        )
     if "screenshot" in kinds:
         parts.append(
             "`code_card`, `terminal_card` or `prompt_card` (for a `screenshot`): the post's own code, shell session or "
@@ -244,6 +255,20 @@ def way_to_draw(format: str, slot_kind: str) -> dict[str, str] | None:
     if head == "diagram" and rest in TEMPLATES:
         return {"kind": "diagram", "template": rest}
     return None
+
+
+PYTHON_CHART = "python"
+
+
+def chart_template(form: str) -> str:
+    """The chart recipe that draws exactly this form ('Lollipop chart' -> `lollipop`), or ''."""
+    said = _words(form)
+    if said.strip() == "":
+        return ""
+    for rid, r in charts.RECIPES.items():
+        if any(_words(name) in said for name in (rid, r.name)):
+            return rid
+    return ""
 
 
 def _words(text: str) -> str:
@@ -305,11 +330,20 @@ def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | No
     """The relation picks the template: a diagram idea that named none (or one that does not exist) takes the first
     template built for the slot's relation that no other idea uses; with none left it is designed as a slide (drawn
     freehand only in Freeform). An exact form wins: the template that draws it, else freehand (never another template)."""
+    for c in concepts:
+        if c.get("kind") == "chart" and c.get("template") not in (
+            *charts.RECIPES,
+            PYTHON_CHART,
+            *(t for t in [c.get("template")] if is_slide(str(t or ""))),
+        ):
+            c["template"] = ""  # an unknown recipe is designed freely
     if form:
-        exact = form_template(form)
+        exact, recipe = form_template(form), chart_template(form)
         for c in concepts:
             if c.get("kind") == "diagram" and not is_slide(str(c.get("template") or "")):
                 c["template"] = exact
+            elif c.get("kind") == "chart" and c.get("template") in charts.RECIPES and c.get("template") != recipe:
+                c["template"] = recipe  # a recipe of another form would draw the wrong chart
         return
     fits = briefs.templates_for(detail)
     used = {str(c.get("template")) for c in concepts if c.get("kind") == "diagram" and c.get("template") in TEMPLATES}
@@ -324,12 +358,16 @@ class BodyRoom:
     def __init__(self, llm: LLM, settings: Settings) -> None:
         self.llm = llm
         self.settings = settings
+        # Draws a chart with Python code when the author lets example code run (set by ``ImageService``).
+        self.pychart: PythonChart | None = None
         # The static menus ride in the cached system prompt (the same for every slot of every post), not in prompts.
         self.system = [
             SystemBlock(
                 raw("image_system")
                 + "\n\n## Diagram templates (code draws these cleanly in the author's style)\n"
                 + diagram_menu()
+                + "\n\n## Chart recipes (code builds these polished from your rows; any other chart is designed freely)\n"
+                + charts.menu()
                 + "\n\n## Figure library\n"
                 + catalog_text()
                 + "\n\n"
@@ -725,8 +763,14 @@ class BodyRoom:
         if kind == "diagram" and idea is None and not template:
             # A slot drawn straight from its brief: its exact form, else the relation read from the post, picks the template.
             template = form_template(ctx.form) if ctx.form else next(iter(briefs.templates_for(ctx.detail)), "")
+        if kind == "chart" and idea is None and not template and ctx.form:
+            template = chart_template(ctx.form)
         if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
             return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        if kind == "chart" and template in charts.RECIPES and not ctx.builds_on:
+            return await self.chart_recipe(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        if kind == "chart" and template == PYTHON_CHART and not ctx.builds_on and self.pychart is not None and self.pychart.can_run():
+            return await self.python_chart(concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on, form=ctx.form):
             layout = slide_layout(template, kind)
             return await self.slide(kind, concept_text(idea) if idea else ctx.brief, ctx, variation, usage, layout=layout)
@@ -765,6 +809,99 @@ class BodyRoom:
             usage=usage,
             system=with_post(self.system, ctx.markdown),
             aspect=ctx.aspect,
+        )
+
+    async def chart_recipe(self, recipe: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """A chart built by code from a recipe (``images/charts``): Claude fills the rows, words and emphasis (one call),
+        code builds the Vega-Lite spec, which is stored like any chart (``usermeta.recipe`` keeps the fill)."""
+        prompt = render(
+            "image_chart_recipe",
+            recipe=recipe,
+            title=ctx.title,
+            purpose=ctx.purpose,
+            idea=idea,
+            detail=briefs.form_line(ctx.form)
+            + briefs.describe(ctx.detail)
+            + (f"\n{variation}" if variation else "")
+            + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
+            recipe_line=charts.recipe_line(recipe),
+            context=ctx.context,
+        )
+        return await self.fill_chart(recipe, prompt, ctx.scheme, usage, aspect=ctx.aspect, system=with_post(self.system, ctx.markdown))
+
+    async def fill_chart(
+        self,
+        recipe: str,
+        prompt: str,
+        scheme: Scheme | None,
+        usage: UsageSink | None,
+        *,
+        aspect: str = "",
+        system: list[SystemBlock] | None = None,
+        task: str = "chart recipe",
+        size: tuple[int, int] | None = None,
+    ) -> Drawn:
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        width, height = size or shapes.canvas(aspect) or (1600, 900)
+        colors = scheme or house_scheme("inferno", "white")
+        built: dict[int, dict[str, Any]] = {}
+
+        async def ask(note: str) -> charts.ChartRecipeDesign:
+            return await self.llm.structured(
+                task=task,
+                system=system or self.system,
+                prompt=prompt + note,
+                schema=charts.ChartRecipeDesign,
+                effort=self.settings.effort_images,
+                max_tokens=8000,
+                usage=usage,
+            )
+
+        def draw(made: charts.ChartRecipeDesign, _last: bool) -> tuple[bytes, int, int]:
+            if made.chart.recipe != recipe:
+                raise ImageProviderError(f"Fill the `{recipe}` chart (you returned `{made.chart.recipe}`).")
+            spec = charts.build(made.chart, colors, width, height)
+            built[id(made)] = spec
+            return vega_to_png(spec, scheme=colors, illustrative=made.chart.data_is_illustrative)
+
+        made, (png, w, h) = await draw_with_retry(ask, draw)
+        illustrative = made.chart.data_is_illustrative
+        caption = clean_chart_caption(made.caption, illustrative)
+        spec = json.dumps(built[id(made)])
+        origin = "illustrative" if illustrative else "post_numbers"
+        return Drawn(png, w, h, charts.PROVIDER, spec, made.chart.alt, caption, data_origin=origin)
+
+    async def edit_chart(self, spec: str, instruction: str, scheme: Scheme | None, usage: UsageSink | None) -> Drawn:
+        """Change a recipe chart's rows, words or emphasis as the author asks; code builds it again."""
+        fill = charts.recipe_of(spec)
+        if fill is None:
+            raise ImageProviderError("This chart is not a recipe chart.")
+        prompt = (
+            f"Edit this `{fill.recipe}` chart exactly as the author asks; keep everything the instruction does not mention.\n"
+            f"<instruction>\n{instruction.strip()}\n</instruction>\nThe recipe: {charts.recipe_line(fill.recipe)}\n"
+            f"The current chart:\n<current>\n{fill.model_dump_json(exclude_defaults=True)}\n</current>\n"
+            "Return the whole edited chart and a caption."
+        )
+        return await self.fill_chart(fill.recipe, prompt, scheme, usage, task="chart recipe edit", size=charts.canvas_of(spec))
+
+    async def python_chart(self, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """An illustrative chart drawn by Python plotting code Claude writes (``images/pychart``), run like the post's
+        own examples; only when the author lets example code run."""
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        assert self.pychart is not None
+        return await self.pychart.draw(
+            title=ctx.title,
+            purpose=ctx.purpose,
+            idea=idea,
+            scheme=ctx.scheme or house_scheme("inferno", "white"),
+            canvas=shapes.canvas(ctx.aspect) or (1600, 900),
+            detail=briefs.describe(ctx.detail) + (f"\n{variation}" if variation else ""),
+            form=ctx.form,
+            context=ctx.context,
+            note=ctx.note,
+            usage=usage,
         )
 
     async def diagram(self, template: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:

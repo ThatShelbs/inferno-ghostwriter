@@ -31,7 +31,7 @@ from inferno_ghostwriter.experiments.models import MONTAGE_SLOT, Scenario
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import board, handson, houserules, kinds, raster, signals, slides
+from inferno_ghostwriter.images import board, charts, handson, houserules, kinds, pychart, raster, signals, slides
 from inferno_ghostwriter.images import briefs as slot_briefs
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
@@ -64,6 +64,7 @@ from inferno_ghostwriter.images.opening.room import scheme_of as opening_scheme_
 from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import BY_ID as OPENING_STYLES
 from inferno_ghostwriter.images.palettes import RAMPS, Scheme, brand_scheme, colors_in, favored_ramp, from_id, house_ramp, scheme
+from inferno_ghostwriter.images.pychart import PythonChart
 from inferno_ghostwriter.images.render import (
     add_meme_text,
     mark_illustrative,
@@ -124,6 +125,7 @@ MAKER_TASKS = {
     "vega-lite": "chart image design",
     "claude-diagram": "diagram design",
     slides.PROVIDER: "slide design",
+    pychart.PROVIDER: pychart.TASK,
     "claude-art": "opening data art",
     "claude-opening": "opening template build",
     "claude-meme": "meme ideas",
@@ -314,6 +316,7 @@ SOURCE_KINDS: dict[str, tuple[str, str, str]] = {
     "art": ("json", "Data art settings", "Drawn again by the art engine from these dials. No model call."),
     "template": ("json", "Opening layout", "Laid out again by code. Numbers must stay the researched ones. No model call."),
     "meme": ("json", "Meme (words, cast, panels)", "Drawn again by code from these words and picks. No model call."),
+    "python": ("python", "Python chart code", pychart.SOURCE_HINT + " Runs again in the sandbox. No model call."),
     "paint_prompt": ("text", "Painting prompt", "ChatGPT paints from your prompt exactly as written (one painting, a few minutes)."),
 }
 
@@ -321,6 +324,14 @@ SOURCE_KINDS: dict[str, tuple[str, str, str]] = {
 def _source(kind: str, text: str) -> Source:
     language, label, hint = SOURCE_KINDS[kind]
     return Source(kind, text, language, label, hint)
+
+
+def _same_json(data: Any, text: str) -> bool:
+    """Whether ``text`` parses to the same JSON as ``data``."""
+    try:
+        return bool(json.loads(text) == data)
+    except (TypeError, ValueError):
+        return False
 
 
 def _pretty(data: Any) -> str:
@@ -387,6 +398,8 @@ def source_of(image: ProjectImage) -> Source | None:
         return _source("slide", _pretty_json(spec))
     if image.provider == "vega-lite" and spec:
         return _source("vega", _pretty_json(spec))
+    if image.provider == pychart.PROVIDER and spec:
+        return _source("python", str(pychart.load_spec(spec).get("code") or ""))
     if image.provider == "claude-svg" and spec.lstrip().startswith("<"):
         return _source("svg", _readable_svg(spec))
     return None
@@ -542,6 +555,9 @@ class ImageService:
         self.body = BodyRoom(llm, settings)
         # Runs the code above a hands-on image; None (or a sandbox that is off) means those images explain how to turn it on.
         self.handson = HandsOn(llm, settings, sandbox or (lambda: None))
+        # Draws an illustrative chart with Python code (only while example code may run); shared with the body room.
+        self.pychart = PythonChart(llm, settings, sandbox or (lambda: None))
+        self.body.pychart = self.pychart
 
     async def create(
         self,
@@ -1611,6 +1627,9 @@ class ImageService:
         extra: dict[str, Any] = {}
         if source.kind == "paint_prompt":
             drawn = await self._paint_source(image, text, hero, usage)
+        elif source.kind == "python":
+            scheme_ = self._post_scheme(image.project_id, brand_palette(brand_kit))
+            drawn = await self.pychart.rerun(pychart.with_code(image.spec, text), scheme_, self._chart_canvas(image))
         else:
             try:
                 drawn, extra = self._draw_source(image, source.kind, text, hero, persona, brand_kit)
@@ -1655,6 +1674,8 @@ class ImageService:
             return _pretty(mark_illustrative(themed) if image.data_origin == "illustrative" else themed), "vl.json", "application/json"
         if source.kind == "svg":
             return source.text, "svg", "image/svg+xml"
+        if source.kind == "python":
+            return source.text, "py", "text/x-python; charset=utf-8"
         if source.kind == "paint_prompt":
             return source.text, "txt", "text/plain; charset=utf-8"
         return source.text, "json", "application/json"
@@ -1686,6 +1707,13 @@ class ImageService:
                     'A chart needs its data inline: "data": {"values": [ ... ]} with at least one row (a chart cannot load a file or URL).'
                 )
             sch = self._post_scheme(image.project_id, palette)
+            if charts.recipe_of(chart) is not None:
+                # A recipe chart's colors are built into its rows: the same chart in new colors is built again from its
+                # fill; a hand edit is the author's own chart from now on (no recipe to rebuild it from).
+                if _same_json(chart, image.spec):
+                    chart = charts.rebuild(chart, sch) or chart
+                else:
+                    chart = {**chart, "usermeta": {k: v for k, v in (chart.get("usermeta") or {}).items() if k != "recipe"}}
             # The same preparation as a designed chart: inline data only, the post's colors, the Illustrative label.
             png, width, height = vega_to_png(chart, palette=palette, scheme=sch, illustrative=image.data_origin == "illustrative")
             return Drawn(png, width, height, "vega-lite", json.dumps(chart), image.alt, image.caption, data_origin=image.data_origin), {}
@@ -1812,6 +1840,11 @@ class ImageService:
             return self._result(image, await self.body.edit_diagram(image.spec, instruction, scheme_, usage), persona)
         if image.provider == slides.PROVIDER:
             edited = await self.body.edit_slide(image.spec, instruction, scheme_, usage, kind=image.kind, post=markdown)
+            return self._result(image, edited, persona)
+        if image.provider == "vega-lite" and charts.recipe_of(image.spec) is not None and not houserules.freeform():
+            return self._result(image, await self.body.edit_chart(image.spec, instruction, scheme_, usage), persona)
+        if image.provider == pychart.PROVIDER:
+            edited = await self.pychart.edit(image.spec, instruction, scheme=scheme_, canvas=self._chart_canvas(image), usage=usage)
             return self._result(image, edited, persona)
         if image.provider == "claude-diagram":
             # Freeform: a template can only change what it has a slot for, so the diagram becomes a drawing the edit
@@ -2162,6 +2195,10 @@ class ImageService:
             ).all()
         lines = [f"- {row.kind} `{row.slot_id}`: {row.purpose or row.prompt}" for row in rows if row.id != image.id]
         return "\n".join(lines) or "(none)"
+
+    def _chart_canvas(self, image: ProjectImage) -> tuple[int, int]:
+        """The canvas a chart drawn by code is made on: the shape the author chose, else 16:9."""
+        return shapes.canvas(image.aspect) or (1600, 900)
 
     def _sibling_shapes(self, image: ProjectImage) -> tuple[str, ...]:
         """The suggested shapes of the post's other in-body images (``images/mix.py``)."""
