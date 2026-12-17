@@ -710,6 +710,9 @@ async def _generate(
     )
 
     async def add_references(draft: str, plan: ArticlePlan, system: list[SystemBlock]) -> str:
+        from inferno_ghostwriter.writer.own_posts import links_from
+        from inferno_ghostwriter.writer.voices import context_for
+
         markdown, woven = await references.weave_references(
             llm=llm,
             settings=settings,
@@ -722,6 +725,14 @@ async def _generate(
             reporter=ctx,
             count=dials.reference_count,
             kinds=list(dials.reference_kinds),
+            voices=context_for(engine, persona, project_id, note=dials.reference_note),
+            own=links_from(
+                list(persona.own_sites or []),
+                [s for s in samples if s.kind == "own"],
+                query=f"{plan.chosen_title}\n{draft}",
+                exclude_title=plan.chosen_title,
+            ),
+            affiliate_tag=persona.amazon_affiliate_tag or "",
         )
         references.replace_references(engine, project_id, woven)
         return markdown

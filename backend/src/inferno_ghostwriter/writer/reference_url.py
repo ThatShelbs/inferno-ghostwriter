@@ -31,6 +31,7 @@ from inferno_ghostwriter.writer.references import (
     _save_text,
     _slot_number,
     check_edit,
+    finish_book_link,
     in_post,
     links_in,
     norm_url,
@@ -135,6 +136,7 @@ async def add_reference_url(
     error, fields = check_edit(planned, edit, research)
     if error:
         raise WriterError(error.replace(" Click Redraw to try again.", " Try again."))
+    fields = finish_book_link(planned.kind, edit, fields, tag=c.affiliate_tag, pasted=True)
 
     heading = " ".join(edits.go_deeper_heading.split()).strip("# ") or DEFAULT_GO_DEEPER_HEADING
     heading = next((r.anchor for r in present if r.placement == "go_deeper" and r.anchor), heading)

@@ -215,7 +215,7 @@ export interface Dials {
   target_words?: number | null;
   image_count?: number | null;
   reference_count?: number | null;
-  reference_kinds?: ("source" | "quote" | "social_post" | "resource" | "related_article")[] | null;
+  reference_kinds?: ("source" | "quote" | "social_post" | "resource" | "related_article" | "book" | "own_post")[] | null;
   reference_note?: string | null;
   humor?: number | null;
   education?: "beginner" | "intermediate" | "expert" | null;
@@ -256,7 +256,7 @@ export interface EditRatePoint {
 
 export interface EnrichIn {
   count?: number | null;
-  kinds?: ("source" | "quote" | "social_post" | "resource" | "related_article")[] | null;
+  kinds?: ("source" | "quote" | "social_post" | "resource" | "related_article" | "book" | "own_post")[] | null;
 }
 
 export interface EvolutionItemOut {
@@ -954,6 +954,8 @@ export interface PersonaOut {
   default_reference_count: number | null;
   favorite_voices?: string[];
   blocked_voices?: string[];
+  own_sites?: string[];
+  amazon_affiliate_tag?: string;
   default_storytelling: number;
   default_opinion: number;
   default_formality: number;
@@ -1007,6 +1009,8 @@ export interface PersonaUpdate {
   default_interview?: boolean | null;
   favorite_voices?: string[] | null;
   blocked_voices?: string[] | null;
+  own_sites?: string[] | null;
+  amazon_affiliate_tag?: string | null;
   name?: string | null;
   display_name?: string | null;
   research_enabled?: boolean | null;
@@ -1240,7 +1244,7 @@ export interface ReferenceOut {
 }
 
 export interface ReferenceRedrawIn {
-  kind?: "source" | "quote" | "social_post" | "resource" | "related_article" | null;
+  kind?: "source" | "quote" | "social_post" | "resource" | "related_article" | "book" | "own_post" | null;
   speaker?: string | null;
   other_speaker?: boolean;
 }

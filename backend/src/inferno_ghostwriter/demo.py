@@ -1000,6 +1000,8 @@ _REFERENCE_PLACEMENT = {
     "social_post": "blockquote",
     "resource": "go_deeper",
     "related_article": "go_deeper",
+    "book": "go_deeper",
+    "own_post": "go_deeper",
 }
 
 
@@ -1079,7 +1081,18 @@ def _reference_edits(prompt: str) -> dict[str, Any]:
             find, replace = anchor, f'{anchor} As [{who}]({url}) put it, "{words}"'
         else:
             find, replace = anchor, f"{anchor} [{title}]({url}) says the same."
-        edits.append({"slot": m["id"], "find": find, "replace": replace, "url": url, "title": title, "speaker": who, "quote": words})
+        edits.append(
+            {
+                "slot": m["id"],
+                "find": find,
+                "replace": replace,
+                "url": url,
+                "title": title,
+                "speaker": who,
+                "quote": words,
+                "book_link": kind == "book",
+            }
+        )
     return {"go_deeper_heading": "Go deeper", "edits": edits}
 
 

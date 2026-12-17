@@ -35,6 +35,10 @@ class Persona(SQLModel, table=True):
     # Who quotes and social posts draw on (see writer.voices): people the author likes quoting, and people never to quote.
     favorite_voices: list[str] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
     blocked_voices: list[str] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
+    # Where the author's own posts live (blog or profile pages), so posts can link their earlier ones (see writer.own_posts).
+    own_sites: list[str] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
+    # The author's Amazon Associates tag: added to Amazon book links, which are then labelled "(affiliate link)".
+    amazon_affiliate_tag: str = ""
     default_storytelling: int = 5
     default_opinion: int = 5
     default_formality: int = 5
@@ -460,7 +464,7 @@ class ProjectReference(SQLModel, table=True):
     project_id: int = Field(foreign_key="project.id", index=True)
     slot_id: str
     position: int = 0
-    # source | quote | social_post | resource | related_article
+    # source | quote | social_post | resource | related_article | book | own_post
     kind: str
     # inline | blockquote | go_deeper
     placement: str = "inline"

@@ -12,10 +12,12 @@ and the text it put there (``inserted``), so one reference can be redrawn, rever
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import logging
 import math
 import re
 from collections import Counter
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -31,12 +33,23 @@ from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons
 from inferno_ghostwriter.voice.playbook import format_playbook
+from inferno_ghostwriter.writer import books
+from inferno_ghostwriter.writer.closing import MIN_LIST, ClosingPlan, closing_block, closing_plan, seed_for
 from inferno_ghostwriter.writer.dials import REFERENCE_KINDS, Dials, ResolvedDials, auto_reference_count, resolve
 from inferno_ghostwriter.writer.links import LinkChecker
+from inferno_ghostwriter.writer.own_posts import (
+    OwnLinks,
+    keep_own,
+    known_pages,
+    menu_block,
+    own_links,
+    pages_research,
+    site_block,
+)
 from inferno_ghostwriter.writer.pages import Page, PageReader, PageReadError
 from inferno_ghostwriter.writer.pipeline import Reporter, WriterError, measure, split_title, writer_system
 from inferno_ghostwriter.writer.revisions import push_revision
-from inferno_ghostwriter.writer.schemas import ReferenceEdit, ReferenceEdits, ReferencePlan
+from inferno_ghostwriter.writer.schemas import ReferenceEdit, ReferenceEdits, ReferencePlan, ReferenceSlot
 from inferno_ghostwriter.writer.tweak import finish_text, locate
 from inferno_ghostwriter.writer.voices import VOICE_KINDS, VoiceContext, avoid_list, bench, context_for, mentions, plan_block, same_person
 
@@ -48,6 +61,8 @@ KIND_LABEL = {
     "social_post": "social post",
     "resource": "resource",
     "related_article": "related article",
+    "book": "book",
+    "own_post": "post of yours",
 }
 KIND_WANT = {
     "source": "a reputable source (a paper, official documentation, a well-known report, book or benchmark) that backs up "
@@ -59,6 +74,9 @@ KIND_WANT = {
     "resource": "a hands-on resource the reader can use next: a tutorial, a Python package (its docs, PyPI or repository page) or a "
     "YouTube video",
     "related_article": "a closely related article or blog post the reader would enjoy next",
+    "book": "a book that this post quotes or that is central to its subject (never a loosely related one): the publisher's own "
+    "page for the book first; only when the publisher has no page for it, its Amazon page",
+    "own_post": "one of the author's own earlier posts that this passage connects to, which a reader would follow to go deeper",
 }
 # Placements each kind may use; the first is the fallback.
 PLACEMENTS = {
@@ -67,8 +85,24 @@ PLACEMENTS = {
     "social_post": ("blockquote", "inline"),
     "resource": ("go_deeper", "inline"),
     "related_article": ("go_deeper", "inline"),
+    "book": ("go_deeper", "inline"),
+    "own_post": ("go_deeper", "inline"),
 }
-MAX_GO_DEEPER = 3
+MAX_GO_DEEPER = 6
+MAX_BOOKS = 2
+# References a paragraph may hold (their anchors never overlap, and only one is a blockquote).
+PER_PARAGRAPH = 2
+# Slots woven by one call; more are woven by parallel calls over the same text.
+WEAVE_BATCH = 10
+# Code-planned list items search for these, in turn, so they do not all find the same page.
+PAD_ANGLES = (
+    ("related_article", "in-depth article"),
+    ("resource", "hands-on tutorial"),
+    ("related_article", "practitioner write-up"),
+    ("resource", "video or conference talk"),
+    ("related_article", "case study"),
+    ("resource", "open-source tool or package"),
+)
 DEFAULT_GO_DEEPER_HEADING = "Go deeper"
 STALE_PENDING = "Stopped before this reference was found. Click Redraw to try again."
 
@@ -181,64 +215,134 @@ def _line_of(markdown: str, index: int) -> int:
 
 
 def plan_references(
-    plan: ReferencePlan, markdown: str, *, count: int, kinds: list[str], start_index: int = 1, taken: list[str] | None = None
+    plan: ReferencePlan,
+    markdown: str,
+    *,
+    count: int,
+    kinds: list[str],
+    start_index: int = 1,
+    taken: list[str] | None = None,
+    closing: ClosingPlan | None = None,
+    topic: str = "",
+    title: str = "",
+    listed_before: int = 0,
 ) -> list[PlannedReference]:
-    """Keep the plan's slots that can really be placed: allowed kinds, a varied mix, one per paragraph, real anchors."""
+    """Keep the plan's slots that can really be placed: allowed kinds, a varied mix, real anchors that never overlap.
+
+    A paragraph holds at most ``PER_PARAGRAPH`` references (one blockquote at most). With a ``closing`` plan, code makes
+    sure the post ends as planned: the list gets the planned number of items and the author's own posts their slots,
+    adding search-only list slots itself when the planner came up short. Without one, nothing is added.
+    """
     allowed = [k for k in kinds if k in REFERENCE_KINDS]
     if count <= 0 or not allowed:
         return []
     per_kind_cap = max(2, math.ceil(count / len(allowed)))
+    caps = {"book": MAX_BOOKS, "own_post": closing.own_slots if closing else 1}
     blocked = _blocked_lines(markdown)
-    used_paragraphs: set[int] = set()
+    # Paragraph start -> the spans already used in it, and whether each is a blockquote.
+    used: dict[int, list[tuple[int, int, bool]]] = {}
     for text in taken or []:
         span = locate(markdown, text)
         if span:
-            used_paragraphs.add(_paragraph_bounds(markdown, *span)[0])
+            used.setdefault(_paragraph_bounds(markdown, *span)[0], []).append((*span, "\n>" in text))
     per_kind: Counter[str] = Counter()
-    go_deeper = 0
-    out: list[PlannedReference] = []
+    inline: list[tuple[int, PlannedReference]] = []
+    listed: list[PlannedReference] = []
+
+    def planned_from(slot: ReferenceSlot, placement: str, anchor: str) -> PlannedReference:
+        return PlannedReference(
+            slot_id="",
+            kind=slot.kind,
+            placement=placement,
+            anchor=anchor,
+            purpose=slot.purpose.strip(),
+            query=slot.query.strip(),
+            speaker_hint=" ".join(slot.speaker.split())[:80] if slot.kind in VOICE_KINDS else "",
+        )
+
     for slot in plan.slots:
-        if len(out) >= count:
-            break
         kind = slot.kind
-        if kind not in allowed or per_kind[kind] >= per_kind_cap:
+        if kind not in allowed or per_kind[kind] >= caps.get(kind, per_kind_cap):
             continue
         placement = slot.placement if slot.placement in PLACEMENTS[kind] else PLACEMENTS[kind][0]
-        anchor = ""
         if placement != "go_deeper":
             span = locate(markdown, slot.anchor)
-            ok = span is not None
+            fits = False
             if span is not None:
                 lines = range(_line_of(markdown, span[0]), _line_of(markdown, span[1]) + 1)
                 paragraph = _paragraph_bounds(markdown, *span)
-                ok = not any(line in blocked for line in lines) and paragraph[0] not in used_paragraphs
-            if span is None or not ok:
+                # A blockquote goes after the anchor's paragraph, so its anchor runs to the paragraph's end.
+                start, end = span[0], paragraph[1] if placement == "blockquote" else span[1]
+                spans = used.get(paragraph[0], [])
+                fits = (
+                    not any(line in blocked for line in lines)
+                    and len(spans) < PER_PARAGRAPH
+                    and not any(start < b_end and b_start < end for b_start, b_end, _ in spans)
+                    and not (placement == "blockquote" and any(quoted for *_, quoted in spans))
+                )
+            if span is None or not fits:
                 if "go_deeper" not in PLACEMENTS[kind]:
                     continue
                 placement = "go_deeper"
             else:
-                start, end = span
-                paragraph = _paragraph_bounds(markdown, start, end)
-                used_paragraphs.add(paragraph[0])
-                # A blockquote goes after the anchor's paragraph, so the anchor runs to the paragraph's end.
-                anchor = markdown[start : paragraph[1]] if placement == "blockquote" else markdown[start:end]
-        if placement == "go_deeper":
-            if go_deeper >= MAX_GO_DEEPER:
+                used.setdefault(paragraph[0], []).append((start, end, placement == "blockquote"))
+                per_kind[kind] += 1
+                inline.append((start, planned_from(slot, placement, markdown[start:end])))
                 continue
-            go_deeper += 1
+        if len(listed) >= MAX_GO_DEEPER:
+            continue
         per_kind[kind] += 1
-        out.append(
+        listed.append(planned_from(slot, "go_deeper", ""))
+
+    if closing is not None:
+        listed = _settle_list(listed, closing, allowed, per_kind, topic=topic, title=title)
+    list_target = min(closing.list_size, count) if closing else 0
+    # The list gets its planned items first; inline references fill the rest, and spare list items fill what they leave.
+    n_list = min(len(listed), max(list_target, count - len(inline)))
+    if closing is not None and n_list > 0 and n_list + listed_before < MIN_LIST:
+        n_list = 0  # a list of one or two links reads as an afterthought: keep the references inline instead
+    n_inline = min(len(inline), count - n_list)
+    kept_inline = [p for _, p in sorted(inline[:n_inline], key=lambda pair: pair[0])]
+    out = [*kept_inline, *listed[:n_list]]
+    for i, p in enumerate(out):
+        p.slot_id = f"r{start_index + i}"
+    return out
+
+
+def _settle_list(
+    listed: list[PlannedReference], closing: ClosingPlan, allowed: Sequence[str], per_kind: Counter[str], *, topic: str, title: str
+) -> list[PlannedReference]:
+    """The author's own posts first, then the planned list, padded by code to the planned length."""
+    # An own post with no sentence to sit in goes in the list, so only when there is one.
+    own_missing = max(0, closing.own_slots - per_kind["own_post"]) if "own_post" in allowed and closing.list_size else 0
+    added_own = [
+        PlannedReference(
+            slot_id="",
+            kind="own_post",
+            placement="go_deeper",
+            anchor="",
+            purpose="One of the author's own earlier posts that a reader of this one would enjoy next",
+            query=" ".join(part for part in (topic, title) if part),
+        )
+        for _ in range(own_missing)
+    ]
+    ordered = [*added_own, *(p for p in listed if p.kind == "own_post"), *(p for p in listed if p.kind != "own_post")]
+    angles = [(kind, angle) for kind, angle in PAD_ANGLES if kind in allowed]
+    i = 0
+    while angles and len(ordered) < min(closing.list_size, MAX_GO_DEEPER):
+        kind, angle = angles[i % len(angles)]
+        i += 1
+        ordered.append(
             PlannedReference(
-                slot_id=f"r{start_index + len(out)}",
+                slot_id="",
                 kind=kind,
-                placement=placement,
-                anchor=anchor,
-                purpose=slot.purpose.strip(),
-                query=slot.query.strip(),
-                speaker_hint=" ".join(slot.speaker.split())[:80] if kind in VOICE_KINDS else "",
+                placement="go_deeper",
+                anchor="",
+                purpose=f"Something for the reader to explore next ({angle}), covering {closing.flavor}",
+                query=" ".join(part for part in (topic, title, angle) if part),
             )
         )
-    return out
+    return ordered[: max(MAX_GO_DEEPER, closing.own_slots)]
 
 
 def _existing_text(rows: list[ProjectReference]) -> str:
@@ -296,8 +400,62 @@ async def research_reference(
     title: str,
     avoid: list[str],
     usage: Any = None,
+    own: OwnLinks | None = None,
 ) -> ResearchResult:
-    """Web research for one reference; citations already tried, or whose page is gone, are dropped."""
+    """Web research for one reference; citations already tried, or whose page is gone, are dropped.
+
+    An ``own_post`` draws on the author's known pages (no web call) and a search kept to their own sites.
+    """
+    if planned.kind == "own_post":
+        return await _research_own(
+            llm=llm, settings=settings, links=links, planned=planned, title=title, avoid=avoid, usage=usage, own=own or OwnLinks()
+        )
+    return await _search(llm=llm, settings=settings, links=links, planned=planned, title=title, avoid=avoid, usage=usage)
+
+
+async def _research_own(
+    *,
+    llm: LLM,
+    settings: Settings,
+    links: LinkChecker,
+    planned: PlannedReference,
+    title: str,
+    avoid: list[str],
+    usage: Any,
+    own: OwnLinks,
+) -> ResearchResult:
+    pages = known_pages(own, query=" ".join((planned.purpose, planned.anchor, planned.query)), avoid=avoid)
+    known = pages_research(pages) if pages else ResearchResult(text="", citations=[])
+    if not own.sites:
+        return known
+    found = await _search(
+        llm=llm,
+        settings=settings,
+        links=links,
+        planned=planned,
+        title=title,
+        avoid=[*avoid, *(p.url for p in pages)],
+        usage=usage,
+        who=site_block(own.sites),
+        keep=lambda result: keep_own(result, own.sites),
+    )
+    seen = {norm_url(c.url) for c in known.citations}
+    citations = [*known.citations, *(c for c in found.citations if norm_url(c.url) not in seen)]
+    return ResearchResult(text="\n\n".join(t for t in (known.text, found.text) if t.strip()), citations=citations)
+
+
+async def _search(
+    *,
+    llm: LLM,
+    settings: Settings,
+    links: LinkChecker,
+    planned: PlannedReference,
+    title: str,
+    avoid: list[str],
+    usage: Any,
+    who: str | None = None,
+    keep: Callable[[ResearchResult], ResearchResult] | None = None,
+) -> ResearchResult:
     avoid = list(avoid)
     result = ResearchResult(text="", citations=[])
     for _ in range(2):
@@ -310,7 +468,7 @@ async def research_reference(
                 title=title,
                 purpose=planned.purpose or "(not given)",
                 query=planned.query or "(your choice)",
-                who=who_block(planned),
+                who=who_block(planned) if who is None else who,
                 passage=planned.anchor or "(the end of the post: something for the reader to explore next)",
                 avoid=", ".join(avoid) or "(none)",
             ),
@@ -318,6 +476,8 @@ async def research_reference(
             max_searches=max(1, settings.reference_max_searches),
             usage=usage,
         )
+        if keep is not None:
+            result = keep(result)
         skip = {norm_url(u) for u in avoid}
         citations = [c for c in result.citations if norm_url(c.url) not in skip]
         dead = await links.dead([c.url for c in citations]) if citations and settings.check_reference_links else set()
@@ -400,6 +560,53 @@ def check_edit(planned: PlannedReference, edit: ReferenceEdit, research: Researc
     citation = allowed[norm_url(url)]
     title = edit.title.strip() or citation.title or url
     return None, {"replace": replace, "url": url, "title": title[:300], "speaker": edit.speaker.strip()[:200], "quote": quote}
+
+
+def finish_book_link(kind: str, edit: ReferenceEdit, fields: dict[str, str], *, tag: str, pasted: bool = False) -> dict[str, str]:
+    """A book link (checked by ``check_edit`` first) gets its final address and a true affiliate label."""
+    url = fields["url"]
+    if not books.is_book_link(kind, url, edit.book_link):
+        return fields
+    new_url = books.final_url(url, tag=tag, pasted=pasted)
+    return {**fields, "url": new_url, "replace": books.label_book_link(fields["replace"], url, new_url)}
+
+
+async def weave_batches(
+    *,
+    llm: LLM,
+    settings: Settings,
+    system: list[SystemBlock],
+    markdown: str,
+    dials: ResolvedDials,
+    slots: list[tuple[PlannedReference, ResearchResult]],
+    usage: Any = None,
+) -> tuple[str, dict[str, ReferenceEdit | str]]:
+    """Weave many slots with parallel calls of at most ``WEAVE_BATCH`` over the same text (anchors never overlap).
+
+    Returns the list heading and, per slot id, its edit or the error message of the call that failed.
+    """
+    batches = [slots[i : i + WEAVE_BATCH] for i in range(0, len(slots), WEAVE_BATCH)]
+
+    async def one(batch: list[tuple[PlannedReference, ResearchResult]]) -> ReferenceEdits | LLMError:
+        try:
+            return await weave(llm=llm, settings=settings, system=system, markdown=markdown, dials=dials, slots=batch, usage=usage)
+        except LLMError as exc:
+            return exc
+
+    results = await asyncio.gather(*(one(b) for b in batches))
+    heading = ""
+    out: dict[str, ReferenceEdit | str] = {}
+    for batch, result in zip(batches, results, strict=True):
+        if isinstance(result, LLMError):
+            for p, _ in batch:
+                out[p.slot_id] = f"Couldn't work this reference into the post ({result}). Click Redraw to try again."
+            continue
+        heading = heading or " ".join(result.go_deeper_heading.split()).strip("# ")
+        ids = {p.slot_id for p, _ in batch}
+        for edit in result.edits:
+            if edit.slot in ids and edit.slot not in out:
+                out[edit.slot] = edit
+    return heading, out
 
 
 def add_go_deeper(markdown: str, heading: str, line: str) -> str:
@@ -485,16 +692,34 @@ async def weave_references(
     start_index: int = 1,
     progress: tuple[float, float] = (0.62, 0.68),
     voices: VoiceContext | None = None,
+    own: OwnLinks | None = None,
+    affiliate_tag: str = "",
+    closing: ClosingPlan | None = None,
 ) -> tuple[str, list[WovenReference]]:
     """Plan, research and weave ``count`` new references into ``markdown``. Never raises for one bad reference.
 
     ``voices`` steers who quotes and social posts draw on (see ``writer.voices``); None = no favourites, blocks or history.
+    ``own`` is where the author's own posts live (no own posts are linked without it); ``affiliate_tag`` is their Amazon
+    Associates tag for book links; ``closing`` how the post ends (rolled by ``writer.closing`` when not given).
     """
     existing = existing or []
+    kinds = [k for k in kinds if k != "own_post" or own]
     if count <= 0 or not kinds:
         return markdown, []
     voices = voices or VoiceContext()
     taken = [r.speaker for r in existing if r.speaker]
+    listed_before = sum(1 for r in existing if r.placement == "go_deeper")
+    if closing is None:
+        closing = closing_plan(count=count, kinds=kinds, has_own=bool(own), seed=seed_for(title, markdown))
+    closing = dataclasses.replace(
+        closing,
+        list_size=max(0, closing.list_size - listed_before) if listed_before < MIN_LIST else 0,
+        own_slots=max(0, closing.own_slots - sum(1 for r in existing if r.kind == "own_post")),
+    )
+    if kinds == ["own_post"]:
+        closing = dataclasses.replace(closing, own_slots=count)  # the author asked for nothing else
+    elif not closing.own_slots:
+        kinds = [k for k in kinds if k != "own_post"]  # not this time: the planner is not offered it
     lo, hi = progress
     await reporter.progress(lo, "Finding sources, quotes and resources to back up the post")
     plan = await llm.structured(
@@ -506,6 +731,8 @@ async def weave_references(
             kinds=", ".join(kinds),
             existing=_existing_text(existing),
             voices=plan_block(topic=dials.topic, text=markdown, kinds=kinds, context=voices),
+            closing=closing_block(closing, kinds, listed=listed_before),
+            own_posts=menu_block(own) if "own_post" in kinds else "",
             topic=dials.topic,
             audience=dials.audience or "the author's usual readers",
             education=dials.education,
@@ -517,7 +744,16 @@ async def weave_references(
         usage=reporter.add_usage,
     )
     planned = plan_references(
-        plan, markdown, count=count, kinds=kinds, start_index=start_index, taken=[r.inserted for r in existing if r.inserted]
+        plan,
+        markdown,
+        count=count,
+        kinds=kinds,
+        start_index=start_index,
+        taken=[r.inserted for r in existing if r.inserted],
+        closing=closing,
+        topic=dials.topic,
+        title=title,
+        listed_before=listed_before,
     )
     if not planned:
         return markdown, []
@@ -531,67 +767,79 @@ async def weave_references(
             p.avoid_speakers = [*avoid_people, *(n for n in others if not same_person(n, p.speaker_hint))]
     woven = [WovenReference(planned=p) for p in planned]
     avoid = [r.url for r in existing if r.url]
+    linked = {norm_url(u) for u in links_in(markdown)}
+    heading = next((r.anchor for r in existing if r.placement == "go_deeper" and r.anchor), "")
 
-    semaphore = asyncio.Semaphore(3)
-    done = 0
-    researched: dict[str, ResearchResult] = {}
+    semaphore = asyncio.Semaphore(max(1, settings.reference_parallel))
 
-    async def look_up(ref: WovenReference) -> None:
-        nonlocal done
-        label = KIND_LABEL[ref.planned.kind]
-        try:
-            async with semaphore:
-                result = await research_reference(
-                    llm=llm, settings=settings, links=links, planned=ref.planned, title=title, avoid=avoid, usage=reporter.add_usage
-                )
-        except LLMError as exc:
-            ref.status, ref.error = "error", f"The search for a {label} failed ({exc}). Click Redraw to try again."
-            result = None
-        except Exception as exc:  # one reference must never fail the post
-            log.exception("Reference research failed")
-            ref.status, ref.error = "error", f"The search for a {label} failed ({type(exc).__name__}). Click Redraw to try again."
-            result = None
-        if result is not None:
-            ref.tried = [c.url for c in result.citations]
-            if result.citations:
-                researched[ref.planned.slot_id] = result
-            else:
-                ref.status, ref.error = "error", f"Couldn't find a verifiable {label} for this spot. Click Redraw to try again."
-        done += 1
-        await reporter.progress(lo + (hi - lo) * 0.8 * done / len(woven), f"Researched {done} of {len(woven)} references")
+    async def round_of(refs: list[WovenReference], step: tuple[float, float]) -> None:
+        """Research, weave, check and place ``refs``; each one ends ready or with its own error."""
+        nonlocal markdown, heading
+        a, b = step
+        done = 0
+        researched: dict[str, ResearchResult] = {}
 
-    await asyncio.gather(*(look_up(r) for r in woven))
+        async def look_up(ref: WovenReference) -> None:
+            nonlocal done
+            label = KIND_LABEL[ref.planned.kind]
+            result: ResearchResult | None = None
+            try:
+                async with semaphore:
+                    result = await research_reference(
+                        llm=llm,
+                        settings=settings,
+                        links=links,
+                        planned=ref.planned,
+                        title=title,
+                        avoid=[*avoid, *ref.tried],
+                        usage=reporter.add_usage,
+                        own=own,
+                    )
+            except LLMError as exc:
+                ref.status, ref.error = "error", f"The search for a {label} failed ({exc}). Click Redraw to try again."
+            except Exception as exc:  # one reference must never fail the post
+                log.exception("Reference research failed")
+                ref.status, ref.error = "error", f"The search for a {label} failed ({type(exc).__name__}). Click Redraw to try again."
+            if result is not None:
+                ref.tried = [*dict.fromkeys([*ref.tried, *(c.url for c in result.citations)])]
+                if result.citations:
+                    researched[ref.planned.slot_id] = result
+                else:
+                    ref.status, ref.error = "error", f"Couldn't find a verifiable {label} for this spot. Click Redraw to try again."
+            done += 1
+            await reporter.progress(a + (b - a) * 0.8 * done / len(refs), f"Researched {done} of {len(refs)} references")
 
-    ready = [r for r in woven if r.planned.slot_id in researched]
-    if ready:
-        await reporter.progress(lo + (hi - lo) * 0.85, "Working the references into the post")
-        try:
-            edits = await weave(
-                llm=llm,
-                settings=settings,
-                system=system,
-                markdown=markdown,
-                dials=dials,
-                slots=[(r.planned, researched[r.planned.slot_id]) for r in ready],
-                usage=reporter.add_usage,
-            )
-        except LLMError as exc:
-            for ref in ready:
-                ref.status, ref.error = "error", f"Couldn't work this reference into the post ({exc}). Click Redraw to try again."
-            edits = ReferenceEdits(go_deeper_heading="", edits=[])
-            ready = []
-        heading = " ".join(edits.go_deeper_heading.split()).strip("# ") or DEFAULT_GO_DEEPER_HEADING
-        heading = next((r.anchor for r in existing if r.placement == "go_deeper" and r.anchor), heading)
-        by_slot = {e.slot: e for e in edits.edits}
+        await asyncio.gather(*(look_up(r) for r in refs))
+        ready = [r for r in refs if r.planned.slot_id in researched]
+        if not ready:
+            return
+        await reporter.progress(a + (b - a) * 0.85, "Working the references into the post")
+        found_heading, edits = await weave_batches(
+            llm=llm,
+            settings=settings,
+            system=system,
+            markdown=markdown,
+            dials=dials,
+            slots=[(r.planned, researched[r.planned.slot_id]) for r in ready],
+            usage=reporter.add_usage,
+        )
+        heading = heading or found_heading or DEFAULT_GO_DEEPER_HEADING
         for ref in ready:
-            edit = by_slot.get(ref.planned.slot_id)
+            edit = edits.get(ref.planned.slot_id)
             label = KIND_LABEL[ref.planned.kind]
             if edit is None:
                 ref.status, ref.error = "error", f"Claude didn't work the {label} in. Click Redraw to try again."
                 continue
+            if isinstance(edit, str):
+                ref.status, ref.error = "error", edit
+                continue
             error, fields = check_edit(ref.planned, edit, researched[ref.planned.slot_id])
             if not error:
                 error = speaker_problem(ref.planned, fields["speaker"], taken)
+            if not error:
+                fields = finish_book_link(ref.planned.kind, edit, fields, tag=affiliate_tag)
+                if norm_url(fields["url"]) in linked:
+                    error = f"The post already links that page, so this {label} was left out. Click Redraw for another."
             if error:
                 ref.status, ref.error = "error", error
                 continue
@@ -608,20 +856,34 @@ async def weave_references(
                 fields["speaker"],
                 fields["quote"],
             )
+            linked.add(norm_url(ref.url))
             ref.heading = heading if ref.planned.placement == "go_deeper" else ""
             ref.status, ref.error = "ready", None
             if ref.speaker and ref.planned.kind in VOICE_KINDS:
                 taken.append(ref.speaker)
         markdown = finish_text(markdown, image_plan)
         for ref in ready:
-            if ref.status == "ready" and not (
-                ref.inserted in markdown.split("\n") if ref.planned.placement == "go_deeper" else ref.inserted in markdown
-            ):
+            if ref.status == "ready" and not in_text(ref, markdown):
                 ref.status, ref.error = "error", "This reference was lost while tidying the post. Click Redraw to put it back."
+
+    await round_of(woven, (lo, lo + (hi - lo) * 0.8))
+    # A closing list of one or two links reads as an afterthought: its failed items get one more try.
+    want = min(closing.list_size, max(0, MIN_LIST - listed_before))
+    listed = [r for r in woven if r.planned.placement == "go_deeper"]
+    short = want - sum(1 for r in listed if r.status == "ready")
+    retry = [r for r in listed if r.status == "error"][: max(0, short)]
+    if short > 0 and retry:
+        for ref in retry:
+            ref.status, ref.error = "pending", None
+        await round_of(retry, (lo + (hi - lo) * 0.8, hi))
     count_ready = sum(1 for r in woven if r.status == "ready")
     await reporter.emit("references", {"ready": count_ready, "total": len(woven)})
     await reporter.progress(hi, f"Added {count_ready} of {len(woven)} references")
     return markdown, woven
+
+
+def in_text(ref: WovenReference, markdown: str) -> bool:
+    return ref.inserted in markdown.split("\n") if ref.planned.placement == "go_deeper" else ref.inserted in markdown
 
 
 def to_rows(project_id: int, woven: list[WovenReference], *, position: int = 0) -> list[ProjectReference]:
@@ -697,6 +959,11 @@ class _Context:
     system: list[SystemBlock]
     dials: ResolvedDials
     baseline: dict[str, Any]
+    own: OwnLinks = field(default_factory=OwnLinks)
+
+    @property
+    def affiliate_tag(self) -> str:
+        return self.persona.amazon_affiliate_tag or ""
 
 
 def _load(engine: Engine, settings: Settings, project_id: int) -> _Context:
@@ -720,7 +987,8 @@ def _load(engine: Engine, settings: Settings, project_id: int) -> _Context:
         format_playbook(persona.playbook),
     )
     dials = resolve(Dials(**(project.dials or {})), persona, project.prompt, default_revisions=settings.revision_passes)
-    return _Context(project, persona, system, dials, voice_profile.baseline_stylometrics)
+    own = own_links(engine, persona, query=f"{project.title}\n{project.markdown}", exclude_title=project.title)
+    return _Context(project, persona, system, dials, voice_profile.baseline_stylometrics, own)
 
 
 def _save_text(session: Session, project: Project, markdown: str, label: str, baseline: dict[str, Any]) -> None:
@@ -772,6 +1040,8 @@ async def enrich_post(
         start_index=max((_slot_number(r.slot_id) for r in rows), default=0) + 1,
         progress=(0.05, 0.95),
         voices=context_for(engine, c.persona, project_id, note=c.dials.reference_note),
+        own=c.own,
+        affiliate_tag=c.affiliate_tag,
     )
     added = sum(1 for r in woven if r.status == "ready")
     with Session(engine) as session:
@@ -818,6 +1088,8 @@ async def redraw_reference(
     new_kind = kind or row.kind
     if new_kind not in REFERENCE_KINDS:
         raise WriterError(f"Unknown reference kind {new_kind!r}.")
+    if new_kind == "own_post" and not c.own:
+        raise WriterError("Add your blog or profile address on the persona page so the app can find your own posts.")
     placement = row.placement
     if placement == "go_deeper" and "go_deeper" not in PLACEMENTS[new_kind]:
         raise WriterError(f"A {KIND_LABEL[new_kind]} needs a sentence to back up, and this reference sits in the list at the end.")
@@ -885,6 +1157,7 @@ async def redraw_reference(
             title=c.project.title,
             avoid=[*row.tried_urls, row.url],
             usage=ctx.add_usage,
+            own=c.own,
         )
 
     if not research.citations:
@@ -901,6 +1174,7 @@ async def redraw_reference(
         error = speaker_problem(planned, fields["speaker"], others)
     if error:
         raise fail(error)
+    fields = finish_book_link(new_kind, edit, fields, tag=c.affiliate_tag, pasted=row.user_supplied)
 
     replace = fields["replace"]
     heading = row.anchor if placement == "go_deeper" and row.anchor else DEFAULT_GO_DEEPER_HEADING
