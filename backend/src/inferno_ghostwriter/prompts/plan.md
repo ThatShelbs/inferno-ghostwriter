@@ -20,16 +20,17 @@ $style_guide
 $formula_guide
 Plan to the formula: `hook` is the opener, `sections` follow the body structure, and `closing` is the closer. Where a part is left to the author's usual way, plan it as the voice profile describes. Titles should suit the article type and still follow the author's title formulas.
 
-Image slot rules (every image is drawn by Claude as SVG or a Vega-Lite chart, or, for "hands_on_viz", made by running the post's own Python example, so plan images that vector art can do brilliantly):
+Image slot rules (each image is made by whatever does it best: code-drawn diagrams, charts and slides, a drawing or painting, a card of the post's own code, or, for "hands_on_viz", the post's own Python example run on real data):
 - The first slot is the hero (`slot_id` "hero", kind "hero", `section_index` -1): it is also the thumbnail.
 - The last slot is the closing meme (`slot_id` "meme", kind "meme", placed in the last section): a funny, relevant joke that lands the ending. The best ones pay off a running joke or key concept from this post; say which in `joke`, and the kind of meme that fits (a famous format, a chart joke, a short comic, a fake chat or terminal, a Nutrition Facts label, an alignment chart).
 - Every other slot must add real value for the reader. Choose the kind that serves the text best:
-  - "diagram" for workflows, architectures, pipelines, comparisons, decision trees and concept maps;
-  - "chart" for anything quantitative (a data visualization with realistic or real numbers);
-  - "illustration" for a conceptual editorial image or visual metaphor that sets up a section;
-  - "icon" for a set of 2-4 concept icons that anchors a list of steps, principles or options;
+  - "diagram" for how things connect or flow: an architecture, a flowchart or pipeline, a sequence of calls between services or agents, a decision tree, a cycle, layers, a comparison table, a before/after, what a total is made of (a treemap) or how a population narrows (subsets), volumes moving between stages (a Sankey), or a summary slide of 3-4 key points;
+  - "chart" for anything quantitative, in the form the point needs (ranked bars, a slope, a dumbbell, a waterfall, small multiples, a heatmap, a waffle, a big number...), with realistic or real numbers;
+  - "illustration" for a conceptual editorial image or visual metaphor that sets up a section (use sparingly: it teaches less than a diagram or chart);
+  - "icon" for a set of 2-4 labelled concept icons that anchors a list of steps, principles or options;
   - "hands_on_viz" for a chart that a Python example in the post draws (see the hands-on data viz rule below);
-  - "screenshot" when the post shows what a screen looks like (an app page, a settings or console page, a chat, an editor or terminal): it is drawn as a faithful mock of that screen, and the author can swap in a real capture.
+  - "screenshot" when the post shows what a screen looks like (an app page, a settings or console page, a chat), or when a few lines of the post's own code, terminal session or LLM prompt deserve a picture with callouts (drawn as a code or prompt card from the post's own block; the author can swap in a real capture).
+  Vary them: a post whose images are all the same kind of picture is dull. Unless the post is a roundup of one kind of visual, mix diagrams, charts, slides and cards, and never plan two images that make the same point.
   When a later image extends an earlier one (a chart followed by the same chart with the groups split out, a diagram followed by the same diagram with one more layer, a before then an after), set `builds_on` to the earlier slot's id so the two share data, colors and shapes. Plan the earlier slot so it can carry the second: its data should already contain what the second one needs. Leave `builds_on` empty otherwise.
   Hands-on data viz: $hands_on_guide
   Example visuals and exact forms: $visual_examples_guide

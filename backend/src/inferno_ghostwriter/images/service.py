@@ -1472,6 +1472,9 @@ class ImageService:
             detail=slot_briefs.detail_for(image.brief_detail, image.prompt),
             # The exact visual it must be when the text names one (a roundup example).
             form=slot_briefs.form_of(image.form, slot_briefs.detail_for(image.brief_detail, image.prompt)),
+            # The post's visual mix: this slot's suggested shape and what the others are planned as.
+            planned_shape=image.planned_shape,
+            sibling_shapes=self._sibling_shapes(image),
         )
 
     def _upload_base(self, image: ProjectImage) -> bytes | None:
@@ -2157,6 +2160,12 @@ class ImageService:
             ).all()
         lines = [f"- {row.kind} `{row.slot_id}`: {row.purpose or row.prompt}" for row in rows if row.id != image.id]
         return "\n".join(lines) or "(none)"
+
+    def _sibling_shapes(self, image: ProjectImage) -> tuple[str, ...]:
+        """The suggested shapes of the post's other in-body images (``images/mix.py``)."""
+        with Session(self.engine) as session:
+            rows = session.exec(select(ProjectImage).where(ProjectImage.project_id == image.project_id)).all()
+        return tuple(row.planned_shape for row in rows if row.id != image.id and row.planned_shape)
 
     def _builds_on(self, image: ProjectImage) -> str:
         """The instruction (and source) for an image that extends an earlier one, or "" when it stands alone."""

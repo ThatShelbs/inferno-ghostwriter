@@ -127,12 +127,13 @@ def test_briefs_keep_the_form_the_text_names() -> None:
 def test_an_exact_form_picks_its_template_or_none() -> None:
     assert form_template("Decision tree") == "decision_tree"
     assert form_template("a Venn diagram") == "venn"
-    assert form_template("Sankey diagram") == ""
+    assert form_template("Sankey diagram") == "sankey"
+    assert form_template("Chord diagram") == ""
     ideas = [{"kind": "diagram", "template": "pipeline"}, {"kind": "diagram", "template": ""}]
     settle_templates(ideas, {"relation": "sequence"}, "Decision tree")
     assert [i["template"] for i in ideas] == ["decision_tree", "decision_tree"]
     free = [{"kind": "diagram", "template": "pipeline"}]
-    settle_templates(free, {"relation": "sequence"}, "Sankey diagram")
+    settle_templates(free, {"relation": "sequence"}, "Chord diagram")
     assert free[0]["template"] == ""
     # A form no template draws is drawn as that form, never turned into a slide.
-    assert not as_slide("diagram", "", form="Sankey diagram") and as_slide("diagram", "")
+    assert not as_slide("diagram", "", form="Chord diagram") and as_slide("diagram", "")

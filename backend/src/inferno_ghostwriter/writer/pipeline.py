@@ -21,6 +21,8 @@ from inferno_ghostwriter.experiments.compose import writer_notes
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageService
 from inferno_ghostwriter.images import briefs as image_briefs
+from inferno_ghostwriter.images import mix as visual_mix
+from inferno_ghostwriter.images import priorities as image_priorities
 from inferno_ghostwriter.images.codeblocks import code_blocks
 from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
 from inferno_ghostwriter.ingest import parse_markdown
@@ -842,6 +844,13 @@ async def _generate(
         slots=[s for s in slots if s.slot_id not in charts and not s.asset],
         usage=ctx.add_usage,
     )
+    # Suggest a shape for each in-body image so the set varies (no model call; the pitch may ignore it).
+    plan_visual_mix(
+        engine,
+        project.id,
+        markdown=draft,
+        priorities=image_priorities.merge(getattr(persona, "default_image_priorities", None), project.image_priorities),
+    )
     assets = {s.slot_id: s.asset for s in slots if s.asset}
     after = {experiment.montage_slot: list(charts)} if experiment is not None else {}
 
@@ -1063,6 +1072,30 @@ async def refresh_image_briefs(
                 stored += 1
         session.commit()
     return stored
+
+
+def plan_visual_mix(engine: Engine, project_id: int, *, markdown: str, priorities: dict[str, str] | None = None) -> dict[str, str]:
+    """Store a suggested shape on every in-body image row (``images/mix.py``), from the relations the briefs read and
+    the slots' exact forms; returns slot id -> shape. Never fails the post."""
+    with Session(engine) as session:
+        rows = session.exec(select(ProjectImage).where(ProjectImage.project_id == project_id).order_by(col(ProjectImage.position))).all()
+        body = [r for r in rows if image_briefs.wants_detail(r.kind) and not r.asset]
+        views = [
+            visual_mix.SlotView(
+                r.slot_id,
+                r.kind,
+                relation=str((r.brief_detail or {}).get("relation") or ""),
+                form=image_briefs.form_of(r.form, r.brief_detail or {}),
+                builds_on=r.builds_on,
+            )
+            for r in body
+        ]
+        shapes = visual_mix.suggest(views, markdown=markdown, priorities=priorities, seed=project_id)
+        for row in body:
+            row.planned_shape = shapes.get(row.slot_id, "")
+            session.add(row)
+        session.commit()
+    return shapes
 
 
 # Versions of a slot carried into a new draft of the post (the newest; older ones stay on disk).

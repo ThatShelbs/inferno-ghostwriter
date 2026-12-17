@@ -15,7 +15,7 @@ $context
 </context>
 
 $cards
-$exclude
+$mix$exclude
 Templates (code draws these cleanly in the author's style; set `template` to one that fits the idea, or '' only when none does):
 $templates
 

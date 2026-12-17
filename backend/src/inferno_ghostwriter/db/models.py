@@ -422,6 +422,9 @@ class ProjectImage(SQLModel, table=True):
     # The exact visual this image must be when the text names one ("Lollipop chart", a roundup example; see
     # writer/roundup.py and images/briefs.py); "" when any picture that serves the text will do.
     form: str = ""
+    # A suggested shape for variety across the post (``images/mix.py``: "diagram:decision_tree", "slide:key_points",
+    # "chart"); the pitch may ignore it. "" = no suggestion.
+    planned_shape: str = ""
     # What the last redraw tried (see images/remix.py): the critique, the improvements and the twist, newest tweaks first.
     remix: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     # The author's "Edit" instructions since this image's idea was last picked (newest last). While there are any,

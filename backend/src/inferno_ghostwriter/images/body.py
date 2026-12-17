@@ -36,6 +36,7 @@ from pydantic import BaseModel, Field
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import briefs, casting, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -154,6 +155,9 @@ class BodyContext:
     # The exact visual this image must be when the text names one ("Lollipop chart"; ``briefs.form_of``): every idea
     # is that form and the judge holds candidates to it. "" = any picture that serves the text.
     form: str = ""
+    # The post's visual mix (``images/mix.py``): the shape suggested for this slot and those of the other images.
+    planned_shape: str = ""
+    sibling_shapes: tuple[str, ...] = ()
 
 
 _SOURCE_CLAIM = re.compile(
@@ -248,6 +252,18 @@ def spread(concepts: list[dict[str, Any]], pool: list[int], count: int) -> list[
     return picks
 
 
+def mixed_order(order: list[int], concepts: list[dict[str, Any]], planned: str) -> list[int]:
+    """The judge's order with a small nudge for the post's visual mix: when an idea in the suggested shape ranks third
+    or better, it moves up to second, so it is drawn next to the best idea (the judge still picks between them)."""
+    if not planned or len(order) < 2:
+        return order
+    match = next((i for i in order[:3] if visual_mix.matches(planned, *shape_of(concepts[i]))), None)
+    if match is None or match == order[0]:
+        return order
+    rest = [i for i in order if i != match]
+    return [rest[0], match, *rest[1:]]
+
+
 def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | None, form: str = "") -> None:
     """The relation picks the template: a diagram idea that named none (or one that does not exist) takes the first
     template built for the slot's relation that no other idea uses; with none left it is designed as a slide (drawn
@@ -314,6 +330,7 @@ class BodyRoom:
             if exclude
             else "",
             cards=deal(ctx.context, seed=seed),
+            mix="" if ctx.form else visual_mix.pitch_note(ctx.planned_shape, ctx.sibling_shapes),
             templates=templates_line(kinds),
             siblings=ctx.siblings,
             context=ctx.context,
@@ -373,6 +390,7 @@ class BodyRoom:
         if ranking is not None:
             order = ranking.order()
         order.sort(key=lambda i: not concepts[i]["anchored"])
+        order = mixed_order(order, concepts, ctx.planned_shape)
         return {"brief": ctx.brief, "concepts": [concepts[i] for i in order], "chosen": None, "tried": [], "seed": seed}
 
     # -- drawing ---------------------------------------------------------------------------
