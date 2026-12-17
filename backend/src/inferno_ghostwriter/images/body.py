@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, casting, charts, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import briefs, cards, casting, charts, houserules, medium, paint_refs, raster, slides
 from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
@@ -254,10 +254,16 @@ def way_to_draw(format: str, slot_kind: str) -> dict[str, str] | None:
         return {"kind": kind, "template": format}
     if head == "diagram" and rest in TEMPLATES:
         return {"kind": "diagram", "template": rest}
+    if head == "chart" and (rest in charts.RECIPES or rest == PYTHON_CHART):
+        return {"kind": "chart", "template": rest}
     return None
 
 
 PYTHON_CHART = "python"
+# A screenshot slot may be drawn as a card of the post's own code, shell session or prompt (``images/cards``).
+CARD_TEMPLATES = ("code_card", "terminal_card", "prompt_card")
+CARD_PROVIDER = "claude-card"
+CARD_CANVASES = ("16:9", "3:2", "1:1", "4:5")
 
 
 def chart_template(form: str) -> str:
@@ -767,6 +773,8 @@ class BodyRoom:
             template = chart_template(ctx.form)
         if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
             return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        if kind == "screenshot" and template in CARD_TEMPLATES and cards.nearby_blocks(ctx.markdown, ctx.slot_id):
+            return await self.card(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         if kind == "chart" and template in charts.RECIPES and not ctx.builds_on:
             return await self.chart_recipe(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         if kind == "chart" and template == PYTHON_CHART and not ctx.builds_on and self.pychart is not None and self.pychart.can_run():
@@ -810,6 +818,76 @@ class BodyRoom:
             system=with_post(self.system, ctx.markdown),
             aspect=ctx.aspect,
         )
+
+    async def card(self, template: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """A card of the post's own code, shell session or prompt (``images/cards``): Claude picks the block, lines,
+        highlights and callouts (one call), code proves every line is the post's own and draws it. A pick that is not
+        the post's own after one repair is drawn as a plain card of the nearest block."""
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        blocks = cards.nearby_blocks(ctx.markdown, ctx.slot_id)
+        wanted = template.removesuffix("_card")
+        prompt = cards.card_prompt(
+            title=ctx.title,
+            purpose=ctx.purpose,
+            idea=idea + f"\nDraw it as a `{wanted}` card when the post has such a block.",
+            detail=briefs.form_line(ctx.form)
+            + briefs.describe(ctx.detail)
+            + (f"\n{variation}" if variation else "")
+            + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
+            blocks=blocks,
+            context=ctx.context,
+        )
+        return await self.design_card(prompt, blocks, ctx.markdown, ctx.scheme or house_scheme("inferno", "white"), ctx.aspect, usage)
+
+    async def design_card(
+        self,
+        prompt: str,
+        blocks: list[Any],
+        markdown: str,
+        scheme: Scheme,
+        aspect: str,
+        usage: UsageSink | None,
+        *,
+        task: str = "card design",
+    ) -> Drawn:
+        canvas: Any = aspect if aspect in CARD_CANVASES else (1600, 900)
+
+        async def ask(note: str) -> cards.CardDesign:
+            return await self.llm.structured(
+                task=task,
+                system=with_post(self.system, markdown),
+                prompt=prompt + note,
+                schema=cards.CardDesign,
+                effort=self.settings.effort_images,
+                max_tokens=8000,
+                usage=usage,
+            )
+
+        def draw(made: cards.CardDesign, last: bool) -> tuple[bytes, int, int]:
+            issues = cards.problems(made.card, markdown)
+            if issues and not last:
+                raise ImageProviderError("\n".join(issues))
+            if issues and blocks:
+                pick = blocks[made.block - 1] if 1 <= made.block <= len(blocks) else blocks[0]
+                log.info("Card drawn plain from the post's block: %s", "; ".join(issues))
+                made.card = cards.from_block(pick, title=made.card.title)
+            return cards.render_card(made.card, scheme, canvas)
+
+        made, (png, w, h) = await draw_with_retry(ask, draw)
+        return Drawn(png, w, h, CARD_PROVIDER, made.card.model_dump_json(), made.card.alt, made.caption)
+
+    async def edit_card(self, spec: str, instruction: str, markdown: str, scheme: Scheme, aspect: str, usage: UsageSink | None) -> Drawn:
+        """Change a card's lines, highlights or callouts as the author asks; its lines stay the post's own."""
+        current = cards.CardSpec.model_validate_json(spec)
+        blocks = cards.nearby_blocks(markdown)
+        prompt = (
+            "Edit this card exactly as the author asks; keep everything the instruction does not mention. Lines stay "
+            f"copied character for character from the post.\n<instruction>\n{instruction.strip()}\n</instruction>\n"
+            f"The post's code blocks, numbered:\n{cards.blocks_menu(blocks)}\nThe current card:\n<current>\n"
+            f"{current.model_dump_json(exclude_defaults=True)}\n</current>\nReturn the whole edited card, its block number and a caption."
+        )
+        return await self.design_card(prompt, blocks, markdown, scheme, aspect, usage, task="card edit")
 
     async def chart_recipe(self, recipe: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
         """A chart built by code from a recipe (``images/charts``): Claude fills the rows, words and emphasis (one call),

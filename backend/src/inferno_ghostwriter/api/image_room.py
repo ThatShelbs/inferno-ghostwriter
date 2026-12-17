@@ -20,7 +20,7 @@ from inferno_ghostwriter.api.schemas import (
 )
 from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import handson, kinds, slides
+from inferno_ghostwriter.images import charts, handson, kinds, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
 from inferno_ghostwriter.images.diagrams import TEMPLATES
 from inferno_ghostwriter.images.diagrams.origin import origin as diagram_origin
@@ -394,6 +394,12 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
     )
 
 
+PYTHON_USE = (
+    "any form a chart tool does poorly (Sankey, treemap, UpSet, ridgeline, network): Python plotting code draws it with "
+    "made-up values; needs Run example code in Settings, else it is drawn as an ordinary chart"
+)
+
+
 def image_formats(room: str, kind: str = "") -> list[ImageFormatOut]:
     """What an image's room can switch to: meme formats, opening styles (plus the meme bank) or ways to draw it."""
     memes = [
@@ -416,6 +422,11 @@ def image_formats(room: str, kind: str = "") -> list[ImageFormatOut]:
             ImageFormatOut(id=f"{slides.TEMPLATE}:{lay.id}", label=f"Slide: {lay.name}", group="Slide layouts", when_to_use=lay.use_when)
             for lay in slide_layouts.layouts_for(kind if kind != "icon" else "icon")
         ]
+    if "chart" in kinds:
+        ways += [
+            ImageFormatOut(id=f"chart:{r.id}", label=r.name, group="Chart types", when_to_use=r.use_when) for r in charts.RECIPES.values()
+        ]
+        ways.append(ImageFormatOut(id="chart:python", label="Chart drawn by Python code", group="Chart types", when_to_use=PYTHON_USE))
     if kind == "diagram":
         ways += [
             ImageFormatOut(id=f"diagram:{t.id}", label=t.name, group="Diagram templates", when_to_use=t.use_when)
