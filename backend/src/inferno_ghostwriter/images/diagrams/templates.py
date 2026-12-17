@@ -61,13 +61,18 @@ from inferno_ghostwriter.images.diagrams.specs import (
     NestedRings,
     Pipeline,
     RadialBars,
+    Sankey,
+    Stage,
+    Subset,
     Swimlane,
     Timeline,
+    Treemap,
     ValueItem,
     Venn,
     WinnerCard,
     parse_diagram,
 )
+from inferno_ghostwriter.images.diagrams.values import sankey, subset, treemap
 from inferno_ghostwriter.images.palettes import Scheme, mix
 
 W = 1400
@@ -794,6 +799,36 @@ _ALL = [
         "order, each in its actor's lane, joined by arrows that step between lanes at every handoff",
         swimlane_height,
     ),
+    Template(
+        "treemap",
+        "Treemap",
+        "what one total is made of, 3-10 parts by size (a budget, a bill, time or rows split by cause)",
+        860,
+        Treemap,
+        treemap,
+        "a card with the total on top and a map of rectangles below, each one's area its share of the total, its label, "
+        "value and share inside; the highlight is the one solid colored cell, small parts are numbered with a key under the map",
+    ),
+    Template(
+        "subset",
+        "Subset",
+        "a population filtered step by step, each a subset of the last (rows kept after each check, users at each stage), 3-6 steps",
+        860,
+        Subset,
+        subset,
+        "nested squares sharing one corner on the left, each the area of what is left after a step; on the right a row per "
+        "step with its label, value and the share it keeps of the step before and of the start; the biggest cut in solid color",
+    ),
+    Template(
+        "sankey",
+        "Sankey",
+        "amounts moving from sources to destinations through 2-3 stages (traffic, budget, tokens, users), at most 12 flows",
+        860,
+        Sankey,
+        sankey,
+        "node bars in two or three columns joined by smooth bands as wide as the amounts they carry, each node's label and "
+        "total beside its bar, optional column headers; the highlighted flow is the one solid colored band, its value on a pill",
+    ),
 ]
 _FITS = {
     "nested_rings": ("hierarchy", "composition"),
@@ -809,8 +844,11 @@ _FITS = {
     "before_after": ("comparison", "cause", "tradeoff"),
     "cycle": ("cycle",),
     "comparison_table": ("comparison",),
-    "funnel": ("quantity", "sequence"),
+    "funnel": ("quantity", "sequence", "breakdown", "flow"),
     "swimlane": ("sequence",),
+    "treemap": ("breakdown", "quantity", "composition"),
+    "subset": ("breakdown",),
+    "sankey": ("flow",),
 }
 _ALL = [Template(t.id, t.name, t.use_when, t.height, t.model, t.draw, t.looks, t.height_of, _FITS[t.id]) for t in _ALL]
 TEMPLATES: dict[str, Template] = {t.id: t for t in _ALL}
@@ -840,8 +878,9 @@ def layout_diagram(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: str 
 
 def variants(spec: DiagramSpec | dict[str, Any]) -> list[DiagramSpec]:
     """Other ways code can lay out the same filled diagram, with no model call: a short pipeline or timeline as a
-    list (and a list as a row when it fits), a funnel with numbers as radial bars, a layer stack as nested rings (and
-    rings as a stack). The judge compares them with the original; [] when the template has only one layout."""
+    list (and a list as a row when it fits), a funnel with numbers or a treemap of up to seven parts as radial bars, a
+    subset as a funnel, a layer stack as nested rings (and rings as a stack). The judge compares them with the
+    original; [] when the template has only one layout."""
     parsed = parse_diagram(spec) if isinstance(spec, dict) else spec
     if isinstance(parsed, Pipeline | Timeline):
         count = len(parsed.steps) if isinstance(parsed, Pipeline) else len(parsed.events)
@@ -856,6 +895,31 @@ def variants(spec: DiagramSpec | dict[str, Any]) -> list[DiagramSpec]:
                 takeaway=parsed.takeaway,
                 alt=parsed.alt,
                 items=[ValueItem(label=st.label, note=st.note, value=float(st.value or 0)) for st in parsed.stages],
+                unit=parsed.unit,
+                highlight=parsed.highlight,
+            )
+        ]
+    # A treemap of a few parts can be radial bars (largest first), and a subset is the same narrowing as a funnel.
+    if isinstance(parsed, Treemap) and len(parsed.parts) <= 7:
+        order = sorted(range(len(parsed.parts)), key=lambda i: -parsed.parts[i].value)
+        hi = pick(parsed.highlight, len(parsed.parts))
+        return [
+            RadialBars(
+                title=parsed.title,
+                takeaway=parsed.takeaway,
+                alt=parsed.alt,
+                items=[parsed.parts[i] for i in order],
+                unit=parsed.unit,
+                highlight=None if hi is None else order.index(hi),
+            )
+        ]
+    if isinstance(parsed, Subset):
+        return [
+            Funnel(
+                title=parsed.title,
+                takeaway=parsed.takeaway,
+                alt=parsed.alt,
+                stages=[Stage(label=st.label, note=st.note, value=st.value) for st in parsed.steps],
                 unit=parsed.unit,
                 highlight=parsed.highlight,
             )

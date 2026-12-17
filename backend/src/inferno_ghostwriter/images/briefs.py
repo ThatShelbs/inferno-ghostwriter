@@ -34,7 +34,9 @@ from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
 
-Relation = Literal["sequence", "hierarchy", "comparison", "cause", "decision", "cycle", "tradeoff", "composition", "quantity"]
+Relation = Literal[
+    "sequence", "hierarchy", "comparison", "cause", "decision", "cycle", "tradeoff", "composition", "quantity", "breakdown", "flow"
+]
 RELATIONS: tuple[str, ...] = get_args(Relation)
 
 RELATION_HINTS: dict[str, str] = {
@@ -47,6 +49,8 @@ RELATION_HINTS: dict[str, str] = {
     "tradeoff": "two forces pulling against each other (more of one costs the other)",
     "composition": "the parts that make up one whole, or what several things share",
     "quantity": "amounts, shares or scores compared by size",
+    "breakdown": "the parts that make up one total, or a population narrowing into smaller and smaller subsets",
+    "flow": "amounts moving from sources to destinations (traffic, budget, tokens, users)",
 }
 
 # The code-drawn diagram templates that fit each relation, best first (``images/diagrams``). The pitch room is told
@@ -59,8 +63,10 @@ RELATION_TEMPLATES: dict[str, tuple[str, ...]] = {
     "decision": ("decision_tree", "matrix_2x2"),
     "cycle": ("cycle",),
     "tradeoff": ("matrix_2x2", "before_after"),
-    "composition": ("hub_spoke", "venn", "nested_rings"),
-    "quantity": ("radial_bars", "funnel"),
+    "composition": ("hub_spoke", "venn", "nested_rings", "treemap"),
+    "quantity": ("radial_bars", "funnel", "treemap"),
+    "breakdown": ("treemap", "subset", "funnel"),
+    "flow": ("sankey", "funnel"),
 }
 
 MAX_PARTS = 8
