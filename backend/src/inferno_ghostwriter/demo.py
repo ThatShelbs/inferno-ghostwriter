@@ -468,6 +468,22 @@ def experiment_reply(prompt: str) -> str:
     return f"Here is a stacked bar chart of films per genre by rating.\n\n```python\n{code}\n```\n\nThe code is about {len(code.splitlines())} lines."
 
 
+# An illustrative Python chart (images/pychart.py): the names in capitals are set by the app before it runs.
+CHART_CODE = """import matplotlib.pyplot as plt
+
+steps = ["Collect", "Clean", "Model", "Ship"]
+hours = [3, 11, 4, 2]
+fig, ax = plt.subplots(figsize=FIGSIZE, dpi=DPI)
+ax.bar(steps, hours, color=[FOCUS if h == max(hours) else MUTED for h in hours])
+for i, h in enumerate(hours):
+    ax.text(i, h + 0.2, f"{h} h", ha="center", color=INK)
+ax.set_yticks([])
+ax.spines["left"].set_visible(False)
+fig.tight_layout()
+fig.savefig(OUTPUT_PATH, dpi=DPI, facecolor=SURFACE)"""
+DEMO_CHART_ALT = "Bar chart of hours per step: cleaning takes 11 hours, far more than collecting, modeling or shipping."
+
+
 def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) -> dict[str, Any]:
     if is_showcase and (payload := _showcase_payload(name, prompt)) is not None:
         return payload
@@ -561,6 +577,14 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         }
     if name == "HandsOnFix":
         return {"code": experiment_code("matplotlib"), "what_changed": "Loaded the data from the packaged copy."}
+    if name == "ChartCode":
+        return {
+            "code": CHART_CODE,
+            "library": "matplotlib",
+            "form": "bar chart",
+            "alt": DEMO_CHART_ALT,
+            "caption": "Most of the time goes to one step.",
+        }
     if name == "ExampleCode":
         return {
             "code": experiment_code("matplotlib"),

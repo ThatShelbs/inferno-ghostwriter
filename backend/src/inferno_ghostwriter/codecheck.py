@@ -31,6 +31,10 @@ PACKAGES: dict[str, str] = {
     "pyarrow": "pyarrow",
     "polars": "polars",
     "networkx": "networkx",
+    # Small pure-Python plotting add-ons for illustrative Python charts (images/pychart.py): treemaps, UpSet plots, Venns.
+    "squarify": "squarify",
+    "upsetplot": "upsetplot",
+    "matplotlib_venn": "matplotlib-venn",
     "duckdb": "duckdb",
     "anthropic": "anthropic",
     "openai": "openai",
