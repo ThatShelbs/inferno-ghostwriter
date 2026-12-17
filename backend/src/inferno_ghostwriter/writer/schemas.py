@@ -196,7 +196,8 @@ class ImagePlacement(BaseModel):
     )
     relation: str = Field(
         "",
-        description="How the parts relate: sequence, hierarchy, comparison, cause, decision, cycle, tradeoff, composition or quantity.",
+        description="How the parts relate: sequence, hierarchy, comparison, cause, decision, cycle, tradeoff, composition, "
+        "quantity, breakdown or flow.",
     )
     anchor_text: str = Field(
         description="The exact paragraph or sentence (copied from the post) the image goes right after: the nearest sensible break."

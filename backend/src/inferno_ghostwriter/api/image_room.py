@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import re
 from typing import Any
 
 from inferno_ghostwriter.api.schemas import (
@@ -24,6 +22,7 @@ from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import handson, kinds, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
+from inferno_ghostwriter.images.diagrams.origin import origin as diagram_origin
 from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
 from inferno_ghostwriter.images.memes.generate import panel_scores
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
@@ -148,17 +147,9 @@ def data_origin(image: ProjectImage, markdown: str | None = None) -> str:
 
 
 def _diagram_origin(spec: str, markdown: str | None) -> str:
-    """A radial-bars diagram prints values: they are the post's when every one of them appears in its text."""
-    try:
-        diagram = json.loads(spec or "{}")
-    except ValueError:
-        return ""
-    if markdown is None or not isinstance(diagram, dict) or diagram.get("template") != "radial_bars":
-        return ""
-    values = [item.get("value") for item in diagram.get("items") or [] if isinstance(item, dict)]
-    numbers = set(re.findall(r"\d+(?:\.\d+)?", (markdown or "").replace(",", "")))
-    shown = {f"{float(v):g}" for v in values if isinstance(v, (int, float))}
-    return "post_numbers" if shown and shown <= numbers else "illustrative"
+    """A value diagram (radial bars, a funnel with numbers, a treemap, a subset or a sankey) prints numbers: they are
+    the post's when every one of them appears in its text (``images/diagrams/origin.py``)."""
+    return diagram_origin(spec, markdown)
 
 
 def hands_on_info(image: ProjectImage, markdown: str | None) -> HandsOnOut | None:

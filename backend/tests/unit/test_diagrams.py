@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import functools
 import io
+import itertools
 from typing import Any
 
 import pytest
@@ -46,6 +47,9 @@ def _long(template_id: str) -> dict[str, Any]:
         "rows",
         "branches",
         "lanes",
+        "parts",
+        "nodes",
+        "flows",
     )
     for key in lists:
         for i, item in enumerate(data.get(key, [])):
@@ -69,6 +73,15 @@ def _long(template_id: str) -> dict[str, Any]:
             data[key] = LONG
     if "edge_labels" in data:
         data["edge_labels"] = [LONG for _ in data["edge_labels"]]
+    if "flows" in data:  # a sankey's flows name their nodes: keep every long name unique and the flows pointing at them
+        names = {node["label"]: f"{LONG} {i + 1}" for i, node in enumerate(SAMPLES[template_id]["nodes"])}
+        for node, original in zip(data["nodes"], SAMPLES[template_id]["nodes"], strict=True):
+            node["label"] = names[original["label"]]
+        for flow in data["flows"]:
+            flow["source"], flow["target"] = names[flow["source"]], names[flow["target"]]
+    for key in ("whole",):
+        if key in data:
+            data[key] = LONG
     data["takeaway"] = LONG + " " + LONG
     return data
 
@@ -90,6 +103,9 @@ def test_the_catalog_has_every_template_with_a_sample_and_a_use_when() -> None:
         "comparison_table",
         "funnel",
         "swimlane",
+        "treemap",
+        "subset",
+        "sankey",
     }
     assert set(SAMPLES) == set(TEMPLATES)
     for t in TEMPLATES.values():
@@ -153,6 +169,7 @@ def test_only_scheme_colors_are_used(template_id: str, scheme_id: str) -> None:
 # The six templates added for the relations the first nine could not show, with the fills at their limits
 # (``EXTRAS``: the fewest and the most items each holds, and the list layouts).
 NEW = ("decision_tree", "before_after", "cycle", "comparison_table", "funnel", "swimlane")
+VALUES = ("treemap", "subset", "sankey")
 LIMITS = {
     "decision_tree": ("decision_tree__flat", "decision_tree__full"),
     "before_after": ("before_after", "before_after__five"),
@@ -160,6 +177,9 @@ LIMITS = {
     "comparison_table": ("comparison_table__two", "comparison_table__full"),
     "funnel": ("funnel", "funnel__plain"),
     "swimlane": ("swimlane__two", "swimlane__four"),
+    "treemap": ("treemap__three", "treemap__ten"),
+    "subset": ("subset__three", "subset__six"),
+    "sankey": ("sankey__two", "sankey__full"),
     "pipeline": ("pipeline__list", "pipeline__eight"),
     "timeline": ("timeline__list", "timeline__eight"),
 }
@@ -221,6 +241,9 @@ def test_the_limits_cover_each_new_template_at_its_minimum_and_maximum() -> None
         "comparison_table": lambda d: len(d["options"]) * 10 + len(d["rows"]),
         "funnel": lambda d: len(d["stages"]),
         "swimlane": lambda d: len(d["lanes"]),
+        "treemap": lambda d: len(d["parts"]),
+        "subset": lambda d: len(d["steps"]),
+        "sankey": lambda d: len(d["flows"]) * 100 + len(d["nodes"]),
     }
     expected = {
         "decision_tree": (3, 6),
@@ -229,8 +252,11 @@ def test_the_limits_cover_each_new_template_at_its_minimum_and_maximum() -> None
         "comparison_table": (22, 46),
         "funnel": (4, 6),
         "swimlane": (2, 4),
+        "treemap": (3, 10),
+        "subset": (3, 6),
+        "sankey": (203, 1212),
     }
-    for template_id in NEW:
+    for template_id in (*NEW, *VALUES):
         small, large = (sizes[template_id](_fill(n)) for n in LIMITS[template_id])
         assert (small, large) == expected[template_id], template_id
 
@@ -278,7 +304,7 @@ def test_variants_are_other_layouts_of_the_same_fill() -> None:
     assert rings.template == "nested_rings" and rings.items[0] == stack.layers[-1]  # type: ignore[union-attr]
     assert rings.highlight == len(stack.layers) - 1  # type: ignore[union-attr]
     assert variants(rings)[0].layers == stack.layers  # type: ignore[union-attr]
-    for template_id in ("cycle", "decision_tree", "before_after", "comparison_table", "swimlane", "venn", "matrix_2x2"):
+    for template_id in ("cycle", "decision_tree", "before_after", "comparison_table", "swimlane", "venn", "matrix_2x2", "sankey"):
         assert variants(SAMPLES[template_id]) == []
     for spec in (listed, bars, rings):
         assert render_diagram(spec, scheme()).startswith("<svg")
@@ -364,3 +390,131 @@ def test_the_judge_gets_kind_specific_criteria() -> None:
     # A diagram is judged first on whether it is the right structure and teaches a skim reader on its own.
     assert "right structure" in text and "skim reader" in text
     assert criteria_for(["receipt"]) == "" and criteria_for([]) == ""
+
+
+# -- the value diagrams: treemap, subset, sankey ---------------------------------------------------------------------
+
+
+def test_treemap_cells_tile_the_box_with_areas_proportional_to_values() -> None:
+    from inferno_ghostwriter.images.diagrams.values import treemap_cells
+
+    box = (40.0, 100.0, 1200.0, 560.0)
+    for values in ([18400, 11200, 7600, 5300, 2100, 1400, 800], [5, 1, 3], [120, 64, 48, 40, 30, 22, 16, 12, 5, 3], [1, 1, 1, 1]):
+        cells = treemap_cells(values, box)
+        total, area = sum(values), box[2] * box[3]
+        assert abs(sum(w * h for _, _, w, h in cells) - area) < area * 1e-6
+        for value, (x, y, w, h) in zip(values, cells, strict=True):
+            assert abs(w * h / area - value / total) <= 0.02 * value / total
+            assert x >= box[0] - 1e-6 and y >= box[1] - 1e-6 and x + w <= box[0] + box[2] + 1e-6 and y + h <= box[1] + box[3] + 1e-6
+        for i, a in enumerate(cells):  # no two cells overlap
+            for z in cells[i + 1 :]:
+                overlap_w = min(a[0] + a[2], z[0] + z[2]) - max(a[0], z[0])
+                overlap_h = min(a[1] + a[3], z[1] + z[3]) - max(a[1], z[1])
+                assert overlap_w <= 1e-6 or overlap_h <= 1e-6
+    # The biggest part gets the biggest cell whatever order the parts came in, and squarified cells stay near square.
+    cells = treemap_cells([2100, 18400, 800], box)
+    assert max(range(3), key=lambda i: cells[i][2] * cells[i][3]) == 1
+
+
+def test_subset_steps_are_nested_and_never_grow() -> None:
+    from inferno_ghostwriter.images.diagrams.values import kept_values, subset_cuts, subset_sides
+
+    assert kept_values([10000, 9200, 9500, 2100]) == [10000, 9200, 9200, 2100]  # a step cannot outgrow the one before
+    sides = subset_sides([10000, 9200, 7900, 2100, 1960], 600)
+    assert sides[0] == 600 and all(a > b for a, b in itertools.pairwise(sides))
+    for value, side in zip([10000, 9200, 7900, 2100], sides, strict=False):  # area true to the value while it can be
+        assert abs((side / 600) ** 2 - value / 10000) < 0.01
+    # A million narrowing to forty still shows every square, each inside the last.
+    tiny = subset_sides([1_000_000, 42_000, 9100, 2300, 310, 40], 600)
+    assert all(a - b >= 12 - 1e-9 for a, b in itertools.pairwise(tiny)) and tiny[-1] >= 12
+    assert subset_cuts([100, 40, 30]) == [None, 0.4, 0.75]
+    board = layout_diagram({**SAMPLES["subset"], "highlight": None}, scheme())
+    board.svg()
+    texts = {p.text for p in board.placed}
+    assert "27% of the step before" in texts and "20% of the start" in texts and "5,800 rows cut" in texts
+
+
+def test_sankey_bands_are_as_wide_as_their_values_and_nodes_carry_their_throughput() -> None:
+    from inferno_ghostwriter.images.diagrams import Sankey
+    from inferno_ghostwriter.images.diagrams.values import sankey_layout
+
+    for fill in (SAMPLES["sankey"], EXTRAS["sankey__full"], EXTRAS["sankey__two"]):
+        spec = parse_diagram(fill)
+        assert isinstance(spec, Sankey)
+        lay = sankey_layout(spec, (300.0, 100.0, 800.0, 600.0))
+        assert lay.bands and lay.scale > 0
+        for band in lay.bands:
+            value = spec.flows[band.flow].value
+            assert abs(band.width - value * lay.scale) < 1e-6 and abs((band.ty1 - band.ty0) - band.width) < 1e-6
+            source, target = lay.bar(band.source), lay.bar(band.target)
+            assert target.column == source.column + 1
+            assert source.y - 1e-6 <= band.sy0 and band.sy1 <= source.y + source.h + 1e-6  # leaves from inside its bar
+            assert target.y - 1e-6 <= band.ty0 and band.ty1 <= target.y + target.h + 1e-6  # and lands inside the other
+        for bar in lay.bars:
+            out = sum(b.width for b in lay.bands if b.source == bar.node)
+            into = sum(b.width for b in lay.bands if b.target == bar.node)
+            assert abs(bar.h - max(out, into)) < 1e-6 and abs(bar.h - bar.value * lay.scale) < 1e-6
+        for j in range(lay.columns):  # bars in a column never overlap
+            col = sorted((b for b in lay.bars if b.column == j), key=lambda b: b.y)
+            assert all(a.y + a.h <= z.y + 1e-6 for a, z in itertools.pairwise(col))
+
+
+def test_a_sankey_drops_flows_it_cannot_draw_instead_of_failing() -> None:
+    from inferno_ghostwriter.images.diagrams import Sankey
+    from inferno_ghostwriter.images.diagrams.values import sankey_layout
+
+    data = copy.deepcopy(SAMPLES["sankey"])
+    data["flows"] += [
+        {"source": "Nowhere", "target": "Left", "value": 50},  # no such node
+        {"source": "Left", "target": "Search", "value": 50},  # backwards
+        {"source": "Social", "target": "Pricing page", "value": 0},  # carries nothing
+    ]
+    data["flows"][0]["source"] = "  search "  # matched ignoring case and spacing
+    skip = copy.deepcopy(SAMPLES["sankey"])
+    skip["flows"].append({"source": "Search", "target": "Left", "value": 50})  # skips the middle column
+    for fill in (data, skip):
+        spec = parse_diagram(fill)
+        assert isinstance(spec, Sankey)
+        lay = sankey_layout(spec, (300.0, 100.0, 800.0, 600.0))
+        assert sorted(b.flow for b in lay.bands) == list(range(9))
+        assert render_diagram(fill, scheme()).startswith("<svg")
+    # Nodes only in columns 0 and 2 close up into two columns.
+    two = {**EXTRAS["sankey__two"], "nodes": [{**n, "column": 2 if n["column"] else 0} for n in EXTRAS["sankey__two"]["nodes"]]}
+    spec2 = parse_diagram(two)
+    assert isinstance(spec2, Sankey) and sankey_layout(spec2, (300.0, 100.0, 800.0, 600.0)).columns == 2
+
+
+def test_value_diagrams_have_free_second_layouts() -> None:
+    (bars,) = variants(SAMPLES["treemap"])
+    assert bars.template == "radial_bars"
+    values = [i.value for i in bars.items]  # type: ignore[union-attr]
+    assert values == sorted(values, reverse=True) and bars.items[bars.highlight].label == "Agent tool calls"  # type: ignore[union-attr,index]
+    assert variants(EXTRAS["treemap__ten"]) == []  # radial bars hold at most seven
+    (funnel,) = variants(SAMPLES["subset"])
+    assert funnel.template == "funnel" and [s.value for s in funnel.stages] == [s["value"] for s in SAMPLES["subset"]["steps"]]  # type: ignore[union-attr]
+    assert layout_name(SAMPLES["sankey"]) == "Sankey"
+    for spec in (bars, funnel):
+        assert render_diagram(spec, scheme()).startswith("<svg")
+
+
+def test_value_diagrams_print_units_and_shares() -> None:
+    from inferno_ghostwriter.images.diagrams.values import amount, share
+
+    assert amount(48200, "$") == "$48,200" and amount(940, " ms") == "940 ms" and amount(91, "%") == "91%"
+    assert share(1, 4) == "25%" and share(4.5, 100) == "4.5%" and share(1, 100000) == "<0.1%" and share(1, 0) == "0%"
+    board = layout_diagram(SAMPLES["treemap"], scheme())
+    board.svg()
+    texts = {p.text for p in board.placed}
+    assert "$46,800" in texts and "$18,400" in texts and "39% of the total" in texts
+    # A part too small to label inside its cell is numbered and named in the key under the map.
+    assert any(t.startswith("Log summaries · $800") for t in texts)
+
+
+def test_value_specs_refuse_fills_outside_their_limits() -> None:
+    for name, key, count in (("treemap", "parts", 2), ("treemap", "parts", 11), ("subset", "steps", 7), ("sankey", "flows", 13)):
+        bad = copy.deepcopy(SAMPLES[name])
+        bad[key] = (bad[key] * 4)[:count]
+        with pytest.raises(ValidationError):
+            parse_diagram(bad)
+    with pytest.raises(ValidationError):
+        parse_diagram({**SAMPLES["sankey"], "nodes": [{"label": "A", "column": 3}] * 3})

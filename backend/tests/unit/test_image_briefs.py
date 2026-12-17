@@ -116,6 +116,8 @@ def test_every_relation_maps_to_templates_that_show_it() -> None:
         "tradeoff": "matrix_2x2",
         "composition": "hub_spoke",
         "quantity": "radial_bars",
+        "breakdown": "treemap",
+        "flow": "sankey",
     }
     assert briefs.templates_for({"relation": "decision"}) == ("decision_tree", "matrix_2x2")
     assert briefs.templates_for({"relation": ""}) == () and briefs.templates_for(None) == ()

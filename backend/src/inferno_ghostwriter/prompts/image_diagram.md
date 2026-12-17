@@ -21,6 +21,7 @@ $template_line
 - **Takeaway**: write `takeaway`, the one-line point a skimmer should leave with, drawn in a band under the diagram. A full claim of up to about 90 characters ("Most of the time goes into validation, not training"), never a label or a title ("The pipeline").
 - **Edge labels** (pipeline arrows, hub spokes): when what moves between parts matters, add 1-3 words per link ("raw tables", "nightly", "approved model"), in order; skip them when the links say nothing.
 - **Numbers**: only when the post gives them. Leave `title` empty (the caption carries it).
+- **Value templates** (`treemap`, `subset`, `sankey`) need a number on every part, step or flow: copy the post's numbers exactly as written (same unit everywhere); when the post gives none, use round, plausible numbers that keep the proportions it describes, and the image is badged as illustrative. A `subset` step is never larger than the one before it; a `sankey` flow names its nodes exactly as written in `nodes` and goes to the next column.
 
 ## A good fill and a weak one
 

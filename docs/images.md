@@ -147,7 +147,7 @@ The planner writes each image's brief before the text exists, so the brief is a 
 | --- | --- |
 | `claim` | The one thing a reader should understand from the picture alone, as a full sentence that states a point |
 | `parts` | The 2-8 named things the picture must show, in the post's own words and order |
-| `relation` | How the parts relate: `sequence`, `hierarchy`, `comparison`, `cause`, `decision`, `cycle`, `tradeoff`, `composition` or `quantity` |
+| `relation` | How the parts relate: `sequence`, `hierarchy`, `comparison`, `cause`, `decision`, `cycle`, `tradeoff`, `composition`, `quantity`, `breakdown` (what one total is made of, or a population narrowing into subsets) or `flow` (amounts moving from sources to destinations) |
 | `anchor` | The passage it serves, copied from the post (a made-up one is dropped, like a pitch's anchor) |
 
 It is stored on `ProjectImage.brief_detail` with the brief it was read for, so a brief the author rewrites later is never contradicted by an old claim (`briefs.detail_for`). The call never fails a post: on an error the planned briefs stand, as before. *Add image* gets the same fields from its own placement call (no extra call). The opening image, the closing meme and Real-data charts have their own rooms and get none.
@@ -157,7 +157,7 @@ Every step of the room then works from it:
 - **Pitch** (`image_ideas.md`): the room is told the claim, the parts and the relation, and which diagram templates were built for that relation.
 - **The relation picks the template** (`briefs.RELATION_TEMPLATES`, `body.settle_templates`): a diagram idea that named no template takes the first one built for the relation that no other idea uses, and a slot drawn straight from its brief uses the relation's first template. With no relation, or none left, the idea is [designed as a slide](#slides-images-designed-like-a-presentation-slide) (drawn freehand only in Freeform).
 - **Candidates differ** (`body.spread`): the ideas drawn are one of each kind and template before a second of any, so the judge compares a tree with a table or a diagram with a chart, not one diagram twice.
-- **Two layouts from one fill** (`diagrams.variants`, `BodyRoom.with_layouts`): a filled pipeline or timeline is also drawn as a list, a funnel with numbers as radial bars, a layer stack as nested rings. Code draws the second layout from the same fill with no model call, and both are judged; the finalist strip says which layout each is.
+- **Two layouts from one fill** (`diagrams.variants`, `BodyRoom.with_layouts`): a filled pipeline or timeline is also drawn as a list, a funnel with numbers or a treemap of up to seven parts as radial bars, a subset as a funnel, a layer stack as nested rings. Code draws the second layout from the same fill with no model call, and both are judged; the finalist strip says which layout each is.
 - **Judge** (`judge.py`): pitches for a diagram or chart are ranked on story fit 0.5, clarity 0.4, surprise 0.1 (every other pitch keeps 0.4 / 0.35 / 0.25). The picture judge scores `concept_fit` (does what the picture reads as deliver the claim?), which is 40% of the total for a diagram, illustration or chart. A winner whose `concept_fit` is below 7 is always rebuilt with the judge's fix, whatever its overall score, and the second look keeps the rebuilt picture only if it is better. A diagram is judged first on whether it is the right structure for the idea and whether a skim reader learns the point from the picture alone. An image with no stored claim is judged against its planned purpose.
 
 ### Diagram templates
@@ -179,10 +179,13 @@ Every step of the room then works from it:
 | `decision_tree` | decision | one question, 2-3 answers, each an outcome or one follow-up question (up to 6 outcomes) |
 | `matrix_2x2` | tradeoff, decision | two axes, four quadrants, up to 8 points |
 | `cycle` | cycle | 3-6 steps around a ring, what the loop is in the middle |
-| `funnel` | quantity, sequence | 3-6 stages, with or without numbers (with numbers: the share kept at each stage, the biggest drop called out) |
+| `funnel` | quantity, sequence, breakdown, flow | 3-6 stages, with or without numbers (with numbers: the share kept at each stage, the biggest drop called out) |
 | `radial_bars` | quantity | 3-7 values |
+| `treemap` | breakdown, quantity, composition | 3-10 parts of one total; each cell's area is its share, small parts are numbered in a key under the map |
+| `subset` | breakdown | 3-6 steps, each a subset of the last (nested squares; the share kept of the step before and of the start; the biggest cut called out) |
+| `sankey` | flow | 3-12 nodes in 2-3 columns, 2-12 flows between neighbouring columns; bands as wide as their values, optional column headers |
 
-`decision_tree`, `before_after`, `cycle`, `comparison_table`, `funnel` and `swimlane` live in `images/diagrams/flows.py` with the list layouts; the first nine are in `templates.py`, which also holds the catalog. A board is 1400 px wide; a template whose height follows its content (a table's rows, a swimlane's lanes, a list's steps, a tree with a second question) says so through `Template.height_of`, read with `Template.height_for(spec)`. `Template.fits` names the relations a template shows, and the menu Claude reads prints them (`Shows: ...`).
+`decision_tree`, `before_after`, `cycle`, `comparison_table`, `funnel` and `swimlane` live in `images/diagrams/flows.py` with the list layouts; the value diagrams `treemap`, `subset` and `sankey` live in `images/diagrams/values.py` with their pure geometry (`treemap_cells`, `subset_sides`, `sankey_layout`, tested on their own: cells tile the map by value, squares nest and never grow, bands are as wide as their values); the first nine are in `templates.py`, which also holds the catalog. A board is 1400 px wide; a template whose height follows its content (a table's rows, a swimlane's lanes, a list's steps, a tree with a second question) says so through `Template.height_of`, read with `Template.height_for(spec)`. `Template.fits` names the relations a template shows, and the menu Claude reads prints them (`Shows: ...`).
 
 Each template's catalog entry says when to use it and what it looks like (`Template.looks`), and the prompt asks for a rich fill: 4-6 items with parallel labels and a specific note each, a `highlight` always set, and a one-line `takeaway` (a full claim, not a label), with worked good and weak fills. Two optional fields draw more: `takeaway` grows the board by `TAKEAWAY_H` and sits under the drawing in a tinted band (`board.takeaway_band`), and `edge_labels` put words on a pipeline's arrows or a hub's spokes (what moves, how often). Everything is fitted with Pillow like the rest of the text.
 

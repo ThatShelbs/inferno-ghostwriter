@@ -213,6 +213,61 @@ class Swimlane(_Diagram):
     highlight: int | None = Field(default=None, description=HIGHLIGHT)
 
 
+# -- value diagrams (images/diagrams/values.py): what a total is made of, how a population narrows, where volumes go --
+
+UNIT = "Unit printed with every value: '%', ' ms', ' rows', ' users', or '$' (a currency sign goes before the number); empty for none."
+
+
+class Treemap(_Diagram):
+    template: Literal["treemap"] = "treemap"
+    whole: str = Field(default="", description="What the total is, 1-4 words ('Monthly token spend'); drawn with the sum over the map.")
+    parts: list[ValueItem] = Field(
+        min_length=3, max_length=10, description="The parts that make up the total (3-10), any order; each value at least 0, same unit."
+    )
+    unit: str = Field(default="", description=UNIT)
+    highlight: int | None = Field(default=None, description=HIGHLIGHT)
+
+
+class Subset(_Diagram):
+    template: Literal["subset"] = "subset"
+    steps: list[ValueItem] = Field(
+        min_length=3,
+        max_length=6,
+        description="The whole first, then what is left after each check or stage (3-6); each value at most the one before it.",
+    )
+    unit: str = Field(default="", description=UNIT)
+    highlight: int | None = Field(default=None, description="Step to notice (usually the biggest cut); null picks the biggest cut.")
+
+
+class SankeyNode(BaseModel):
+    label: str = Field(description=LABEL)
+    column: int = Field(
+        ge=0, le=2, description="0 = where the amounts start (left), 1 = the stage in the middle, 2 = where they end (right)."
+    )
+
+
+class Flow(BaseModel):
+    source: str = Field(description="The label of the node the amount leaves, exactly as written in `nodes`.")
+    target: str = Field(description="The label of the node it reaches, in the next column, exactly as written in `nodes`.")
+    value: float = Field(ge=0, description="How much moves (same unit for every flow).")
+    label: str = Field(default="", description="Optional 1-3 words on the band; empty for none.")
+
+
+class Sankey(_Diagram):
+    template: Literal["sankey"] = "sankey"
+    nodes: list[SankeyNode] = Field(
+        min_length=3, max_length=12, description="Every node, 2-3 columns, top to bottom within a column (at most 6 per column)."
+    )
+    flows: list[Flow] = Field(
+        min_length=2, max_length=12, description="The amounts moving from a node to a node in the next column (2-12), biggest first."
+    )
+    unit: str = Field(default="", description=UNIT)
+    stages: list[str] = Field(
+        default_factory=list, max_length=3, description="Optional header over each column, 1-3 words ('Channel', 'Page', 'Outcome')."
+    )
+    highlight: int | None = Field(default=None, description="Index (0-based) of the one flow the reader should notice; null for none.")
+
+
 DiagramSpec = Annotated[
     NestedRings
     | RadialBars
@@ -228,7 +283,10 @@ DiagramSpec = Annotated[
     | Cycle
     | ComparisonTable
     | Funnel
-    | Swimlane,
+    | Swimlane
+    | Treemap
+    | Subset
+    | Sankey,
     Field(discriminator="template"),
 ]
 DIAGRAM_ADAPTER: TypeAdapter[DiagramSpec] = TypeAdapter(DiagramSpec)
@@ -258,6 +316,7 @@ __all__ = [
     "Diagram",
     "DiagramSpec",
     "Event",
+    "Flow",
     "Funnel",
     "Glyph",
     "HubSpoke",
@@ -272,10 +331,14 @@ __all__ = [
     "Point",
     "RadialBars",
     "Row",
+    "Sankey",
+    "SankeyNode",
     "Side",
     "Stage",
+    "Subset",
     "Swimlane",
     "Timeline",
+    "Treemap",
     "ValueItem",
     "Venn",
     "WinnerCard",
