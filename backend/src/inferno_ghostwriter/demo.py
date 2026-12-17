@@ -664,6 +664,10 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return meme_staging_edit_payload(prompt)
     if name == "ChartSpec":
         return {"vega_lite_json": CHART_SPEC, "alt": "Bar chart", "caption": "Accuracy by chart type", "data_is_illustrative": True}
+    if name == "ChartRecipeDesign":
+        from inferno_ghostwriter.images.charts.samples import design_payload
+
+        return design_payload(prompt)
     if name == "PostBrief":
         return {"brief": "Why pie charts mislead\n- angles are hard to compare\n- use sorted bars\n- a tiny matplotlib example"}
     if name == "AIDetectionJudgement":
