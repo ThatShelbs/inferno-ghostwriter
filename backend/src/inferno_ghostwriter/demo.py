@@ -686,6 +686,8 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return body_ideas_payload(prompt)
     if name == "SlideDesign":
         return slide_design_payload(prompt)
+    if name == "SlideFillDesign":
+        return slide_fill_payload(prompt)
     if name == "MemeStagingEdit":
         return meme_staging_edit_payload(prompt)
     if name == "ChartSpec":
@@ -1553,6 +1555,16 @@ def slide_design_payload(prompt: str) -> dict[str, Any]:
     name = {"icon": "icons", "chart": "number"}.get(kind.group(1) if kind else "", "flow")
     slide = sample(name, canvas.group(1) if canvas else "")
     return {"slide": slide.model_dump(), "caption": "The idea at a glance"}
+
+
+def slide_fill_payload(prompt: str) -> dict[str, Any]:
+    """A slide from a named layout: the sample fill of the layout the prompt names ("Fill the `roadmap` layout"),
+    else the key-points sample."""
+    from inferno_ghostwriter.images.slides.samples import LAYOUT_SAMPLES
+
+    named = re.search(r"Fill the `([a-z_]+)` layout", prompt)
+    layout = named.group(1) if named and named.group(1) in LAYOUT_SAMPLES else "key_points"
+    return {"fill": LAYOUT_SAMPLES[layout], "caption": "The idea at a glance"}
 
 
 def meme_staging_edit_payload(prompt: str) -> dict[str, Any]:

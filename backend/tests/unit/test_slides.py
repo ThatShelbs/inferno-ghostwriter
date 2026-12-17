@@ -17,7 +17,7 @@ from inferno_ghostwriter.images import slides
 from inferno_ghostwriter.images.body import BodyRoom, as_slide, templates_line
 from inferno_ghostwriter.images.palettes import scheme
 from inferno_ghostwriter.images.slides.icons import ICONS, icon_svg
-from inferno_ghostwriter.images.slides.samples import SAMPLES, sample
+from inferno_ghostwriter.images.slides.samples import SAMPLES, kind_of, layout_of, sample
 from inferno_ghostwriter.images.slides.spec import SlideSpec
 from tests.unit.test_image_room import body_context
 
@@ -52,8 +52,8 @@ def test_every_sample_is_clean_and_draws_at_its_canvas_size(name: str, canvas: s
         assert (w, h) == slides.CANVASES[cleaned.canvas]
         assert Image.open(io.BytesIO(png)).size == (w, h)
     if not canvas:  # moved onto another canvas a sample may crowd an edge; as designed it is spotless
-        kind = "icon" if name == "icons" else "chart" if name == "number" else "diagram"
-        assert slides.problems(cleaned, slides.layout(cleaned, LIGHT), kind=kind) == []
+        found = slides.problems(cleaned, slides.layout(cleaned, LIGHT), kind=kind_of(name), archetype=layout_of(name))
+        assert found == []
 
 
 def test_the_focus_is_the_strong_color_and_everything_else_is_quiet() -> None:
