@@ -49,6 +49,7 @@ from inferno_ghostwriter.images.base import (
 from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, layout_name, parse_diagram, render_diagram_png
 from inferno_ghostwriter.images.diagrams import menu as diagram_menu
 from inferno_ghostwriter.images.diagrams import variants as diagram_layouts
+from inferno_ghostwriter.images.diagrams.origin import VALUE_LISTS
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
 from inferno_ghostwriter.images.figures import inject as inject_figures
 from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
@@ -260,6 +261,8 @@ def way_to_draw(format: str, slot_kind: str) -> dict[str, str] | None:
 
 
 PYTHON_CHART = "python"
+# Diagram templates that carry numbers (they may be the post's): never painted as an infographic.
+VALUE_TEMPLATES = frozenset(VALUE_LISTS)
 # A screenshot slot may be drawn as a card of the post's own code, shell session or prompt (``images/cards``).
 CARD_TEMPLATES = ("code_card", "terminal_card", "prompt_card")
 CARD_PROVIDER = "claude-card"
@@ -390,8 +393,60 @@ class BodyRoom:
         return f"body:{ctx.title}:{ctx.slot_id}"
 
     async def paints(self, ctx: BodyContext) -> bool:
-        """Whether GPT paints this slot (an illustration or icon, the roll in ``raster.use_native``)."""
-        return ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, self.paint_seed(ctx))
+        """Whether GPT paints this slot (an illustration or icon, the roll in ``raster.use_native``; icons have their
+        own share, so about half are code-drawn rows of labelled icons)."""
+        kind: raster.PaintKind = "icon" if ctx.kind == "icon" else "illustration"
+        return ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, self.paint_seed(ctx), kind)
+
+    async def paints_infographic(self, ctx: BodyContext, idea: dict[str, Any]) -> bool:
+        """Whether one more candidate is painted by GPT as an infographic, words included: only for a diagram with no
+        numbers (a value diagram's numbers may be the post's, and a chart's always matter), no exact form to match and
+        no image it builds on; then a share of such slots (``infographic_share``)."""
+        if ctx.kind != "diagram" or ctx.form or ctx.builds_on or str(idea.get("kind") or ctx.kind) != "diagram":
+            return False
+        if str(idea.get("template") or "") in VALUE_TEMPLATES:
+            return False
+        return await raster.use_native(self.llm, self.settings, self.paint_seed(ctx) + ":infographic", "infographic")
+
+    def infographic_brief(self, idea: dict[str, Any], ctx: BodyContext) -> str:
+        """The painting brief for an explainer infographic of one diagram idea: the parts and the claim as the only
+        words, quoted so the judge can check the lettering."""
+        parts = [str(p) for p in (ctx.detail or {}).get("parts") or []][:8]
+        words = [ctx.detail.get("claim", "")] if ctx.detail and ctx.detail.get("claim") else []
+        subject = [
+            f"An explainer infographic for the blog post '{ctx.title}'. Its job: {ctx.purpose}",
+            f"The diagram: {idea.get('concept') or ctx.brief}",
+        ]
+        if idea.get("reader_takeaway"):
+            subject.append(f"What a reader should get at a glance: {idea['reader_takeaway']}")
+        if parts:
+            subject.append("Its parts, lettered exactly as quoted: " + "; ".join(f'"{p}"' for p in parts))
+        if words:
+            subject.append(f'A one-line takeaway under it, lettered exactly: "{words[0]}"')
+        width, height = shapes.canvas(ctx.aspect) or (1600, 900)
+        return raster.prompt_for(
+            "\n".join(subject),
+            shape=raster.aspect(width, height),
+            look="infographic",
+            scheme=ctx.scheme,
+            palette=ctx.palette,
+            motif=ctx.motif,
+            taste=ctx.taste,
+            art_direction=str(idea.get("art_direction") or ""),
+            extra=f"The author asked: {ctx.note}" if ctx.note else "",
+        )
+
+    async def _infographic(self, idea: dict[str, Any], ctx: BodyContext, usage: UsageSink | None) -> Drawn | None:
+        """One painted infographic candidate (None when painting fails: the code-drawn candidates stand)."""
+        brief = self.infographic_brief(idea, ctx)
+        text, shown = raster.change_request(brief, reference=ctx.reference)
+        painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
+        if painted is None:
+            return None
+        png, width, height = painted
+        alt = str(idea.get("reader_takeaway") or idea.get("concept") or ctx.purpose)
+        spec_text = raster.spec(brief, alt=alt, size=[width, height], look="infographic", seed=self.paint_seed(ctx))
+        return Drawn(png, width, height, raster.PROVIDER, spec_text, alt, "")
 
     async def pitch(self, ctx: BodyContext, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
         await stage(*PITCHING)
@@ -501,6 +556,11 @@ class BodyRoom:
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches
             results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage) for i in picks))
             options = [(i, d) for i, d in zip(picks, results, strict=True) if d is not None]
+            # A diagram may also get one painted infographic of its best idea, judged beside the drawings.
+            if options and await self.paints_infographic(ctx, concepts[options[0][0]]):
+                info = await self._infographic(concepts[options[0][0]], ctx, usage)
+                if info is not None:
+                    options.append((options[0][0], info))
         if not options:
             raise ImageProviderError("None of the ideas for this image could be drawn. Click Redraw to try again.")
         options = self.with_layouts(options, ctx)
@@ -532,8 +592,10 @@ class BodyRoom:
             claim=claim,
         )
         if sheet is not None:
-            order = sheet.order()[:keep]
-            best = sheet.order()[0]
+            # A painting whose words came out wrong never wins over a drawing (it stays a finalist below them).
+            ranked = sorted(sheet.order(), key=lambda k: options[k][1].provider == raster.PROVIDER and not sheet.words_ok(k))
+            order = ranked[:keep]
+            best = ranked[0]
             for k, (i, d) in enumerate(options):
                 d.score, d.reads_as, d.fix = round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k]
                 d.alt = alt_from(d.reads_as, d.alt)

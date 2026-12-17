@@ -89,3 +89,47 @@ def test_a_key_points_slide_is_placed_by_code() -> None:
     )
     assert drawn.provider == "claude-slide" and [c["task"] for c in llm.calls] == ["slide design"]
     assert "Fill the `key_points` layout" in llm.calls[0]["prompt"]
+
+
+def _painting_settings(**shares: float) -> Settings:
+    settings = Settings()
+    for key, value in shares.items():
+        setattr(settings.secondary.images, key, value)
+    return settings
+
+
+async def test_a_diagram_may_get_one_painted_infographic_beside_its_drawings() -> None:
+    from tests.unit.test_image_briefs import DETAIL
+
+    llm = FakeLLM()
+    llm.painter = True
+    room = BodyRoom(llm, _painting_settings(infographic_share=1.0))
+    ctx = body_context(detail=DETAIL)
+    ideas = await room.pitch(ctx, [], None)
+    drawn, _ = await room.run(ideas, ctx, None)
+    paints = [c for c in llm.calls if c["kind"] == "paint"]
+    assert len(paints) == 1 and llm.tasks().count("diagram design") == 2
+    # The brief quotes the parts and the claim as the only words, in the infographic look.
+    assert '"Frame the question"' in paints[0]["prompt"] and DETAIL["claim"] in paints[0]["prompt"]
+    assert "explainer infographic" in paints[0]["prompt"]
+    assert drawn.provider in ("claude-diagram", "gpt-image")
+
+    # None for a slot with an exact form, and none when the share is 0.
+    for settings, context in (
+        (_painting_settings(infographic_share=1.0), body_context(detail=DETAIL, form="Swimlane")),
+        (_painting_settings(infographic_share=0.0), ctx),
+    ):
+        llm = FakeLLM()
+        llm.painter = True
+        room = BodyRoom(llm, settings)
+        await room.run(await room.pitch(context, [], None), context, None)
+        assert not [c for c in llm.calls if c["kind"] == "paint"]
+
+
+async def test_icons_have_their_own_paint_share() -> None:
+    llm = FakeLLM()
+    llm.painter = True
+    ctx = body_context(kind="icon")
+    assert not await BodyRoom(llm, _painting_settings(icon_share=0.0, native_share=1.0)).paints(ctx)
+    assert await BodyRoom(llm, _painting_settings(icon_share=1.0, native_share=0.0)).paints(ctx)
+    assert await BodyRoom(llm, _painting_settings(icon_share=0.0, native_share=1.0)).paints(body_context(kind="illustration"))

@@ -112,6 +112,11 @@ class ImageRouting(BaseModel):
     art_share: float = Field(default=0.9, ge=0, le=1)
     # Cheat sheet openers (and cheat-sheet diagrams), painted from the exact words Claude writes:
     cheat_share: float = Field(default=0.9, ge=0, le=1)
+    # Icon images: half painted, half code-drawn (labelled icon rows and slides), so a post's icons vary:
+    icon_share: float = Field(default=0.5, ge=0, le=1)
+    # In-body diagrams with no numbers from the post: this share gets one extra candidate painted as an infographic,
+    # words included, judged beside the code-drawn ones (a misspelled one never wins):
+    infographic_share: float = Field(default=0.35, ge=0, le=1)
     # Show GPT the reference library's style sheets (the character kit, the author's data art and cheat sheet, meme
     # settings) with each painting, so it paints in the author's favourite looks (``images/paint_refs.py``).
     style_refs: bool = True
