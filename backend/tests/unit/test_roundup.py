@@ -137,3 +137,11 @@ def test_an_exact_form_picks_its_template_or_none() -> None:
     assert free[0]["template"] == ""
     # A form no template draws is drawn as that form, never turned into a slide.
     assert not as_slide("diagram", "", form="Chord diagram") and as_slide("diagram", "")
+
+
+def test_the_showcase_demo_plans_a_roundup_too() -> None:
+    from inferno_ghostwriter.demo import _structured_payload
+
+    prompt = "This post walks through about 4 example charts (the brief lists: Lollipop chart; Slope chart)"
+    plan = _structured_payload("ArticlePlan", prompt, is_showcase=True)
+    assert len(plan["sections"]) == 4 and plan["visual_examples"][:2] == ["Lollipop chart", "Slope chart"]

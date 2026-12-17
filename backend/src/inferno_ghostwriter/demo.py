@@ -485,6 +485,9 @@ DEMO_CHART_ALT = "Bar chart of hours per step: cleaning takes 11 hours, far more
 
 
 def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) -> dict[str, Any]:
+    # A roundup brief gets its own plan even in the showcase demo, so the demo shows one image per example.
+    if name == "ArticlePlan" and (roundup := _roundup_plan(prompt)) is not None:
+        return roundup
     if is_showcase and (payload := _showcase_payload(name, prompt)) is not None:
         return payload
     if name == "SampleAnalysis":
@@ -508,8 +511,6 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
             "notable_quotes": ["Shocking!"],
             "techniques_to_borrow": ["Use a running joke"],
         }
-    if name == "ArticlePlan" and (roundup := _roundup_plan(prompt)) is not None:
-        return roundup
     if name == "ArticlePlan":
         return {
             "title_options": ["Pie Charts Are Lame", "Stop Baking Pies", "The Pie Chart Problem", "Bars > Pies", "Slice of Truth"],
