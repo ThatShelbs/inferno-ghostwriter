@@ -17,7 +17,6 @@ import {
   MoreHorizontal,
   PencilLine,
   Presentation,
-  SkipForward,
   Trash2,
   Type,
   Undo2,
@@ -244,14 +243,6 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       icon: <Dices className="size-4" />,
       hint: 'Run the code above again and keep the chart it draws',
       onSelect: () => redraw(false, {}, 'Running the code…'),
-    })
-  }
-  if (!handsOn && room && (room.ideas_left ?? 0) > 0) {
-    more.push({
-      label: 'Next idea',
-      icon: <SkipForward className="size-4" />,
-      hint: 'Draw the next idea pitched for it (no new pitching)',
-      onSelect: () => redraw(true, {}, 'Drawing the next idea…'),
     })
   }
   if (!handsOn && slots.length > 0) {

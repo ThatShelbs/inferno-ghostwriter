@@ -150,3 +150,42 @@ def test_old_ghost_and_robot_figures_still_draw() -> None:
     )
     injected = inject(svg)
     assert 'id="fig-ghost-laptop"' in injected and 'id="fig-robot-shrug-left"' in injected
+
+
+def test_an_edit_that_recasts_keeps_holding_and_quoted_words_do_not_count() -> None:
+    """Real edits from authors' posts: a recast holds on the next redraw; removals and the picture's own words ask nothing."""
+    from inferno_ghostwriter.images.memes.generate import ArtDirection, stored_painting
+
+    asks = {
+        "Turn this into a human character": "person",
+        "Can we do a dog character": "dog",
+        "The bottom is cut off, can we do a human character?": "person",
+        "This one is fantastic, but turn the editor into a robot character.": "robot",
+        "turn the robot into a human": "person",
+        "No robots, make it a human": "person",
+        "Remove the human completely, including the human hand, ensure the viz match the article": "",
+        "Have a human score something by hand. Have the LLM Judge something.": "",
+        "Make it more funny, like people who like pie charts 49%": "",
+    }
+    for edit, kind in asks.items():
+        assert casting.requested_kind(edits=[edit], painted=True) == kind, edit
+    # The newest edit wins; a pin or a note still beats any edit; code drawing never takes a robot.
+    assert casting.requested_kind(edits=["Can we do a dog character", "Turn this into a human character"]) == "person"
+    assert casting.requested_kind(edits=["Turn this into a human character"], note="dogs please") == "dog"
+    assert casting.requested_kind(edits=["turn the editor into a robot character"]) == ""
+    # A painted meme recast by an edit is briefed again for the new cast on its next redraw.
+    state = {"painted": {"prompt": "A robot at a desk", "cast": "robot"}}
+    art = ArtDirection(visual_style="", edits=("Just take this image but make it a human.",))
+    assert stored_painting(state, art) == ("", "person")
+    assert stored_painting({"painted": {"prompt": "p", "cast": "person"}}, art) == ("p", "person")
+
+
+def test_quoted_words_in_an_edit_are_lettered_exactly() -> None:
+    assert raster.quoted_words('Left circle: Bar Charts with Colors, "Just Because"') == ["Just Because"]
+    assert raster.quoted_words('Two lines: "Build another pie chart." "Any other viz."') == ["Build another pie chart.", "Any other viz."]
+    assert raster.quoted_words('With a tagline like, "No pies here." but funnier') == []
+    assert raster.quoted_words('something like: bar charts with colors, "just because."') == []
+    text, _ = raster.change_request("A meme.", note="Make the caption say \u201cShip it\u201d", current=b"png")
+    assert "letter these exactly as quoted" in text and '"Ship it"' in text
+    plain, _ = raster.change_request("A meme.", note="Make it brighter", current=b"png")
+    assert "Lettering" not in plain

@@ -339,6 +339,7 @@ def cast_for(fmt: MemeFormat, concept: MemeConcept, art: ArtDirection | None) ->
         cast=art.cast if art else "",
         note=art.note if art else "",
         tweak_ids=[t.id for t in (art.tweaks if art else ()) if t.dimension == "cast"],
+        edits=art.edits if art else (),
     )
     pinned = FIXED_CAST.get(fmt.id, "")
     kind = pinned if pinned in casting.DEFAULT_KINDS and not ask else casting.pick_kind(f"{fmt.id}:{concept.premise}", ask)
@@ -402,6 +403,7 @@ def paint_cast(fmt: MemeFormat, premise: str, art: ArtDirection | None) -> str:
         note=art.note if art else "",
         tweak_ids=[t.id for t in (art.tweaks if art else ()) if t.dimension == "cast"],
         painted=True,
+        edits=art.edits if art else (),
     )
     if not ask and fmt.id in FIXED_CAST:
         return FIXED_CAST[fmt.id]
@@ -1309,6 +1311,10 @@ def stored_painting(state: dict[str, Any], art: ArtDirection | None = None) -> t
     ask = ""
     if art is not None:
         ask = casting.requested_kind(cast=art.cast, tweak_ids=[t.id for t in art.tweaks if t.dimension == "cast"], painted=True)
+        # An edit that recast it ("make it a human") holds on the next redraw: the brief is written again for that cast.
+        edited = casting.requested_kind(edits=art.edits, painted=True)
+        if not ask and edited and edited != painted.get("cast"):
+            ask = edited
     if ask:
         return "", ask
     return str(painted.get("prompt") or ""), str(painted.get("cast") or "")

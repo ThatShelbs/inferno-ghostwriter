@@ -1494,6 +1494,7 @@ class ImageService:
             motif=art.motif,
             taste=art.taste,
             cast=art.cast,
+            edits=tuple(art.edits),
             # What the written post needs from this picture, while it still belongs to this brief.
             detail=slot_briefs.detail_for(image.brief_detail, image.prompt),
             # The exact visual it must be when the text names one (a roundup example).

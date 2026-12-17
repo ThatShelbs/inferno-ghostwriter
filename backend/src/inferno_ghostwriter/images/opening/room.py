@@ -1198,7 +1198,7 @@ class OpeningRoom:
             subject = f"{lead}\nA visual metaphor: {concept.concept}"
             if concept.reader_takeaway:
                 subject += f"\nWhat a reader should get at a glance: {concept.reader_takeaway}"
-        kind = casting.paint_kind(seed, casting.requested_kind(cast=art.cast, note=f"{ctx.note} {art.note}", painted=True))
+        kind = casting.paint_kind(seed, casting.requested_kind(cast=art.cast, note=f"{ctx.note} {art.note}", painted=True, edits=art.edits))
         brief = raster.prompt_for(
             subject,
             shape=raster.aspect(1600, 900),

@@ -45,10 +45,13 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 |---|---|---|---|---|---|---|
 | 0 (baseline) | 7 | 5 | 6 | 6 | 7 | rich but heavy; many controls |
 | 1 | 7 | 5.5 | 6.5 | 7 | 7 | twin test reused on picture actions; opener starts before briefs; click to enlarge |
+| 2 | 7.5 | 6 | 6.5 | 7 | 7 | recasting edits stick; quoted words lettered exactly; Next idea only on the Ideas board |
 
 ## Rejected / parked ideas
 
-(none yet)
+- Fewer opener candidates to cut cost (R2): rejected, fit not cost drives the 4.5 actions per opener.
+- `story.condense` caching (R1): rejected, already memoized.
+- Silent persona cast learning (R2): parked, `cast:` priorities exist.
 
 ## Rounds
 
@@ -93,3 +96,51 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 **Scores after round 1**: quality 7, UX 5.5, speed 6.5, cost 7, reliability 7.
 
 **Next round priorities**: quality and relevance of in-body pictures (prompt/judge logic grounded in code reading), and the More menu's overlap (*Next idea* vs the Ideas board).
+
+### Round 2: edits that stick (cast and lettering); one place for the next idea
+
+**Evidence (real generation history)**
+A read-only copy of the author's own database (`data/inferno_ghostwriter.db` in the main checkout: 263 images, 29 posts; kept local, nothing sent anywhere) was analysed with a short script (history timestamps clustered at 20 s, so finalists saved together count as one action):
+
+| kind | images | author actions, mean | images with ≥4 actions | ended as the author's upload after ≥3 actions |
+|---|---|---|---|---|
+| opening (`hero`) | 29 | 4.5 | 10 | 4 |
+| closing meme | 29 | 4.0 | 12 | 1 |
+| diagram | 53 | 1.9 | 4 | 0 |
+| chart | 116 | 1.8 | 12 | 1 (34 of 46 chart uploads are repo figures, not rejections) |
+
+84 distinct Edit instructions: 6 recast the characters ("Turn this into a human character", "Can we do a dog character", "make it a human" ×3, "turn the editor into a robot character"); 7 fight over exact lettering ("Do NOT alter in any way", "Fix the punctuation. It should be Bar Charts not Bar Chart's", "text a little bit smaller so they fit"). Errors: 3 of 5 failed images were Claude plan usage limits; 2 diagrams "None of the ideas for this image could be drawn".
+
+Code reading: `casting.requested_kind` read the pin and the redraw note but **not** `ArtDirection.edits`, so the next Redraw re-rolled the cast (painted: 20% non-person; drawn: 25% dog) and undid "make it a human". It also matched any kind word anywhere ("people who like pie charts", "Remove the human").
+
+**Ideas (10)**
+1. Standing edits keep their cast on redraw, with negation and a cast cue. **Chosen**
+2. Letter an edit's double-quoted words exactly in paintings. **Chosen**
+3. Remove *Next idea* from More (the Ideas board's *Draw next idea* is the same action; 2 uses in ~600 labelled versions). **Chosen**
+4. Update a painted meme's stored words from an edit's quotes so *Words* shows them. Parked: which slot a quote belongs to is ambiguous.
+5. On a Claude usage limit, finish images on ChatGPT when signed in. Parked: needs the router's limit path read first (round 3 candidate).
+6. "None of the ideas could be drawn": fall back to a designed slide instead of an error. Round 3 candidate.
+7. A persona-level cast preference learned from repeated recasts. Parked: `cast:` priorities already exist; learning silently could surprise.
+8. Judge text check after a painted Edit (not only fresh runs). Parked: adds a vision call per edit; revisit with evidence that edits misspell.
+9. Fewer opener candidates in lean mode to cut the 4.5 actions' cost. Rejected: cost per action is not the problem, fit is.
+10. Show the opener's three finalists more prominently (the author already redraws 4.5×). Parked for a UX round.
+
+**Implemented**
+- `casting.asked_in` (last non-negated kind in a sentence; `cue=True` needs "character", "into", "turn", "make it a", "do a"… in the sentence) and `requested_kind(edits=)` (pin > note > newest edit > priority). Wired into `memes/generate.cast_for`, `paint_cast`, `stored_painting` (a painted meme recast by an edit is briefed again for the new cast), `opening/room` painting, and `BodyContext.edits` for body paintings.
+- `raster.quoted_words` / `lettering_rule` in `change_request`: an Edit's quoted strings are lettered exactly; a redraw from an edited painting repeats the newest quoting edit's rule; quotes after "like," / "something like" / "such as" are examples and skipped.
+- `ImageCard.tsx`: *Next idea* gone from More (Ideas board keeps *Draw next idea*). Docs: `docs/images.md`, `CLAUDE.md`.
+
+**Validation**
+- On all 84 real distinct edits: 6 cast asks detected, all six genuine on review; "Remove the human completely, including the human hand…" asks nothing; quoted picture words ("People who like pie charts (50%)…", "Have a human score something…") ask nothing. Quote extraction on the real edits: 4 edits yield exact words, both example quotes ("a tagline like, "No pies here." but funnier", "something like: … "just because."") are skipped.
+- New tests in `tests/unit/test_casting.py` (both behaviours, from the real edit texts). ruff, mypy clean; frontend 84 tests in `pages/project` pass, typecheck and oxlint clean.
+- Not validated: whether GPT actually letters quotes better with the rule (needs paid runs).
+- Full backend suite: 1846 passed, 4 skipped (18m29s).
+
+**Critique**
+- The cue/negation rules are hand-written regexes over English; they are tuned on 84 real edits and covered by tests, but a phrasing like "she should be a person, not a cartoon dog" (negated dog, person wins) works while "swap the dog" (kind to remove, no target) would wrongly ask for a dog. Accepted: a wrong ask only changes who is cast and the author's Edit text still goes to the painter.
+- Removing *Next idea* from More adds one click (open Ideas, then Draw next idea) for the rare author who used it. The history says that is rare.
+- The 4.5-actions problem on openers is only touched indirectly (edits now stick). Its causes (fit, thumbnail punch, words) need more evidence.
+
+**Scores after round 2**: quality 7.5, UX 6, speed 6.5, cost 7, reliability 7.
+
+**Next round priorities**: the two failure modes in the history: Claude usage limits failing images, and "None of the ideas for this image could be drawn".

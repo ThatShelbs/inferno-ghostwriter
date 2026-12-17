@@ -158,6 +158,8 @@ class BodyContext:
     motif: str = ""
     taste: str = ""
     cast: str = ""
+    # The author's edits that still hold for this picture ("make it a human"): a redraw keeps the cast they asked for.
+    edits: tuple[str, ...] = ()
     # What the written text needs from this picture (``images/briefs.py``: claim, parts, relation, anchor); {} for an
     # image made before briefs were read from the post, or once the author rewrote its brief.
     detail: dict[str, Any] = field(default_factory=dict)
@@ -797,7 +799,7 @@ class BodyRoom:
         direction = str(idea.get("art_direction") or "")
         characters = idea.get("figures") == "simple" or casting.mentions_character(f"{concept} {direction}")
         look = raster.look_for("icon" if ctx.kind == "icon" else "illustration", characters=characters)
-        ask = casting.requested_kind(cast=ctx.cast, note=ctx.note, painted=True)
+        ask = casting.requested_kind(cast=ctx.cast, note=ctx.note, painted=True, edits=ctx.edits)
         kind = casting.paint_kind(self.paint_seed(ctx), ask)
         what = "An icon" if ctx.kind == "icon" else "An in-body illustration"
         subject = [f"{what} for the blog post '{ctx.title}'. Its job: {ctx.purpose}", f"The picture: {concept}"]

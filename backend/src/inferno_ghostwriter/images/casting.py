@@ -6,8 +6,8 @@
 **Painted by GPT** (``paint_kind``): the house cast of the author's character kit, focused on people: a person about
 four times in five, now and then a dog, a cat or a robot. A ghost appears only when the author asks for one.
 
-Either way the author can ask for a kind (a Redraw options cast pin, an image note, or a ``cast:`` priority), and
-every character is original: no real person's likeness and nobody else's character.
+Either way the author can ask for a kind (a Redraw options cast pin, an image note, an Edit that stays with the image
+such as "make it a human", or a ``cast:`` priority), and every character is original: no real person's likeness and nobody else's character.
 
 **The one exception is a famous meme format**, which is recognized by its original: its cast is pinned to the
 original's (``memes.scenes.PINNED_CAST``: people, and the dog of This is fine; no roll), and a painting draws them as a
@@ -64,6 +64,39 @@ def _roll(seed: str) -> float:
     return int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) / 0x100000000
 
 
+# Words that take a kind away ("remove the human", "no robots", "instead of a dog"), and words that ask for one again
+# between such a word and the kind ("no robots, make it a human").
+_NEGATION = re.compile(r"\b(no|not|without|remove|removing|removed|drop|delete|lose|instead\s+of|rather\s+than|get\s+rid\s+of)\b", re.I)
+_ASKING = re.compile(r"\b(make|turn|into|do|use|want|draw|as|be|with|add|keep)\b", re.I)
+_SENTENCE_END = re.compile(r"[.!?;\n]")
+# An edit often quotes the picture's own words ("people who like pie charts"), so a kind counts from an edit only in a
+# sentence that is about the cast.
+_CAST_CUE = re.compile(
+    r"\b(characters?|figures?|cast|into|turn|swap|replace|make\s+(it|this|that|them|him|her|the\s+\w+)\s+(an?|into)|do\s+an?|as\s+an?|played\s+by)\b",
+    re.I,
+)
+
+
+def asked_in(text: str, words: tuple[tuple[str, re.Pattern[str]], ...], *, cue: bool = False) -> str:
+    """The kind a piece of the author's text asks for ("" = none): the last kind it names that no "remove", "no" or
+    "instead of" earlier in the same sentence takes away. "Turn the robot into a human" asks for a person; "remove the
+    human completely" asks for nothing. ``cue`` (for edits) also needs the sentence to be about the cast."""
+    best = (-1, "")
+    for kind, pattern in words:
+        for match in pattern.finditer(text or ""):
+            start = max((m.end() for m in _SENTENCE_END.finditer(text, 0, match.start())), default=0)
+            end = next((m.start() for m in _SENTENCE_END.finditer(text, match.end())), len(text))
+            if cue and not _CAST_CUE.search(text[start:end]):
+                continue
+            before = text[start : match.start()]
+            negations = list(_NEGATION.finditer(before))
+            if negations and not _ASKING.search(before[negations[-1].end() :]):
+                continue
+            if match.start() > best[0]:
+                best = (match.start(), kind)
+    return best[1]
+
+
 def requested_kind(
     *,
     cast: str = "",
@@ -71,8 +104,10 @@ def requested_kind(
     tweak_ids: Iterable[str] = (),
     priorities: dict[str, str] | None = None,
     painted: bool = False,
+    edits: Iterable[str] = (),
 ) -> str:
-    """The kind the author asked for ("" = no ask, use the default mix). A pin beats a note beats a preference.
+    """The kind the author asked for ("" = no ask, use the default mix). A pin beats a note beats the author's standing
+    edits (newest first: "make it a human" keeps holding on the next redraw) beats a preference.
 
     ``painted`` also understands cats, robots and ghosts (GPT paints them; the figure library does not)."""
     tweaks, words = (_PAINT_TWEAKS, _PAINT_WORDS) if painted else (_TWEAK_KINDS, _WORDS)
@@ -80,9 +115,11 @@ def requested_kind(
         if tid in tweaks:
             return tweaks[tid]
     for text in (cast, note):
-        for kind, pattern in words:
-            if text and pattern.search(text):
-                return kind
+        if kind := asked_in(text, words):
+            return kind
+    for text in reversed(list(edits)):
+        if kind := asked_in(text, words, cue=True):
+            return kind
     for tag, level in (priorities or {}).items():
         if level == "prefer" and tag.startswith("cast:") and tag[5:] in tweaks:
             return tweaks[tag[5:]]
