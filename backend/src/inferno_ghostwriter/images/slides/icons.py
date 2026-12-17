@@ -31,6 +31,8 @@ def _dot(x: float, y: float) -> str:
     return DOT.format(x=x, y=y)
 
 
+_NET = ((3.5, 7.5), (3.5, 16.5), (12, 4.5), (12, 12), (12, 19.5), (20.5, 12))
+
 # name: (what it stands for, the drawing)
 ICONS: dict[str, tuple[str, str]] = {
     "database": (
@@ -195,6 +197,296 @@ ICONS: dict[str, tuple[str, str]] = {
     "wrench": (
         "a tool, a fix, maintenance",
         '<path d="M15 3.5a5 5 0 0 0-4.6 6.9l-6.8 6.8a1.9 1.9 0 0 0 2.7 2.7l6.8-6.8A5 5 0 0 0 20 8.5l-3 1-2.2-2.2 1-3z"/>',
+    ),
+    # -- AI and LLM work ------------------------------------------------------------------------------------------------
+    "agent": (
+        "an AI agent that plans, acts and checks in a loop",
+        '<path d="M12 7.5l1.2 3.3 3.3 1.2-3.3 1.2-1.2 3.3-1.2-3.3L7.5 12l3.3-1.2z"/>'
+        '<path d="M20.5 12A8.5 8.5 0 1 1 18 6"/><path d="M14.5 5.7L18 6l-.3-3.5"/>',
+    ),
+    "prompt": (
+        "a prompt, a model call",
+        '<path d="M3.5 4.5h17v11.5H10l-4.5 4V16h-2z"/><path d="M12 6.8l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9z"/>',
+    ),
+    "brain": (
+        "a model's reasoning, thinking",
+        '<path d="M12 5c-1.2-1.3-3.8-1.4-5 .3-1.8.1-3 1.7-2.6 3.4C3 9.7 2.8 12.1 4.2 13.3c-.9 1.6-.2 3.7 1.5 4.3.3 1.9 '
+        "2.2 3.1 4 2.6.8.6 1.6.8 2.3.3z"
+        "M12 5c1.2-1.3 3.8-1.4 5 .3 1.8.1 3 1.7 2.6 3.4 1.4 1 1.6 3.4.2 4.6.9 1.6.2 3.7-1.5 4.3-.3 1.9-2.2 3.1-4 "
+        '2.6-.8.6-1.6.8-2.3.3z"/><path d="M12 5v15.5M7.5 10c1.2.2 2 1 2.2 2.3M16.5 10c-1.2.2-2 1-2.2 2.3"/>',
+    ),
+    "neural_net": (
+        "a neural network, a trained model",
+        '<path d="M3.5 7.5L12 4.5M3.5 7.5L12 12M3.5 7.5l8.5 12M3.5 16.5L12 4.5M3.5 16.5L12 12M3.5 16.5l8.5 3M12 4.5l8.5 7.5M12 12h8.5'
+        'M12 19.5l8.5-7.5" stroke-width="1.4"/>'
+        + "".join(f'<circle cx="{x}" cy="{y}" r="1.9" fill="{{c}}" stroke="none"/>' for x, y in _NET),
+    ),
+    "embedding": (
+        "an embedding, a vector of numbers",
+        '<path d="M7 3H4.5v18H7M17 3h2.5v18H17"/><path d="M8.5 7h7M8.5 11h4.5M8.5 15h7M8.5 19h3"/>',
+    ),
+    "vector_store": (
+        "a vector store, an index of embeddings",
+        '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/>'
+        '<path d="M8.5 17l3-4.5 4 2"/><circle cx="8.5" cy="17" r="1.4" fill="{c}"/><circle cx="11.5" cy="12.5" r="1.4" fill="{c}"/>'
+        '<circle cx="15.5" cy="14.5" r="1.4" fill="{c}"/>',
+    ),
+    "tokens": (
+        "tokens, text cut into pieces",
+        '<rect x="2.5" y="8" width="6" height="8" rx="2"/><rect x="10.5" y="8" width="4" height="8" rx="2"/>'
+        '<rect x="16.5" y="8" width="5" height="8" rx="2"/>',
+    ),
+    "temperature": (
+        "temperature, a sampling setting, heat",
+        '<path d="M9.5 14V5a2.5 2.5 0 0 1 5 0v9a4.2 4.2 0 1 1-5 0z"/><path d="M12 9v8"/>',
+    ),
+    "wand": (
+        "automation, a one-click fix",
+        '<path d="M4 20L14.5 9.5M13 8l3 3"/><path d="M18 3v3.5M16.25 4.75h3.5M20.5 10v2.5M19.25 11.25h2.5M10 3v2.5M8.75 4.25h2.5"/>',
+    ),
+    "checklist": (
+        "an evaluation, a checklist, a test suite",
+        '<path d="M3.5 6.5L5 8l3-3M3.5 12.5L5 14l3-3M3.5 18.5L5 20l3-3"/><path d="M11.5 6.5h9M11.5 12.5h9M11.5 18.5h9"/>',
+    ),
+    "memory": (
+        "memory, what an agent remembers",
+        '<rect x="2.5" y="7" width="19" height="9" rx="1"/>'
+        '<path d="M6.5 10v3M10 10v3M14 10v3M17.5 10v3M5 16v2.5M9 16v2.5M15 16v2.5M19 16v2.5"/>',
+    ),
+    "doc_search": (
+        "retrieval over documents, grounding",
+        '<path d="M12.5 21H5V2.5h8.5L18 7v2.5"/><path d="M13.5 2.5V7H18"/><circle cx="15.5" cy="15" r="3.5"/><path d="M18 17.5l3 3"/>',
+    ),
+    "checkpoint": (
+        "a saved model, a checkpoint, a version",
+        '<path d="M5 3.5h11.5L20 7v13.5H5z"/><path d="M8.5 3.5v5h7v-5M8.5 20.5V14h8v6.5"/>',
+    ),
+    # -- data and platforms ----------------------------------------------------------------------------------------------
+    "data_lake": (
+        "a data lake, raw storage",
+        '<path d="M3 5v12.5a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3V5"/>'
+        '<path d="M6 10c1-.9 2-.9 3 0s2 .9 3 0 2-.9 3 0 2 .9 3 0M6 14.5c1-.9 2-.9 3 0s2 .9 3 0 2-.9 3 0 2 .9 3 0"/>',
+    ),
+    "warehouse": (
+        "a data warehouse",
+        '<path d="M2.5 9.5L12 3.5l9.5 6v11h-19z"/><path d="M6.5 20.5v-8h11v8M6.5 16.5h11"/>',
+    ),
+    "stream": (
+        "a stream, real-time events",
+        '<path d="M3 7h12M3 12h16M3 17h10"/><path d="M14 4.5L16.5 7 14 9.5M18 9.5l2.5 2.5-2.5 2.5M12 14.5l2.5 2.5-2.5 2.5"/>',
+    ),
+    "queue": (
+        "a queue, a message bus",
+        '<rect x="3" y="6" width="4.5" height="8.5" rx="1"/><rect x="9.75" y="6" width="4.5" height="8.5" rx="1"/>'
+        '<rect x="16.5" y="6" width="4.5" height="8.5" rx="1"/><path d="M3 18.5h17M17.5 16l2.5 2.5-2.5 2.5"/>',
+    ),
+    "cache": (
+        "a cache, fast storage",
+        '<ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5v13c0 1.7 3.6 3 8 3s8-1.3 8-3v-13"/><path d="M13 10l-2.5 4h3.5l-2.5 4"/>',
+    ),
+    "pipeline": (
+        "a data pipeline, ETL, jobs that feed each other",
+        '<rect x="2.5" y="3" width="6" height="5" rx="1"/><rect x="9" y="9.5" width="6" height="5" rx="1"/>'
+        '<rect x="15.5" y="16" width="6" height="5" rx="1"/><path d="M5.5 8v4H9M12 14.5v4h3.5"/>',
+    ),
+    "api": (
+        "an API, an endpoint, JSON",
+        '<path d="M8 3.5c-2 0-3 1-3 3V9c0 1.5-.8 2.5-2.5 3 1.7.5 2.5 1.5 2.5 3v2.5c0 2 1 3 3 3'
+        'M16 3.5c2 0 3 1 3 3V9c0 1.5.8 2.5 2.5 3-1.7.5-2.5 1.5-2.5 3v2.5c0 2-1 3-3 3"/>'
+        f"{_dot(9, 12)}{_dot(12, 12)}{_dot(15, 12)}",
+    ),
+    "browser": (
+        "a web app, a page, the UI",
+        f'<rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M2.5 8.5h19"/>{_dot(5.5, 6.3)}{_dot(8, 6.3)}',
+    ),
+    "hierarchy": (
+        "a hierarchy, a schema, an org chart",
+        '<rect x="9" y="2.5" width="6" height="5" rx="1"/><rect x="2.5" y="16.5" width="6" height="5" rx="1"/>'
+        '<rect x="15.5" y="16.5" width="6" height="5" rx="1"/><path d="M12 7.5v4.5M5.5 16.5V12h13v4.5"/>',
+    ),
+    "knowledge_graph": (
+        "a knowledge graph, linked entities",
+        '<path d="M5.5 6l6.5 6M18 5l-6 7M12 12l-7 6.5M12 12l6.5 6M18 5l.5 13"/>'
+        + "".join(
+            f'<circle cx="{x}" cy="{y}" r="{r}" fill="{{c}}" stroke="none"/>'
+            for x, y, r in ((5.5, 6, 2.2), (18, 5, 2.2), (12, 12, 2.9), (5, 18.5, 2.2), (18.5, 18, 2.2))
+        ),
+    ),
+    "matrix": ("a matrix, a grid of cells", '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>'),
+    "sliders": (
+        "tuning, hyperparameters, settings",
+        '<path d="M4 6h3M11 6h9M4 12h9M17 12h3M4 18h5M13 18h7"/>'
+        '<circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="18" r="2"/>',
+    ),
+    "toggle": ("a feature flag, a switch", '<rect x="2.5" y="7" width="19" height="10" rx="5"/><circle cx="16.5" cy="12" r="3"/>'),
+    "split": (
+        "a split, one stream into two (a train/test split)",
+        '<path d="M3 12h5c3 0 4-5.5 8-5.5h4.5M8 12c3 0 4 5.5 8 5.5h4.5"/><path d="M18.5 4l2.5 2.5L18.5 9M18.5 15l2.5 2.5-2.5 2.5"/>',
+    ),
+    "merge": (
+        "a merge, a join of two sources",
+        '<path d="M3 6.5h4c4 0 5 5.5 8 5.5h5.5M3 17.5h4c4 0 5-5.5 8-5.5"/><path d="M18.5 9.5L21 12l-2.5 2.5"/>',
+    ),
+    "sort": ("ranking, sorting, an ordered list", '<path d="M7 3.5v17M4 17.5l3 3 3-3"/><path d="M13 6h8M13 11h6M13 16h4"/>'),
+    "list": (
+        "a list of items",
+        '<path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20"/><circle cx="4.5" cy="6.5" r="1.4" fill="{c}"/>'
+        '<circle cx="4.5" cy="12" r="1.4" fill="{c}"/><circle cx="4.5" cy="17.5" r="1.4" fill="{c}"/>',
+    ),
+    "upload": (
+        "an upload, data sent up",
+        '<path d="M12 15V3.5M7.5 8L12 3.5 16.5 8"/><path d="M3.5 15v4a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4"/>',
+    ),
+    "download": (
+        "a download, data pulled down",
+        '<path d="M12 3.5V15M7.5 10.5L12 15l4.5-4.5"/><path d="M3.5 15v4a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4"/>',
+    ),
+    "archive": (
+        "an archive, cold storage",
+        '<rect x="2.5" y="4" width="19" height="5" rx="1"/><path d="M4 9v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9M10 13h4"/>',
+    ),
+    "trash": (
+        "deletion, waste, what gets thrown away",
+        '<path d="M3.5 6h17M9 6V3.5h6V6"/><path d="M5.5 6l1 14.5h11l1-14.5"/><path d="M10 10v7M14 10v7"/>',
+    ),
+    "hard_drive": (
+        "a disk, local storage",
+        f'<rect x="3" y="13" width="18" height="7.5" rx="2"/><path d="M3 15.5L6 5h12l3 10.5"/>{_dot(17, 16.8)}',
+    ),
+    "gpu": (
+        "a GPU, accelerated compute",
+        '<rect x="2.5" y="5.5" width="19" height="11.5" rx="1.5"/><circle cx="8" cy="11.25" r="3"/><circle cx="16" cy="11.25" r="3"/>'
+        '<path d="M6 17v3M9.5 17v3M13 17v3M16.5 17v3"/>',
+    ),
+    "container": (
+        "a container, a deployable unit",
+        '<path d="M12 2.5l8.5 4.5v10L12 21.5 3.5 17V7z"/><path d="M3.5 7L12 11.5 20.5 7M12 11.5v10"/><path d="M7.5 11.3v6M16.5 11.3v6"/>',
+    ),
+    "broadcast": (
+        "events sent to many listeners, telemetry",
+        '<circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4'
+        'M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>',
+    ),
+    "route": (
+        "a route, routing, the path a request takes",
+        '<circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="4.5" r="2.5"/>'
+        '<path d="M8 18.5h8a3.5 3.5 0 0 0 0-7H8a3.5 3.5 0 0 1 0-7h8"/>',
+    ),
+    "puzzle": (
+        "pieces that fit, an integration, a plugin",
+        '<path d="M4 8h3.5a2 2 0 1 1 4 0H15v3.5a2 2 0 1 1 0 4V20H4z"/>',
+    ),
+    # -- analysis and statistics -------------------------------------------------------------------------------------------
+    "scatter": (
+        "a scatter plot, a correlation",
+        '<path d="M3.5 3.5v17h17"/><circle cx="8" cy="15.5" r="1.4" fill="{c}"/><circle cx="10.5" cy="12.5" r="1.4" fill="{c}"/>'
+        '<circle cx="13" cy="14" r="1.4" fill="{c}"/><circle cx="14.5" cy="9" r="1.4" fill="{c}"/>'
+        '<circle cx="17.5" cy="7" r="1.4" fill="{c}"/><circle cx="18" cy="11" r="1.4" fill="{c}"/>',
+    ),
+    "histogram": (
+        "a histogram, counts by bucket",
+        '<path d="M3 20.5h18"/><path d="M4.5 20.5v-4h3v4M7.5 20.5v-9h3v9M10.5 20.5V6h3v14.5M13.5 20.5v-10h3v10M16.5 20.5v-5h3v5"/>',
+    ),
+    "bell_curve": (
+        "a distribution, uncertainty, variance",
+        '<path d="M2.5 19.5h19"/><path d="M3 19c3.5 0 4.5-13 9-13s5.5 13 9 13"/>',
+    ),
+    "sigma": ("a sum, an aggregate, statistics", '<path d="M18 6V3.5H6l6.5 8.5L6 20.5h12V18"/>'),
+    "percent": (
+        "a rate, a percentage, a share",
+        '<path d="M19 5L5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+    ),
+    "ab_test": (
+        "an A/B test, two variants compared",
+        '<rect x="2.5" y="4" width="8" height="16" rx="1.5"/><rect x="13.5" y="4" width="8" height="16" rx="1.5"/>'
+        '<path d="M5 16.5v-3M8 16.5v-6M16 16.5v-5M19 16.5v-9"/>',
+    ),
+    "dice": (
+        "chance, sampling, a random draw",
+        '<rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><circle cx="8" cy="8" r="1.5" fill="{c}"/>'
+        '<circle cx="16" cy="8" r="1.5" fill="{c}"/><circle cx="12" cy="12" r="1.5" fill="{c}"/>'
+        '<circle cx="8" cy="16" r="1.5" fill="{c}"/><circle cx="16" cy="16" r="1.5" fill="{c}"/>',
+    ),
+    "test_tube": (
+        "a test, a sample, a trial run",
+        '<path d="M8.5 3h7M9.5 3v14a2.5 2.5 0 0 0 5 0V3"/><path d="M9.5 12h5"/>',
+    ),
+    "dashboard": (
+        "a dashboard, a report",
+        '<rect x="2.5" y="3.5" width="19" height="17" rx="2"/><path d="M2.5 8h19"/><path d="M6 17v-3.5M9 17v-6M12 17v-2"/>'
+        '<circle cx="16.5" cy="14" r="2.8"/>',
+    ),
+    "notebook": (
+        "a notebook, analysis, notes",
+        '<rect x="5.5" y="2.5" width="15" height="19" rx="2"/><path d="M3 7h4.5M3 12h4.5M3 17h4.5"/><path d="M10 7.5h7M10 11.5h4.5"/>',
+    ),
+    "clipboard": (
+        "a task, requirements, a review form",
+        '<rect x="5" y="4" width="14" height="17.5" rx="2"/><rect x="9" y="2.5" width="6" height="3.5" rx="1"/>'
+        '<path d="M8.5 11h7M8.5 15h5"/>',
+    ),
+    "expand": (
+        "scaling out, more capacity",
+        '<path d="M14.5 3.5h6v6M9.5 20.5h-6v-6M20.5 3.5l-6.5 6.5M3.5 20.5l6.5-6.5"/>',
+    ),
+    "compress": (
+        "compression, distillation, a smaller model",
+        '<path d="M4 14h6v6M20 10h-6V4M10 14l-6.5 6.5M14 10l6.5-6.5"/>',
+    ),
+    "infinity": (
+        "continuous, ongoing, never done",
+        '<path d="M12 12c-2-2.6-3.6-4-5.5-4a4 4 0 0 0 0 8c1.9 0 3.5-1.4 5.5-4z'
+        'm0 0c2 2.6 3.6 4 5.5 4a4 4 0 0 0 0-8c-1.9 0-3.5 1.4-5.5 4z"/>',
+    ),
+    "timer": (
+        "a stopwatch, latency, a time budget",
+        '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5v-4M10 2.5h4M12 2.5V6M18.5 6.5L20 5"/>',
+    ),
+    # -- people, work and outcomes ---------------------------------------------------------------------------------------
+    "pencil": (
+        "writing, editing, a draft",
+        '<path d="M4 20l1-4.5L16 4.5a2.1 2.1 0 0 1 3 3L8 18.5z"/><path d="M14 6.5l3 3"/>',
+    ),
+    "quote": (
+        "a quote, a citation, a source",
+        '<path d="M4 11.5h5.5V18H4zM4 11.5c0-3.5 1.5-5.5 4.5-6.5M14.5 11.5H20V18h-5.5zM14.5 11.5c0-3.5 1.5-5.5 4.5-6.5"/>',
+    ),
+    "image": (
+        "an image, a picture, a chart export",
+        '<rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M3 17l5-5 4 4 3-3 6 6"/>',
+    ),
+    "send": ("sending, publishing, a request going out", '<path d="M21 3L3 10.5l7 3 3 7.5z"/><path d="M21 3L10 13.5"/>'),
+    "bell": ("an alert, a notification", '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 21h4"/>'),
+    "megaphone": (
+        "an announcement, outreach",
+        '<path d="M3.5 9.5v5h3l8 4.5V5l-8 4.5z"/><path d="M18 9a3.5 3.5 0 0 1 0 6M20.5 6.5a7 7 0 0 1 0 11"/>',
+    ),
+    "building": (
+        "a company, an organization",
+        '<path d="M4.5 21V4.5a1 1 0 0 1 1-1h8a1 1 0 0 1 1 1V21M14.5 9h4a1 1 0 0 1 1 1v11M2.5 21h19"/>'
+        '<path d="M8 7.5h3M8 11.5h3M8 15.5h3"/>',
+    ),
+    "briefcase": (
+        "business, a job, a stakeholder",
+        '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 5v2M3 12.5h18"/>',
+    ),
+    "presentation": (
+        "a presentation, a readout",
+        '<path d="M2.5 4h19M4 4v11h16V4M12 15v3.5M8 21l4-2.5 4 2.5"/><path d="M8 11.5l2.5-2.5 2 2 3.5-3.5"/>',
+    ),
+    "coins": (
+        "cost, spend, a budget",
+        '<circle cx="9.5" cy="9.5" r="6.5"/><path d="M15.9 8.1A6.5 6.5 0 1 1 8.1 15.9"/><path d="M9.5 7v5"/>',
+    ),
+    "rocket": (
+        "a launch, shipping, fast growth",
+        '<path d="M12 2.5c3.5 2.2 5 5.8 4.5 10.5l-2 3h-5l-2-3C7 8.3 8.5 4.7 12 2.5z"/><circle cx="12" cy="9" r="1.8"/>'
+        '<path d="M7.5 13L5 15.5l1 3 3-2.5M16.5 13l2.5 2.5-1 3-3-2.5M10.5 19l1.5 2.5 1.5-2.5"/>',
+    ),
+    "flame": (
+        "a hot path, heat, an urgent problem",
+        '<path d="M12 21.5c-4 0-6.5-2.7-6.5-6.2 0-3.6 2.7-5.3 3.4-8.8 2.4 1.5 3.5 3.6 3.6 5.6.9-.8 1.5-2 1.6-3.3 2.4 1.9 3.4 '
+        '4.2 3.4 6.5 0 3.5-2.5 6.2-5.5 6.2z"/>',
     ),
 }
 

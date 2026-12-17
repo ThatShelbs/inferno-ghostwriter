@@ -35,7 +35,19 @@ from inferno_ghostwriter.prompts import raw, render
 log = logging.getLogger(__name__)
 
 Relation = Literal[
-    "sequence", "hierarchy", "comparison", "cause", "decision", "cycle", "tradeoff", "composition", "quantity", "breakdown", "flow"
+    "sequence",
+    "hierarchy",
+    "comparison",
+    "cause",
+    "decision",
+    "cycle",
+    "tradeoff",
+    "composition",
+    "quantity",
+    "breakdown",
+    "flow",
+    "system",
+    "interaction",
 ]
 RELATIONS: tuple[str, ...] = get_args(Relation)
 
@@ -51,22 +63,26 @@ RELATION_HINTS: dict[str, str] = {
     "quantity": "amounts, shares or scores compared by size",
     "breakdown": "the parts that make up one total, or a population narrowing into smaller and smaller subsets",
     "flow": "amounts moving from sources to destinations (traffic, budget, tokens, users)",
+    "system": "components and how data or requests move between them",
+    "interaction": "who calls whom, in what order: a request passing between people, services, agents and tools",
 }
 
 # The code-drawn diagram templates that fit each relation, best first (``images/diagrams``). The pitch room is told
 # these, a diagram idea with no template takes the first one free, and a slot drawn straight from its brief uses it.
 RELATION_TEMPLATES: dict[str, tuple[str, ...]] = {
-    "sequence": ("pipeline", "timeline", "swimlane"),
+    "sequence": ("pipeline", "timeline", "swimlane", "flowchart"),
     "hierarchy": ("layer_stack", "nested_rings"),
     "comparison": ("comparison_table", "before_after", "winner_card"),
     "cause": ("pipeline", "before_after"),
-    "decision": ("decision_tree", "matrix_2x2"),
-    "cycle": ("cycle",),
+    "decision": ("decision_tree", "matrix_2x2", "flowchart"),
+    "cycle": ("cycle", "flowchart"),
     "tradeoff": ("matrix_2x2", "before_after"),
     "composition": ("hub_spoke", "venn", "nested_rings", "treemap"),
     "quantity": ("radial_bars", "funnel", "treemap"),
     "breakdown": ("treemap", "subset", "funnel"),
     "flow": ("sankey", "funnel"),
+    "system": ("architecture", "hub_spoke", "layer_stack"),
+    "interaction": ("sequence_diagram", "swimlane"),
 }
 
 MAX_PARTS = 8

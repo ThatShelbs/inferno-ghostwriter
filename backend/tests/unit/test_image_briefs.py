@@ -118,8 +118,14 @@ def test_every_relation_maps_to_templates_that_show_it() -> None:
         "quantity": "radial_bars",
         "breakdown": "treemap",
         "flow": "sankey",
+        "system": "architecture",
+        "interaction": "sequence_diagram",
     }
-    assert briefs.templates_for({"relation": "decision"}) == ("decision_tree", "matrix_2x2")
+    assert briefs.templates_for({"relation": "decision"}) == ("decision_tree", "matrix_2x2", "flowchart")
+    # The system drawings come after the templates each relation already led with.
+    assert RELATION_TEMPLATES["sequence"][:3] == ("pipeline", "timeline", "swimlane") and "flowchart" in RELATION_TEMPLATES["cycle"]
+    assert RELATION_TEMPLATES["system"][:3] == ("architecture", "hub_spoke", "layer_stack")
+    assert RELATION_TEMPLATES["interaction"][:2] == ("sequence_diagram", "swimlane")
     assert briefs.templates_for({"relation": ""}) == () and briefs.templates_for(None) == ()
 
 
@@ -161,11 +167,12 @@ def test_the_relation_picks_the_template_for_a_diagram_idea_without_one() -> Non
         {"kind": "diagram", "template": "spiral"},  # not a template: treated as none
         {"kind": "chart", "template": ""},
         {"kind": "diagram", "template": ""},
+        {"kind": "diagram", "template": ""},
     ]
     settle_templates(concepts, {"relation": "sequence"})
     # Each takes the next template built for a sequence that no other idea uses; with none left it is designed as a
     # slide (a chart keeps its own way).
-    assert [c["template"] for c in concepts] == ["pipeline", "timeline", "swimlane", "", "slide"]
+    assert [c["template"] for c in concepts] == ["pipeline", "timeline", "swimlane", "", "flowchart", "slide"]
     loose: list[dict[str, Any]] = [{"kind": "diagram", "template": "spiral"}, {"kind": "diagram", "template": "venn"}]
     settle_templates(loose, {})
     assert [c["template"] for c in loose] == ["slide", "venn"]
@@ -195,7 +202,7 @@ async def test_the_room_is_told_the_claim_and_draws_different_structures() -> No
     room = BodyRoom(llm, Settings())
     ctx = body_context(detail=DETAIL)
     ideas = await room.pitch(ctx, [], None)
-    assert [c["template"] for c in ideas["concepts"]] == ["pipeline", "timeline", "swimlane", "slide"]
+    assert [c["template"] for c in ideas["concepts"]] == ["pipeline", "timeline", "swimlane", "flowchart"]
     pitch, ranking = llm.calls[0], llm.calls[1]
     assert "Claim the picture must deliver: Validation takes the most time" in pitch["prompt"]
     assert "Diagram templates built for that relation: `pipeline`, `timeline`, `swimlane`" in pitch["prompt"]
