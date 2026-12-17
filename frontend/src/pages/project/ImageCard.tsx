@@ -14,7 +14,6 @@ import {
   ImagePlus,
   Layers,
   Lightbulb,
-  Maximize2,
   MoreHorizontal,
   PencilLine,
   Presentation,
@@ -321,10 +320,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   }
   more.push({ label: 'Caption & alt text', icon: <PencilLine className="size-4" />, hint: 'Caption, credit and alt text', onSelect: () => setOpen('caption') })
   if (image.url) {
-    more.push(
-      { label: 'View full size', icon: <Maximize2 className="size-4" />, onSelect: () => setOpen('full') },
-      { label: 'Download PNG', icon: <Download className="size-4" />, href: image.url, download: `${image.slot_id}.png` },
-    )
+    more.push({ label: 'Download PNG', icon: <Download className="size-4" />, href: image.url, download: `${image.slot_id}.png` })
   }
   if (image.has_svg) {
     more.push({
@@ -468,13 +464,22 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       )}
       <div className="relative overflow-hidden rounded-xl border border-line bg-sunken">
         {image.url ? (
-          <img
-            src={image.url}
-            alt={image.alt}
-            width={image.width || undefined}
-            height={image.height || undefined}
-            className={cx('mx-auto h-auto max-h-[75vh] w-full object-contain', busy && 'opacity-40')}
-          />
+          // The picture itself opens it full size: one obvious place to look closer, no menu item needed.
+          <button
+            type="button"
+            className="block w-full cursor-zoom-in"
+            aria-label={image.alt ? `View full size: ${image.alt}` : 'View full size'}
+            title="View full size"
+            onClick={() => setOpen('full')}
+          >
+            <img
+              src={image.url}
+              alt={image.alt}
+              width={image.width || undefined}
+              height={image.height || undefined}
+              className={cx('mx-auto h-auto max-h-[75vh] w-full object-contain', busy && 'opacity-40')}
+            />
+          </button>
         ) : (
           <div className="flex aspect-video items-center justify-center p-6 text-center text-sm text-muted">
             {image.status === 'pending' ? <Spinner label="Creating image…" /> : image.purpose}

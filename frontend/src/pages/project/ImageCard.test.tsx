@@ -143,9 +143,12 @@ describe('ImageCard', () => {
       // The rest wait in More, so the card stays calm.
       expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      for (const name of ['Replace', 'Caption', 'Download PNG', 'View full size']) {
+      for (const name of ['Replace', 'Caption', 'Download PNG']) {
         expect(screen.getByRole('menuitem', { name: new RegExp(name) })).toBeInTheDocument()
       }
+      // Looking closer is the picture itself, not a menu item.
+      expect(screen.queryByRole('menuitem', { name: /View full size/ })).not.toBeInTheDocument()
+      if (image.url) expect(screen.getByRole('button', { name: /^View full size/ })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'I like this one' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Feed preview' })).not.toBeInTheDocument()
       unmount()

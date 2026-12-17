@@ -21,7 +21,7 @@ from inferno_ghostwriter.authenticity.heuristics import AuthorProfile, ScanResul
 from inferno_ghostwriter.authenticity.local_detector import Detector, detector_report, get_detector
 from inferno_ghostwriter.authenticity.passages import author_passages
 from inferno_ghostwriter.authenticity.texture import TextureReport, author_texture, texture_report
-from inferno_ghostwriter.authenticity.twin import twin_test
+from inferno_ghostwriter.authenticity.twin import still_holds, twin_test
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.db import Sample
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
@@ -150,6 +150,33 @@ def report(
     }
 
 
+# A reused Claude judge (no own posts): the post may have changed by at most this share of its words.
+JUDGE_REUSE_DRIFT = 0.03
+
+
+def _judge_still_holds(previous: dict[str, Any] | None, markdown: str, word_count: int) -> AIDetectionJudgement | None:
+    """The last report's Claude judgement when it still describes ``markdown``: about the same length and every passage
+    it flagged still there word for word. Returns None (judge again) otherwise."""
+    if not previous or previous.get("judge_kind") != "judge" or previous.get("judge_score") is None:
+        return None
+    before = int(previous.get("word_count") or 0)
+    if not before or abs(word_count - before) > max(5, before * JUDGE_REUSE_DRIFT):
+        return None
+    flagged = [f for f in previous.get("flagged") or [] if isinstance(f, dict) and f.get("source") == "judge"]
+    if not all(str(f.get("quote") or "") in markdown for f in flagged):
+        return None
+    try:
+        return AIDetectionJudgement(
+            human_score=int(previous["judge_score"]),
+            verdict=str(previous.get("verdict") or ""),
+            human_signals=list(previous.get("human_signals") or []),
+            ai_signals=list(previous.get("ai_signals") or []),
+            flagged_passages=[FlaggedPassage.model_validate(f) for f in flagged],
+        )
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
 def _twin_verdict(twin: dict[str, Any] | None) -> str:
     if not twin or not twin.get("total"):
         return ""
@@ -183,15 +210,19 @@ async def analyze(
     use_judge: bool = True,
     usage: UsageSink | None = None,
     detector: Detector | Literal["auto"] | None = "auto",
+    previous: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Scan, texture, the detector models when set up, and the twin test (or the Claude judge without own posts)."""
+    """Scan, texture, the detector models when set up, and the twin test (or the Claude judge without own posts).
+
+    ``previous`` is the post's last report: its twin test is kept, with no call, while every passage it judged is still
+    in the post word for word (an image's text sync touches a sentence or two)."""
     scan_result = scan(markdown, profile)
     texture = texture_report(markdown, profile.texture)
     detectors, detector_error = await run_detectors(settings, markdown, profile, detector)
-    twin: dict[str, Any] | None = None
-    judgement: AIDetectionJudgement | None = None
+    twin: dict[str, Any] | None = still_holds((previous or {}).get("twin"), markdown) if use_judge else None
+    judgement = _judge_still_holds(previous, markdown, scan_result.word_count) if use_judge and twin is None else None
     judge_error: str | None = None
-    if use_judge:
+    if use_judge and twin is None and judgement is None:
         try:
             twin = await twin_test(llm=llm, settings=settings, markdown=markdown, passages=profile.passages, usage=usage)
         except LLMError as exc:
