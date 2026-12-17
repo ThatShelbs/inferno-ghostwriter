@@ -717,6 +717,8 @@ export interface ImageRouting {
   meme_share?: number;
   art_share?: number;
   cheat_share?: number;
+  icon_share?: number;
+  infographic_share?: number;
   style_refs?: boolean;
 }
 

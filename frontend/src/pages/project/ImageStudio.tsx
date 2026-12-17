@@ -37,7 +37,9 @@ const HOUSE_PALETTES = ['inferno', 'magma', 'viridis']
 const WAYS = 'Ways to draw it'
 const OPENING = 'Opening styles'
 
-const isMeme = (format: ImageFormatOut) => format.group !== WAYS && format.group !== OPENING
+// Groups of ways to draw an in-body image (the server's image_formats); every other group is a meme family.
+const DRAWING_GROUPS = new Set([WAYS, OPENING, 'Slide layouts', 'Diagram templates', 'Chart types'])
+const isMeme = (format: ImageFormatOut) => !DRAWING_GROUPS.has(format.group)
 
 /**
  * Image studio: one place to steer every image in the post. Start the whole set over (with a note), or give each
