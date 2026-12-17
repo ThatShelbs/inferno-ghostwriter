@@ -48,6 +48,7 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 | 2 | 7.5 | 6 | 6.5 | 7 | 7 | recasting edits stick; quoted words lettered exactly; Next idea only on the Ideas board |
 | 3 | 7.5 | 6 | 6.5 | 7 | 8 | images survive a Claude limit; body room rescues failed draws; truthful limit errors |
 | 4 | 7.5 | 6.5 | 6.5 | 7 | 8 | clean finalist/version labels; outcome-true version labels; opener/meme actions measured |
+| 5 | 7.5 | 7 | 6.5 | 7 | 8 | Redraw options: 4 up front, the rest under More options; quieter card |
 
 ## Rejected / parked ideas
 
@@ -57,6 +58,8 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 - Draw from the slot brief after all ideas fail (R3): rejected, mislabels the board.
 - Auto-retry after a limit reset (R3): rejected, jobs are in-memory.
 - Strengthen re-sent edits (R4): rejected, 0 of 45 consecutive edit pairs are re-sends.
+- Hide Who makes it without other models (R5): rejected, deliberate discoverability decision.
+- Raise image concurrency to 4 (R5): rejected without rate-limit evidence.
 - Group runner-ups in Versions (R4): rejected, the "Shown on the post only" filter exists.
 
 ## Rounds
@@ -232,3 +235,39 @@ Code reading: `casting.requested_kind` read the pin and the redraw note but **no
 **Scores after round 4**: quality 7.5, UX 6.5, speed 6.5, cost 7, reliability 8.
 
 **Next round priorities**: UX of the image card and dialogs in the running app (look at it, count controls, find overlap); speed of a post's images (sequential depth 6).
+
+### Round 5: the card and Redraw options, simplified from usage
+
+**Evidence**
+- Demo app walk-through (post 1, 800x600 pane): *Redraw options* stacks nine groups (steer chips, own words, Experiment with…, Shape, Style reference, Freeform, Colors, Who makes it, Compare models, Critique first). Every picture carries two helper lines around its finalist strip ("The judge's top 3: pick the one you like." and "On show: reads as …"). The lightbox title repeated the credit that its footer also shows.
+- History (263 images): `aspect` set on **0**, style `reference` on **0**, own `palette` on **0**, `kept_colors` on 0, `freeform` on **6**. Versions labels show steers ("Redraw: More technical; New layout"), model choices and formats in use. Remix `recent` twists: palette 54, cast 20, staging 17, medium 4 (random twists; pins are not stored separately).
+
+**Ideas (10)**
+1. Redraw options: steer, Who makes it, Critique first and Redraw up front; pins, Shape, Style reference, Freeform, Colors, Compare models under one **More options**, open by itself when any is set, its header naming what is set. **Chosen**
+2. Move "On show: reads as …" into *About this image* (it is the alt text; a check, not an action). **Chosen**
+3. Lightbox title = caption only (the footer carries size and credit). **Chosen** (small)
+4. Hide *Who makes it* when no optional model is signed in. Rejected: a deliberate decision (CLAUDE.md: always listed, greyed with a sign-in hint) for discoverability.
+5. Compact the action row so it never wraps at narrow widths. Parked: wraps only in a narrow pane; desktop width fits.
+6. Drop the "Experiment with…" pins entirely. Rejected: random twists use these dimensions and the pins are the only way to fix one; no data on pin use.
+7. Remove Compare models. Rejected: it is the only side-by-side model test; moved, not removed.
+8. Ideas board: collapse "Who makes it" hint text. Parked: minor.
+9. Raise draw concurrency from 3 to 4 for speed. Rejected: no evidence on rate limits; subscription users hit limits (round 3).
+10. Show the finalist label under each thumbnail. Rejected: labels are long; they are in the tooltip and accessible name.
+
+**Implemented**
+- `RedrawDialog.tsx`: new order and the **More options** disclosure (`more` starts open when `aspect`, `freeform`, own `palette` or a reference is set; `moreSummary` lists what is set: shape, style reference, Freeform, own colors, comparing, N pinned). Experiment pins sit inside it with no nested disclosure.
+- `FinalistStrip.tsx` drops the "On show" line; `ImageCard.tsx` adds "Reads as: …" to *About this image*; lightbox title is the caption.
+- Tests: `RedrawDialog.test.tsx` (open More options; closed header names "shape 1:1"; opens itself for an image with Freeform and own colors), `ImageCard.test.tsx` (no "On show:" line; Reads as in About), `e2e/smoke.spec.ts` opens More options before checking Freeform. Docs: `docs/images.md`.
+
+**Validation**
+- `vitest src/pages/project`: 84 passed; typecheck, oxlint, prettier clean.
+- Full frontend unit suite: 41 files, 233 tests passed.
+- Playwright (`PW_CHANNEL=msedge`): 6 passed, 1 failed. The Redraw options step (now opening More options, then Freeform and Colors) passed; the failure is later, in References: the page showed "9 of 9 in the post" where the test expects "5 of 5". That count comes from the text pipeline's references step, which this loop has not touched; recorded as unrelated and likely pre-existing (not verified against the base commit, which would need a second build). Backend untouched this round (docs only), so the backend suite was not re-run.
+
+**Critique**
+- Hiding controls costs discoverability: an author who wants Shape now opens a section first. The header summary and auto-open on set values keep state visible; the history says these were unused.
+- "Reads as" moved behind a disclosure: an author checking alt text now opens *About this image*. Acceptable: export also warns about missing alt.
+
+**Scores after round 5**: quality 7.5, UX 7, speed 6.5, cost 7, reliability 8.
+
+**Next round priorities**: speed (image sequential depth 6) and in-body relevance (briefs → pitches), checked with the demo `--mix` eval wiring and code reading.

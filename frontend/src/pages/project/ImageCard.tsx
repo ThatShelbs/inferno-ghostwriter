@@ -361,6 +361,9 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
 
   // The quieter notes about the picture, folded under "About this image" so the card stays calm.
   const about: { key: string; node: ReactNode }[] = []
+  // What the judge saw in the picture on show (also its alt text): a check that it reads as meant, kept with the quiet notes.
+  const readsAs = (image.finalists ?? []).find((f) => f.current)?.reads_as
+  if (readsAs) about.push({ key: 'reads', node: <p aria-label="What the judge saw in it">Reads as: {readsAs}</p> })
   if (room?.why) {
     about.push({
       key: 'why',
@@ -814,7 +817,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       {open === 'caption' && <CaptionDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
       {open === 'remove' && <RemoveDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
       {open === 'full' && image.url && (
-        <Dialog open onClose={() => setOpen(null)} title={fullCaption(image) || kindLabel(image)} huge>
+        <Dialog open onClose={() => setOpen(null)} title={image.caption.trim() || kindLabel(image)} huge>
           <img src={image.url} alt={image.alt} className="mx-auto h-auto max-h-[80vh] w-full object-contain" />
           <p className="mt-2 text-center text-xs text-muted">
             {image.width && image.height ? `${image.width} × ${image.height} px` : ''}

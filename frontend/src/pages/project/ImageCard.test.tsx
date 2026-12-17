@@ -158,6 +158,9 @@ describe('ImageCard', () => {
   it('shows why the judge picked it and lets the author pick another finalist', async () => {
     const { sent } = setup()
     expect(screen.getByLabelText('Why the judge picked this one')).toHaveTextContent('Why this one: It reads at a glance.')
+    // What the judge saw sits with the quiet notes, not under every picture.
+    expect(screen.queryByText(/^On show:/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('What the judge saw in it')).toHaveTextContent('Reads as: bars win')
     const strip = screen.getByLabelText('Finalists')
     expect(within(strip).getByRole('button', { name: /Finalist 1/ })).toBeDisabled()
     await userEvent.click(within(strip).getByRole('button', { name: /Finalist 2/ }))

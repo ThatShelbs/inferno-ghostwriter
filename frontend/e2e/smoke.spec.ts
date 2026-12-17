@@ -162,9 +162,10 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(sourceDialog).toHaveCount(0)
   // If the label is named in the text, the text is matched in a job; wait for it before editing more text
   await expect(diagram.getByRole('status')).toHaveCount(0, { timeout: 30_000 })
-  // Redraw options offers Freeform (house style rules off for this image) and the image's own colors
+  // Redraw options offers Freeform (house style rules off for this image) and the image's own colors, under More options
   await diagram.getByRole('button', { name: 'Redraw options' }).click()
   const redrawOptions = page.getByRole('dialog', { name: 'Redraw options' })
+  await redrawOptions.getByRole('button', { name: /^More options/ }).click()
   await expect(redrawOptions.getByRole('switch', { name: 'Freeform' })).toHaveAttribute('aria-checked', 'false')
   await expect(redrawOptions.getByLabel('Colors for this image (optional)')).toBeVisible()
   await page.keyboard.press('Escape')
