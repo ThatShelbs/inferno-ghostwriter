@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from inferno_ghostwriter.db import Persona
 from inferno_ghostwriter.images.opening.styles import clean_style, eligible, suggested
 from inferno_ghostwriter.images.opening.styles import label as opening_label
+from inferno_ghostwriter.writer import roundup
 from inferno_ghostwriter.writer.formulas import (
     AUTO,
     NOTE_FIELDS,
@@ -253,6 +254,14 @@ class ResolvedDials(BaseModel):
     # Why (one plain sentence), and whether real data was wanted but "Run example code" is off.
     hands_on_reason: str = ""
     hands_on_blocked: bool = False
+    # A visual roundup ("Top 10 data visualizations"): how many examples the brief promises (0 = not a roundup), what
+    # they are ("charts", "diagrams", "visuals"), whether the author chose the image count for this post (a roundup then
+    # never raises it) and why the automatic count is what it is.
+    visual_examples: int = 0
+    visual_subject: str = ""
+    visual_items: list[str] = Field(default_factory=list)
+    image_count_chosen: bool = False
+    image_count_reason: str = ""
     # The opening image: the chosen style ("auto" = the panel picks), its label, the author's note, the styles that suit
     # this post best (shown as the hint) and every style the panel may consider on Auto.
     opening_style: str = AUTO
@@ -321,19 +330,27 @@ def wants_real_data(brief: str) -> bool:
 
 
 def hands_on_decision(
-    choice: str, article_type: str, topic: str, brief: str = "", *, code_runs: bool, include_code: str
+    choice: str,
+    article_type: str,
+    topic: str,
+    brief: str = "",
+    *,
+    code_runs: bool,
+    include_code: str,
+    chart_roundup: bool = False,
 ) -> tuple[str, str, bool]:
     """``(level, reason, blocked)``: how many charts are drawn from real data by running code, and why.
 
     ``lots`` for hands-on posts and posts that say they analyze a real dataset, ``few`` where it only sometimes fits, else
     ``none`` (illustrative charts, which are the right default everywhere else). ``blocked`` means real data was asked for
-    but the author has not allowed example code to run."""
+    but the author has not allowed example code to run. ``chart_roundup``: the post walks through example charts
+    (``writer/roundup.py``), so each example's code draws its chart on real data when code may run."""
     real = wants_real_data(brief)
     if choice == "none":
         return "none", "Illustrative charts only, as you chose.", False
     if include_code == "no":
         return "none", "Illustrative charts: this post has no code.", False
-    wanted = choice in ("lots", "few") or real or article_type in HANDS_ON_TYPES
+    wanted = choice in ("lots", "few") or real or article_type in HANDS_ON_TYPES or chart_roundup
     if wanted and not code_runs:
         return "none", "Real-dataset charts need “Run example code” in Settings; illustrative charts are used until then.", True
     if choice in ("lots", "few"):
@@ -342,6 +359,8 @@ def hands_on_decision(
         return "lots", "Your brief asks for a real dataset, so charts are drawn by running code on it.", False
     if article_type in HANDS_ON_TYPES:
         return "lots", "A hands-on post: charts are drawn by running the example code.", False
+    if chart_roundup:
+        return "lots", "A roundup of example charts: each one is drawn by running its code on real data.", False
     if article_type in SOMETIMES_HANDS_ON_TYPES and topic in HANDS_ON_TOPICS:
         return "few", "A few charts may come from real data; the rest are illustrative.", False
     return "none", "Illustrative charts: built from made-up data that shows the idea exactly.", False
@@ -389,8 +408,21 @@ def resolve(
     hands_on_choice = dials.hands_on_charts or getattr(persona, "default_hands_on_charts", "auto") or "auto"
     if hands_on_choice not in ("auto", "lots", "few", "none"):
         hands_on_choice = "auto"
+    found = roundup.detect(prompt)
     hands_on, hands_on_reason, hands_on_blocked = hands_on_decision(
-        hands_on_choice, formula.article_type, topic, prompt, code_runs=code_runs, include_code=include_code
+        hands_on_choice,
+        formula.article_type,
+        topic,
+        prompt,
+        code_runs=code_runs,
+        include_code=include_code,
+        chart_roundup=found is not None and found.charts,
+    )
+    # A count the author chose for this post wins; otherwise the persona's default or the author's cadence, raised so a
+    # roundup has room for every example plus the opening and closing images.
+    count_chosen = dials.image_count is not None
+    image_count = dials.image_count or roundup.image_count(
+        persona.default_image_count or auto_image_count(target_words, words_per_image), found
     )
     # The post's choice wins; an explicit "auto" on the post overrides the persona's default style.
     opening = clean_style(dials.opening_style if dials.opening_style else getattr(persona, "default_opening_style", AUTO))
@@ -405,7 +437,12 @@ def resolve(
         formula_label=formula_label(formula),
         formula_guide=formula_guide(formula),
         target_words=target_words,
-        image_count=dials.image_count or persona.default_image_count or auto_image_count(target_words, words_per_image),
+        image_count=image_count,
+        image_count_chosen=count_chosen,
+        image_count_reason="" if count_chosen else roundup.reason(found, image_count),
+        visual_examples=found.count if found else 0,
+        visual_subject=found.subject if found else "",
+        visual_items=list(found.items) if found else [],
         reference_count=next(
             n for n in (dials.reference_count, persona.default_reference_count, auto_reference_count(target_words)) if n is not None
         ),

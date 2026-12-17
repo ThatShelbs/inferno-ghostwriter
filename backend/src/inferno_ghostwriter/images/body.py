@@ -151,6 +151,9 @@ class BodyContext:
     # What the written text needs from this picture (``images/briefs.py``: claim, parts, relation, anchor); {} for an
     # image made before briefs were read from the post, or once the author rewrote its brief.
     detail: dict[str, Any] = field(default_factory=dict)
+    # The exact visual this image must be when the text names one ("Lollipop chart"; ``briefs.form_of``): every idea
+    # is that form and the judge holds candidates to it. "" = any picture that serves the text.
+    form: str = ""
 
 
 _SOURCE_CLAIM = re.compile(
@@ -191,14 +194,30 @@ def templates_line(kinds: tuple[str, ...]) -> str:
     return "; ".join(parts) if parts else "(none: this kind is drawn freehand)"
 
 
-def as_slide(kind: str, template: str, *, builds_on: str = "") -> bool:
+def as_slide(kind: str, template: str, *, builds_on: str = "", form: str = "") -> bool:
     """Whether an idea is designed as a slide: it asked for one, or it is a diagram with no code template (a slide
-    replaced the freehand SVG diagram, which stays only in Freeform and for an image that builds on another)."""
+    replaced the freehand SVG diagram, which stays only in Freeform, for an image that builds on another, and for an
+    exact form no template draws: a Sankey must be drawn as one, not turned into a slide)."""
     if kind not in slides.KINDS:
         return False
     if template == slides.TEMPLATE:
         return True
-    return kind == "diagram" and template not in TEMPLATES and not builds_on and not houserules.freeform()
+    return kind == "diagram" and template not in TEMPLATES and not builds_on and not form and not houserules.freeform()
+
+
+def _words(text: str) -> str:
+    return " " + " ".join(re.findall(r"[a-z0-9]+", text.lower().replace("_", " "))) + " "
+
+
+def form_template(form: str) -> str:
+    """The diagram template that draws exactly this form ('decision tree' -> `decision_tree`), or ''."""
+    said = _words(form)
+    if said.strip() == "":
+        return ""
+    for tid, t in TEMPLATES.items():
+        if any(_words(name) in said for name in (tid, t.name)):
+            return tid
+    return ""
 
 
 def concept_text(idea: dict[str, Any]) -> str:
@@ -229,10 +248,16 @@ def spread(concepts: list[dict[str, Any]], pool: list[int], count: int) -> list[
     return picks
 
 
-def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | None) -> None:
+def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | None, form: str = "") -> None:
     """The relation picks the template: a diagram idea that named none (or one that does not exist) takes the first
     template built for the slot's relation that no other idea uses; with none left it is designed as a slide (drawn
-    freehand only in Freeform)."""
+    freehand only in Freeform). An exact form wins: the template that draws it, else freehand (never another template)."""
+    if form:
+        exact = form_template(form)
+        for c in concepts:
+            if c.get("kind") == "diagram" and c.get("template") != slides.TEMPLATE:
+                c["template"] = exact
+        return
     fits = briefs.templates_for(detail)
     used = {str(c.get("template")) for c in concepts if c.get("kind") == "diagram" and c.get("template") in TEMPLATES}
     for c in concepts:
@@ -283,7 +308,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             brief=ctx.brief,
-            detail=briefs.describe(ctx.detail, templates="diagram" in kinds),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail, templates="diagram" in kinds and not ctx.form),
             note=f"The author's direction for this image: {ctx.note}\n" if ctx.note else "",
             exclude=("These ideas were already used; pitch different ones:\n" + "\n".join(f"- {e}" for e in exclude) + "\n")
             if exclude
@@ -332,7 +357,7 @@ class BodyRoom:
             concepts.append(entry)
         if not concepts:
             raise ImageProviderError("Claude did not pitch any ideas for this image. Click Redraw to try again.")
-        settle_templates(concepts, ctx.detail)
+        settle_templates(concepts, ctx.detail, ctx.form)
         # The judge ranks the pitches (one text call, like every room); ideas whose quote is not in the post go last.
         order = list(range(len(concepts)))
         ranking = await rank_pitches(
@@ -478,8 +503,10 @@ class BodyRoom:
 
     @staticmethod
     def claim(ctx: BodyContext) -> str:
-        """What the picture is there to say: the claim read from the written post, else the planner's purpose."""
-        return briefs.claim_of(ctx.detail) or ctx.purpose
+        """What the picture is there to say: the claim read from the written post, else the planner's purpose (and the
+        exact form it must take, when the text names one)."""
+        said = briefs.claim_of(ctx.detail) or ctx.purpose
+        return f"{said} It must be a {ctx.form}; a picture of another form is wrong here." if ctx.form else said
 
     def with_layouts(self, options: list[tuple[int, Drawn]], ctx: BodyContext) -> list[tuple[int, Drawn]]:
         """Each code-drawn diagram followed by the other layout code can draw from the same fill (a pipeline as a
@@ -641,11 +668,11 @@ class BodyRoom:
         # A diagram template has its own fixed layout: a shape other than 16:9 is drawn freehand instead.
         templated = shapes.canvas(ctx.aspect) in (None, shapes.ASPECTS[shapes.DEFAULT])
         if kind == "diagram" and idea is None and not template:
-            # A slot drawn straight from its brief: the relation read from the post picks the template.
-            template = next(iter(briefs.templates_for(ctx.detail)), "")
+            # A slot drawn straight from its brief: its exact form, else the relation read from the post, picks the template.
+            template = form_template(ctx.form) if ctx.form else next(iter(briefs.templates_for(ctx.detail)), "")
         if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
             return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
-        if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on):
+        if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on, form=ctx.form):
             return await self.slide(kind, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
         brief = concept_text(idea) if idea else ctx.brief
         prompt = render(
@@ -655,7 +682,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             brief=brief,
-            detail=briefs.describe(ctx.detail),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail),
             visual_style=ctx.visual_style,
             brand=ctx.brand + (f"\nColors: {ctx.scheme.describe()}" if ctx.scheme is not None and kind != "chart" else ""),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
@@ -693,7 +720,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             idea=idea,
-            detail=briefs.describe(ctx.detail),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
             template_line=f"`{t.id}`: {t.name}. Use when {t.use_when}. Looks like: {t.looks}. Set `diagram.template` to `{t.id}`.",
             context=ctx.context,
@@ -753,7 +780,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             idea=idea,
-            detail=briefs.describe(ctx.detail),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else "") + (f"\n{ctx.builds_on}" if ctx.builds_on else ""),
             canvas=f"Canvas: `{canvas}` ({'x'.join(map(str, slides.CANVASES[canvas]))} px), chosen by the author."
             if canvas

@@ -32,6 +32,7 @@ Image slot rules (every image is drawn by Claude as SVG or a Vega-Lite chart, or
   - "screenshot" when the post shows what a screen looks like (an app page, a settings or console page, a chat, an editor or terminal): it is drawn as a faithful mock of that screen, and the author can swap in a real capture.
   When a later image extends an earlier one (a chart followed by the same chart with the groups split out, a diagram followed by the same diagram with one more layer, a before then an after), set `builds_on` to the earlier slot's id so the two share data, colors and shapes. Plan the earlier slot so it can carry the second: its data should already contain what the second one needs. Leave `builds_on` empty otherwise.
   Hands-on data viz: $hands_on_guide
+  Example visuals and exact forms: $visual_examples_guide
   Spread them through the post where they serve the text. Plan a slot for every visual example the post will show ("here is what it looks like"); code, prompts and file excerpts go in the text as code blocks instead. Give them ids "img2", "img3", and so on.
 $repo_figures
 Callbacks (threads the post comes back to, so it feels written by a person with a point rather than a list of sections):

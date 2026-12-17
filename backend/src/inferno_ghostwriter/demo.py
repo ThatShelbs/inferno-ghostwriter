@@ -492,6 +492,8 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
             "notable_quotes": ["Shocking!"],
             "techniques_to_borrow": ["Use a running joke"],
         }
+    if name == "ArticlePlan" and (roundup := _roundup_plan(prompt)) is not None:
+        return roundup
     if name == "ArticlePlan":
         return {
             "title_options": ["Pie Charts Are Lame", "Stop Baking Pies", "The Pie Chart Problem", "Bars > Pies", "Slice of Truth"],
@@ -1378,6 +1380,78 @@ def sheet_verdict_payload(prompt: str) -> dict[str, Any]:
     }
 
 
+# Example chart types a demo roundup walks through when the brief does not list them.
+ROUNDUP_FORMS = (
+    "Ranked bar chart",
+    "Lollipop chart",
+    "Dumbbell chart",
+    "Slope chart",
+    "Stacked 100% bar chart",
+    "Diverging bar chart",
+    "Waterfall chart",
+    "Small multiples",
+    "Heatmap",
+    "Bullet chart",
+    "Waffle chart",
+    "Line chart with annotations",
+)
+
+
+def _roundup_plan(prompt: str) -> dict[str, Any] | None:
+    """A demo plan for a visual roundup ("Top 10 data visualizations"): one section and one exact-form slot per example."""
+    found = re.search(r"This post walks through about (\d+) example (\w+)(?: \(the brief lists: ([^)]*)\))?", prompt)
+    if not found:
+        return None
+    count = int(found.group(1))
+    names = [n.strip() for n in (found.group(3) or "").split(";") if n.strip()] or list(ROUNDUP_FORMS)
+    names = (names * (count // len(names) + 1))[:count]
+    kind = "diagram" if found.group(2) == "diagrams" else "chart"
+    return {
+        "title_options": [
+            f"{count} {found.group(2).title()} Worth Knowing",
+            "The Roundup",
+            "Pick the Right One",
+            "A Field Guide",
+            "Know Your Charts",
+        ],
+        "chosen_title": f"{count} {found.group(2).title()} Worth Knowing",
+        "subtitle": "One example of each, and when it earns its place.",
+        "hook": "Admit to defaulting to the same chart every time.",
+        "sections": [
+            {"heading": name, "key_points": [f"when a {name.lower()} earns its place"], "approx_words": 150, "include_code": False}
+            for name in names
+        ],
+        "closing": "Pick by the question, not by habit.",
+        "joke": "A pie chart of charts people actually need.",
+        "callbacks": [
+            {
+                "kind": "key_concept",
+                "idea": "The question picks the chart.",
+                "introduce_in": -1,
+                "revisit_in": [0],
+                "payoff": "The closing advice is this idea, applied.",
+            }
+        ],
+        "visual_examples": names,
+        "image_slots": [
+            {"slot_id": "hero", "kind": "hero", "section_index": -1, "purpose": "Thumbnail", "brief": "A wall of charts"},
+            *[
+                {
+                    "slot_id": f"img{i + 2}",
+                    "kind": kind,
+                    "section_index": i,
+                    "purpose": f"Show a {name.lower()}",
+                    "brief": f"An example {name.lower()} on data that suits the post",
+                    "form": name,
+                }
+                for i, name in enumerate(names)
+            ],
+            {"slot_id": "meme", "kind": "meme", "section_index": count - 1, "purpose": "Closing laugh", "brief": "Chart meme"},
+        ],
+        "tags": ["Data Visualization", "Charts"],
+    }
+
+
 _BRIEF_RELATIONS = {"diagram": "sequence", "chart": "quantity"}
 
 
@@ -1392,8 +1466,13 @@ def image_briefs_payload(prompt: str) -> dict[str, Any]:
                 "parts": ["Frame it", "Build it", "Check it", "Ship it"],
                 "relation": _BRIEF_RELATIONS.get(kind, "composition"),
                 "anchor": "",
+                "form": form,
             }
-            for slot, kind in re.findall(r"^### `([^`]+)` \(([a-z_]+)\)", prompt, flags=re.MULTILINE)
+            for slot, kind, form in re.findall(
+                r"^### `([^`]+)` \(([a-z_]+)\)\n(?:Planned purpose: .*\n)?(?:Planned brief: .*\n)?(?:Planned form: (.*)\n)?",
+                prompt,
+                flags=re.MULTILINE,
+            )
         ]
     }
 

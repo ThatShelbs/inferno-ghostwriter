@@ -415,6 +415,9 @@ class ProjectImage(SQLModel, table=True):
     builds_on: str = ""
     # The repository figure on show (see repos/): its id in the post's repo source; "" for anything else.
     asset: str = ""
+    # The exact visual this image must be when the text names one ("Lollipop chart", a roundup example; see
+    # writer/roundup.py and images/briefs.py); "" when any picture that serves the text will do.
+    form: str = ""
     # What the last redraw tried (see images/remix.py): the critique, the improvements and the twist, newest tweaks first.
     remix: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))
     # The author's "Edit" instructions since this image's idea was last picked (newest last). While there are any,

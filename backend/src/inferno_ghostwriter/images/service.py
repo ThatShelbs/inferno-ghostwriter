@@ -1470,6 +1470,8 @@ class ImageService:
             cast=art.cast,
             # What the written post needs from this picture, while it still belongs to this brief.
             detail=slot_briefs.detail_for(image.brief_detail, image.prompt),
+            # The exact visual it must be when the text names one (a roundup example).
+            form=slot_briefs.form_of(image.form, slot_briefs.detail_for(image.brief_detail, image.prompt)),
         )
 
     def _upload_base(self, image: ProjectImage) -> bytes | None:
