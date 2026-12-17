@@ -660,6 +660,10 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return body_ideas_payload(prompt)
     if name == "SlideDesign":
         return slide_design_payload(prompt)
+    if name == "CardDesign":
+        from inferno_ghostwriter.images.cards.design import demo_payload as card_payload
+
+        return card_payload(prompt)
     if name == "MemeStagingEdit":
         return meme_staging_edit_payload(prompt)
     if name == "ChartSpec":
