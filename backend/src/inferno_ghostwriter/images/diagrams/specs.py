@@ -15,6 +15,10 @@ LABEL = "A short label, 1-4 words (about 28 characters reads best)."
 NOTE = "Optional one-line note under the label, at most about 70 characters; empty for none."
 HIGHLIGHT = "Index (0-based) of the one item the reader should notice. Always set it; null only when every item is truly equal."
 EDGE = "Optional 1-3 word label for each link, in order (what flows, the trigger, the handoff); empty for none."
+ICON = (
+    "Optional icon name from the icon list (e.g. 'database', 'agent', 'vector_store'), only when it carries meaning a label "
+    "would otherwise need; '' for none. One per item."
+)
 
 Glyph = Literal["bars", "radial", "line", "dots", "donut"]
 
@@ -22,6 +26,7 @@ Glyph = Literal["bars", "radial", "line", "dots", "donut"]
 class Item(BaseModel):
     label: str = Field(description=LABEL)
     note: str = Field(default="", description=NOTE)
+    icon: str = Field(default="", description=ICON)
 
 
 class ValueItem(Item):
@@ -204,6 +209,7 @@ class Funnel(_Diagram):
 class LaneStep(BaseModel):
     label: str = Field(description="What happens in this step, 1-3 words (about 20 characters): the cards are small.")
     lane: int = Field(ge=0, description="Index (0-based) of the lane (who does this step).")
+    icon: str = Field(default="", description=ICON)
 
 
 class Swimlane(_Diagram):
@@ -211,6 +217,86 @@ class Swimlane(_Diagram):
     lanes: list[str] = Field(min_length=2, max_length=4, description="Who acts, one lane each, top to bottom (1-3 words).")
     steps: list[LaneStep] = Field(min_length=3, max_length=6, description="The steps in order; each sits in its actor's lane.")
     highlight: int | None = Field(default=None, description=HIGHLIGHT)
+
+
+REF = "A short id (1-2 words, lowercase, e.g. 'api', 'vector_db') that links use to point here; unique in the diagram."
+
+
+class Component(BaseModel):
+    id: str = Field(description=REF)
+    label: str = Field(description="What this part is, 1-3 words (about 22 characters): 'Vector store', 'Chat API'.")
+    note: str = Field(default="", description="Optional few words under the label (about 40 characters): the tool or its job.")
+    icon: str = Field(default="", description=ICON)
+
+
+class Zone(BaseModel):
+    label: str = Field(description="The zone, 1-3 words: 'Client', 'Your cloud', 'Model provider', 'Data platform'.")
+    note: str = Field(default="", description="Optional few words under the zone's name; empty for none.")
+    components: list[Component] = Field(min_length=1, max_length=5, description="The parts in this zone, top to bottom.")
+
+
+class Link(BaseModel):
+    from_id: str = Field(description="The id of the component the data or request leaves.")
+    to_id: str = Field(description="The id of the component it reaches.")
+    label: str = Field(default="", description="Optional 1-3 words on the link (what moves: 'query', 'top 5 chunks'); empty for none.")
+    dashed: bool = Field(default=False, description="True for an async, optional or background link (drawn dashed).")
+
+
+class Architecture(_Diagram):
+    template: Literal["architecture"] = "architecture"
+    zones: list[Zone] = Field(
+        min_length=2, max_length=4, description="Columns left to right, usually in the order a request travels (2-4 zones)."
+    )
+    links: list[Link] = Field(default_factory=list, max_length=10, description="The connections that matter (at most 10).")
+    highlight_path: list[str] = Field(
+        default_factory=list,
+        description="Component ids, in order, of the one path the reader should follow (drawn in the strong color); empty for none.",
+    )
+
+
+class FlowNode(BaseModel):
+    id: str = Field(description=REF)
+    label: str = Field(description="1-4 words; for a decision, the question: 'Eval passes?'.")
+    shape: Literal["step", "decision", "start", "end"] = Field(
+        default="step", description="'step' a card, 'decision' a diamond (its edges carry the answers), 'start'/'end' pills."
+    )
+    note: str = Field(default="", description="Optional few words under a step's label (about 40 characters); empty for none.")
+    icon: str = Field(default="", description=ICON)
+
+
+class FlowEdge(BaseModel):
+    from_id: str = Field(description="The id of the node the edge leaves.")
+    to_id: str = Field(description="The id of the node it enters (an earlier node makes a loop back).")
+    label: str = Field(default="", description="1-3 words: the answer on a decision's edges ('Yes', 'No', 'Retry'); else usually empty.")
+
+
+class Flowchart(_Diagram):
+    template: Literal["flowchart"] = "flowchart"
+    nodes: list[FlowNode] = Field(min_length=3, max_length=10, description="The nodes, roughly in the order the flow visits them.")
+    edges: list[FlowEdge] = Field(min_length=2, max_length=14, description="The arrows between nodes (at most 14).")
+    highlight: str = Field(default="", description="The id of the one node the post is really about; empty for none.")
+    direction: Literal["auto", "right", "down"] = Field(
+        default="auto", description="'auto' (left to right for short flows, top down for long ones), 'right' or 'down'."
+    )
+
+
+class Actor(BaseModel):
+    label: str = Field(description="Who or what takes part, 1-3 words: 'User', 'Agent', 'Search tool', 'LLM'.")
+    icon: str = Field(default="", description=ICON)
+
+
+class Message(BaseModel):
+    from_id: int | str = Field(description="The sending actor: its index (0-based) or its label.")
+    to_id: int | str = Field(description="The receiving actor: its index (0-based) or its label (the sender itself for a self-call).")
+    label: str = Field(description="What is sent, 1-5 words (about 30 characters): 'search(query)', 'Top 5 chunks'.")
+    reply: bool = Field(default=False, description="True when this answers an earlier message (drawn dashed).")
+
+
+class SequenceDiagram(_Diagram):
+    template: Literal["sequence_diagram"] = "sequence_diagram"
+    actors: list[Actor] = Field(min_length=2, max_length=5, description="The participants, left to right (2-5).")
+    messages: list[Message] = Field(min_length=3, max_length=10, description="The messages in time order, top to bottom (3-10).")
+    highlight: int | None = Field(default=None, description="Index (0-based) of the one message the reader should notice.")
 
 
 DiagramSpec = Annotated[
@@ -228,7 +314,10 @@ DiagramSpec = Annotated[
     | Cycle
     | ComparisonTable
     | Funnel
-    | Swimlane,
+    | Swimlane
+    | Architecture
+    | Flowchart
+    | SequenceDiagram,
     Field(discriminator="template"),
 ]
 DIAGRAM_ADAPTER: TypeAdapter[DiagramSpec] = TypeAdapter(DiagramSpec)
@@ -249,22 +338,30 @@ def parse_diagram(data: object) -> DiagramSpec:
 
 __all__ = [
     "DIAGRAM_ADAPTER",
+    "Actor",
+    "Architecture",
     "Axis",
     "BeforeAfter",
     "Branch",
     "ComparisonTable",
+    "Component",
     "Cycle",
     "DecisionTree",
     "Diagram",
     "DiagramSpec",
     "Event",
+    "FlowEdge",
+    "FlowNode",
+    "Flowchart",
     "Funnel",
     "Glyph",
     "HubSpoke",
     "Item",
     "LaneStep",
     "LayerStack",
+    "Link",
     "Matrix2x2",
+    "Message",
     "NestedRings",
     "Option",
     "Outcome",
@@ -272,6 +369,7 @@ __all__ = [
     "Point",
     "RadialBars",
     "Row",
+    "SequenceDiagram",
     "Side",
     "Stage",
     "Swimlane",
@@ -279,5 +377,6 @@ __all__ = [
     "ValueItem",
     "Venn",
     "WinnerCard",
+    "Zone",
     "parse_diagram",
 ]

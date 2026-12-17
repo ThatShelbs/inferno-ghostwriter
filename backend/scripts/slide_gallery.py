@@ -29,13 +29,13 @@ THUMB = 640
 
 def _icon_sheet() -> slides.SlideSpec:
     names = list(slides.ICONS)
-    per_row = 8
+    per_row = 12
     elements = []
     for k, name in enumerate(names):
         col, row = k % per_row, k // per_row
-        x, y = 40 + col * 142, 40 + row * 142
-        elements.append({"id": f"i{k}", "type": "icon", "x": x + 24, "y": y, "w": 72, "h": 72, "icon": name})
-        label = {"id": f"t{k}", "type": "text", "x": x - 10, "y": y + 82, "w": 140, "h": 30, "text": name, "role": "note"}
+        x, y = 24 + col * 96, 24 + row * 104
+        elements.append({"id": f"i{k}", "type": "icon", "x": x + 20, "y": y, "w": 56, "h": 56, "icon": name})
+        label = {"id": f"t{k}", "type": "text", "x": x - 2, "y": y + 62, "w": 100, "h": 26, "text": name, "role": "note"}
         elements.append({**label, "align": "center"})
     # A sheet, not a slide: more elements than a slide may hold, so it skips the spec's limit.
     return slides.SlideSpec.model_construct(canvas="1:1", elements=[slides.SlideElement.model_validate(e) for e in elements])

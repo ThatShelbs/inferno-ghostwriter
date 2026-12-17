@@ -20,6 +20,7 @@ $template_line
 - **Highlight**: always set `highlight` to the one item the post is really about (the bottleneck, the winner, the step people skip). Code draws it in solid color; without it every item shouts equally.
 - **Takeaway**: write `takeaway`, the one-line point a skimmer should leave with, drawn in a band under the diagram. A full claim of up to about 90 characters ("Most of the time goes into validation, not training"), never a label or a title ("The pipeline").
 - **Edge labels** (pipeline arrows, hub spokes): when what moves between parts matters, add 1-3 words per link ("raw tables", "nightly", "approved model"), in order; skip them when the links say nothing.
+- **Icons**: give every item an `icon` from the icon list (the line icons in the system prompt) or `""` for none: one per item, only when it carries meaning (a database for "Pull the data", a checklist for "Run the evals"). Never the same icon on two items, never an icon that merely decorates; an architecture, flowchart or sequence diagram reads well with icons on its components, steps and actors.
 - **Numbers**: only when the post gives them. Leave `title` empty (the caption carries it).
 
 ## A good fill and a weak one

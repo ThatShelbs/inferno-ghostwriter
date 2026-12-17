@@ -12,7 +12,7 @@ import itertools
 import math
 from collections.abc import Sequence
 
-from inferno_ghostwriter.images.diagrams.board import MARGIN, Board, Box, fmt, pick, pill, style
+from inferno_ghostwriter.images.diagrams.board import MARGIN, Board, Box, fmt, has_icon, pick, pill, style
 from inferno_ghostwriter.images.diagrams.specs import (
     BeforeAfter,
     ComparisonTable,
@@ -204,7 +204,9 @@ def before_after(b: Board, s: BeforeAfter, top: float) -> None:
             ry = y + head + 8 + i * rh
             if i:
                 b.line(x + 30, ry, x + pw - 30, ry, c.track, 2)
-            b.circle(x + 46, ry + rh / 2, 10, c.grey if side is s.before else solid)
+            mark = c.grey if side is s.before else solid
+            if not b.icon(point.icon, (x + 26, ry + rh / 2 - 20, 40, 40), c.solid(c.grey) if side is s.before else solid):
+                b.circle(x + 46, ry + rh / 2, 10, mark)
             if point.note:
                 b.text(
                     (x + 78, ry + 8, tw, rh * 0.44 - 8),
@@ -283,7 +285,9 @@ def cycle(b: Board, s: Cycle, top: float) -> None:
         b.text((cx - core * 0.9, cy - 62, core * 1.8, 124), s.center, style("heavy", c.ink, 40, 1.08))
 
     inner = cw - 52
-    size, label_h = b.fit_many([st.label for st in s.steps], inner, 76, style("bold", c.ink, 30, 1.08))
+    # With icons the labels make room for one in the card's top-right corner; the notes keep the full width below it.
+    label_w = inner - 58 if any(has_icon(st.icon) for st in s.steps) else inner
+    size, label_h = b.fit_many([st.label for st in s.steps], label_w, 76, style("bold", c.ink, 30, 1.08))
     for i, (step, box) in enumerate(zip(s.steps, boxes, strict=True)):
         x, y = box[0], box[1]
         lit = hi == i
@@ -293,9 +297,10 @@ def cycle(b: Board, s: Cycle, top: float) -> None:
         dot = c.card if lit else colors[i]
         b.circle(x + 50, y, 28, dot, stroke=c.bg, stroke_width=6)
         b.text((x + 28, y - 20, 44, 40), str(i + 1), style("heavy", c.solid(colors[i]) if lit else c.on(dot), 27))
-        b.text((x + 26, y + 40, inner, label_h), step.label, style("bold", ink, size, 1.08), align="left", valign="top")
+        b.icon(step.icon, (x + cw - 26 - 46, y + 22, 46, 46), ink if lit else c.solid(colors[i]))
+        b.text((x + 26, y + 40, label_w, label_h), step.label, style("bold", ink, size, 1.08), align="left", valign="top")
         if step.note:
-            ny = y + 40 + label_h + 8
+            ny = max(y + 40 + label_h + 8, y + 74 if label_w < inner else 0)
             b.text(
                 (x + 26, ny, inner, y + ch - 16 - ny),
                 step.note,
@@ -473,7 +478,8 @@ def swimlane(b: Board, s: Swimlane, top: float) -> None:
     y0 = top + 8
     head = 186.0
     colw = (w - head - 12) / n
-    cardw, cardh = min(colw - 44, 260.0), 104.0
+    iconned = any(has_icon(st.icon) for st in s.steps)
+    cardw, cardh = min(colw - 44, 260.0), 124.0 if iconned else 104.0
     lane_cols = c.seq(lanes)
     for i, name in enumerate(s.lanes):
         ly = y0 + i * _LANE_H
@@ -502,7 +508,12 @@ def swimlane(b: Board, s: Swimlane, top: float) -> None:
         dot = c.card if lit else (c.solid(col) if not c.dark else col)
         b.circle(x + 4, y + 4, 19, dot, stroke=c.tint(col, 0.9 if not c.dark else 0.82), stroke_width=4)
         b.text((x - 12, y - 10, 32, 28), str(i + 1), style("heavy", c.on(dot) if not lit else c.solid(col), 19))
-        b.text((x + 18, y + 12, cardw - 36, cardh - 24), step.label, style("bold", c.on(fill) if lit else c.ink, 25, 1.1), group="steps")
+        ink = c.on(fill) if lit else c.ink
+        if iconned:  # the icon on top, centred, the label under it
+            b.icon(step.icon, (sx - 19, y + 12, 38, 38), ink if lit else (c.solid(col) if not c.dark else col))
+            b.text((x + 18, y + 54, cardw - 36, cardh - 62), step.label, style("bold", ink, 25, 1.1), group="steps")
+        else:
+            b.text((x + 18, y + 12, cardw - 36, cardh - 24), step.label, style("bold", ink, 25, 1.1), group="steps")
 
 
 # -- list layout (pipeline, timeline) ---------------------------------------------------------------------------------
@@ -534,6 +545,7 @@ def _rows(
     edges: Sequence[str],
     *,
     marker_w: float,
+    icons: Sequence[str] = (),
 ) -> None:
     """Rows down a rail: a marker (a step number or a date) on the rail, then a wide card with the label and its note."""
     c = b.colors
@@ -547,7 +559,8 @@ def _rows(
     centres = [y0 + i * (_LIST_ROW + gap) + _LIST_ROW / 2 for i in range(n)]
     b.line(rail, centres[0], rail, centres[-1], c.track, 8)
     noted = any(note for _, _, note in rows)
-    label_w = min(380.0, w * 0.36) if noted else w - 68
+    shift = 66.0 if any(has_icon(i) for i in icons) else 0.0  # an icon before each label
+    label_w = (min(380.0, w * 0.36) if noted else w - 68) - shift
     size, _ = b.fit_many([label for _, label, _ in rows], label_w, _LIST_ROW - 28, style("bold", c.ink, 32, 1.08))
     for i, (marker, label, note) in enumerate(rows):
         yc, col = centres[i], colors[i]
@@ -564,9 +577,11 @@ def _rows(
         else:
             b.rect((MARGIN, yc - 27, marker_w, 54), col, rx=27, stroke=c.bg, stroke_width=6)
             b.text((MARGIN + 16, yc - 20, marker_w - 32, 40), marker, style("heavy", c.on(col), 26), group="markers")
-        b.text((x + 34, y + 14, label_w, _LIST_ROW - 28), label, style("bold", ink, size, 1.08), align="left")
+        if i < len(icons):
+            b.icon(icons[i], (x + 34, yc - 24, 48, 48), ink if lit else (c.solid(col) if not c.dark else col))
+        b.text((x + 34 + shift, y + 14, label_w, _LIST_ROW - 28), label, style("bold", ink, size, 1.08), align="left")
         if note:
-            nx = x + 34 + label_w + 30
+            nx = x + 34 + shift + label_w + 30
             b.text(
                 (nx, y + 14, x + w - 30 - nx, _LIST_ROW - 28),
                 note,
@@ -584,13 +599,13 @@ def pipeline_list(b: Board, s: Pipeline, top: float) -> None:
     """The steps as a numbered column: one wide row each, with room for a full note."""
     n = len(s.steps)
     rows = [(str(i + 1), st.label, st.note) for i, st in enumerate(s.steps)]
-    _rows(b, top, rows, pick(s.highlight, n), s.edge_labels[: n - 1], marker_w=64)
+    _rows(b, top, rows, pick(s.highlight, n), s.edge_labels[: n - 1], marker_w=64, icons=[st.icon for st in s.steps])
 
 
 def timeline_list(b: Board, s: Timeline, top: float) -> None:
     """The events as a dated column: each date on the rail, its event and note beside it."""
     rows = [(ev.when, ev.label, ev.note) for ev in s.events]
-    _rows(b, top, rows, pick(s.highlight, len(rows)), (), marker_w=176)
+    _rows(b, top, rows, pick(s.highlight, len(rows)), (), marker_w=176, icons=[ev.icon for ev in s.events])
 
 
 __all__ = [

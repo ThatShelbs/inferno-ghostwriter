@@ -147,7 +147,7 @@ The planner writes each image's brief before the text exists, so the brief is a 
 | --- | --- |
 | `claim` | The one thing a reader should understand from the picture alone, as a full sentence that states a point |
 | `parts` | The 2-8 named things the picture must show, in the post's own words and order |
-| `relation` | How the parts relate: `sequence`, `hierarchy`, `comparison`, `cause`, `decision`, `cycle`, `tradeoff`, `composition` or `quantity` |
+| `relation` | How the parts relate: `sequence`, `hierarchy`, `comparison`, `cause`, `decision`, `cycle`, `tradeoff`, `composition`, `quantity`, `system` (components and how data or requests move between them) or `interaction` (who calls whom, in order) |
 | `anchor` | The passage it serves, copied from the post (a made-up one is dropped, like a pitch's anchor) |
 
 It is stored on `ProjectImage.brief_detail` with the brief it was read for, so a brief the author rewrites later is never contradicted by an old claim (`briefs.detail_for`). The call never fails a post: on an error the planned briefs stand, as before. *Add image* gets the same fields from its own placement call (no extra call). The opening image, the closing meme and Real-data charts have their own rooms and get none.
@@ -181,10 +181,15 @@ Every step of the room then works from it:
 | `cycle` | cycle | 3-6 steps around a ring, what the loop is in the middle |
 | `funnel` | quantity, sequence | 3-6 stages, with or without numbers (with numbers: the share kept at each stage, the biggest drop called out) |
 | `radial_bars` | quantity | 3-7 values |
+| `architecture` | system | 2-4 zones left to right, 1-5 components each, up to 10 links; a `highlight_path` of component ids is drawn solid and numbered |
+| `flowchart` | sequence, decision, cycle | 3-10 nodes (`step`, `decision`, `start`, `end`) and up to 14 edges; loops run around the outside; left to right up to five layers, else top down (the other direction is a free second layout) |
+| `sequence_diagram` | interaction | 2-5 actors with lifelines, 3-10 numbered messages top to bottom (actors by index or label); replies dashed, a message to itself a small loop |
 
-`decision_tree`, `before_after`, `cycle`, `comparison_table`, `funnel` and `swimlane` live in `images/diagrams/flows.py` with the list layouts; the first nine are in `templates.py`, which also holds the catalog. A board is 1400 px wide; a template whose height follows its content (a table's rows, a swimlane's lanes, a list's steps, a tree with a second question) says so through `Template.height_of`, read with `Template.height_for(spec)`. `Template.fits` names the relations a template shows, and the menu Claude reads prints them (`Shows: ...`).
+`decision_tree`, `before_after`, `cycle`, `comparison_table`, `funnel` and `swimlane` live in `images/diagrams/flows.py` with the list layouts; `architecture`, `flowchart` and `sequence_diagram` (laid out in code: zones and elbow connectors, longest-path layers with barycentre ordering, lifelines) live in `images/diagrams/systems.py`, whose `*_layout` functions are pure and tested; the first nine are in `templates.py`, which also holds the catalog. A board is 1400 px wide; a template whose height follows its content (a table's rows, a swimlane's lanes, a list's steps, a tree with a second question) says so through `Template.height_of`, read with `Template.height_for(spec)`. `Template.fits` names the relations a template shows, and the menu Claude reads prints them (`Shows: ...`).
 
 Each template's catalog entry says when to use it and what it looks like (`Template.looks`), and the prompt asks for a rich fill: 4-6 items with parallel labels and a specific note each, a `highlight` always set, and a one-line `takeaway` (a full claim, not a label), with worked good and weak fills. Two optional fields draw more: `takeaway` grows the board by `TAKEAWAY_H` and sits under the drawing in a tinted band (`board.takeaway_band`), and `edge_labels` put words on a pipeline's arrows or a hub's spokes (what moves, how often). Everything is fitted with Pillow like the rest of the text.
+
+**Icons.** Items, steps, spokes, layers, lane steps, events, components, flowchart nodes and actors take an optional `icon`: a name from the slide icon set (`images/slides/icons.py`, about 130 generic line icons on a 24 px grid; no brand marks, creatures or faces), drawn with `Board.icon(name, box, color)`. An unknown name is skipped, and an item with no icon is drawn exactly as before. Look at the set with `scripts/slide_gallery.py --icons`.
 
 ### Slides: images designed like a presentation slide
 

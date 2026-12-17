@@ -34,7 +34,9 @@ from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
 
-Relation = Literal["sequence", "hierarchy", "comparison", "cause", "decision", "cycle", "tradeoff", "composition", "quantity"]
+Relation = Literal[
+    "sequence", "hierarchy", "comparison", "cause", "decision", "cycle", "tradeoff", "composition", "quantity", "system", "interaction"
+]
 RELATIONS: tuple[str, ...] = get_args(Relation)
 
 RELATION_HINTS: dict[str, str] = {
@@ -47,20 +49,24 @@ RELATION_HINTS: dict[str, str] = {
     "tradeoff": "two forces pulling against each other (more of one costs the other)",
     "composition": "the parts that make up one whole, or what several things share",
     "quantity": "amounts, shares or scores compared by size",
+    "system": "components and how data or requests move between them",
+    "interaction": "who calls whom, in what order: a request passing between people, services, agents and tools",
 }
 
 # The code-drawn diagram templates that fit each relation, best first (``images/diagrams``). The pitch room is told
 # these, a diagram idea with no template takes the first one free, and a slot drawn straight from its brief uses it.
 RELATION_TEMPLATES: dict[str, tuple[str, ...]] = {
-    "sequence": ("pipeline", "timeline", "swimlane"),
+    "sequence": ("pipeline", "timeline", "swimlane", "flowchart"),
     "hierarchy": ("layer_stack", "nested_rings"),
     "comparison": ("comparison_table", "before_after", "winner_card"),
     "cause": ("pipeline", "before_after"),
-    "decision": ("decision_tree", "matrix_2x2"),
-    "cycle": ("cycle",),
+    "decision": ("decision_tree", "matrix_2x2", "flowchart"),
+    "cycle": ("cycle", "flowchart"),
     "tradeoff": ("matrix_2x2", "before_after"),
     "composition": ("hub_spoke", "venn", "nested_rings"),
     "quantity": ("radial_bars", "funnel"),
+    "system": ("architecture", "hub_spoke", "layer_stack"),
+    "interaction": ("sequence_diagram", "swimlane"),
 }
 
 MAX_PARTS = 8
