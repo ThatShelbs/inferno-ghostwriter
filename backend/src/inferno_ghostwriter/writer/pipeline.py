@@ -897,6 +897,9 @@ async def _generate(
     may_be_meme = any(s.kind == "hero" for s in slots) and images.opening_may_be_meme(project.id, persona)
     try:
         await draw_images(jobs, make, opener_may_be_meme=may_be_meme, on_ready=ready, after=after)
+    except BaseException:
+        body_ready.cancel()  # a failed or cancelled run does not wait for (or pay for) the briefs call
+        raise
     finally:
         await asyncio.gather(body_ready, return_exceptions=True)  # never left running (a post with no body image)
     _save(engine, project.id, status="ready")

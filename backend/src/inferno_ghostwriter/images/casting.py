@@ -66,7 +66,13 @@ def _roll(seed: str) -> float:
 
 # Words that take a kind away ("remove the human", "no robots", "instead of a dog"), and words that ask for one again
 # between such a word and the kind ("no robots, make it a human").
-_NEGATION = re.compile(r"\b(no|not|without|remove|removing|removed|drop|delete|lose|instead\s+of|rather\s+than|get\s+rid\s+of)\b", re.I)
+_NEGATION = re.compile(
+    r"\b(no|not|never|avoid|without|remove|removing|removed|drop|delete|lose|instead\s+of|rather\s+than|get\s+rid\s+of)\b"
+    r"|\b(don't|dont|do\s+not|doesn't|shouldn't|stop)\b",
+    re.I,
+)
+# A new clause after a negation ("no robots, make it a human"): only then can it ask for a kind again.
+_CLAUSE = re.compile(r",|;|\bbut\b|\binstead\b|\bjust\b", re.I)
 _ASKING = re.compile(r"\b(make|turn|into|do|use|want|draw|as|be|with|add|keep)\b", re.I)
 _SENTENCE_END = re.compile(r"[.!?;\n]")
 # An edit often quotes the picture's own words ("people who like pie charts"), so a kind counts from an edit only in a
@@ -90,7 +96,9 @@ def asked_in(text: str, words: tuple[tuple[str, re.Pattern[str]], ...], *, cue: 
                 continue
             before = text[start : match.start()]
             negations = list(_NEGATION.finditer(before))
-            if negations and not _ASKING.search(before[negations[-1].end() :]):
+            after = before[negations[-1].end() :] if negations else ""
+            clause = _CLAUSE.search(after)
+            if negations and not (clause and _ASKING.search(after[clause.end() :])):
                 continue
             if match.start() > best[0]:
                 best = (match.start(), kind)

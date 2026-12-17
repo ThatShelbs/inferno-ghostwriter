@@ -194,10 +194,12 @@ async def gather_with_grace[CandidateT](
             done, pending = await asyncio.wait(pending, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
             if not done:
                 break  # the grace ran out
-            for task in done:
-                if task.exception() is not None:
-                    raise task.exception()  # type: ignore[misc]
-            if deadline is None and any(t.result() is not None for t in done):
+            # Every finished task's exception is read (no "never retrieved" warnings); a candidate that was cancelled
+            # from inside counts as not drawn, like one that could not be drawn.
+            failures = [e for t in done if not t.cancelled() and (e := t.exception()) is not None]
+            if failures:
+                raise failures[0]
+            if deadline is None and any(not t.cancelled() and t.result() is not None for t in done):
                 deadline = loop.time() + wait
     finally:
         for task in pending:

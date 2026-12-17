@@ -53,6 +53,7 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 | 7 | 8 | 7 | 7.5 | 7 | 8 | meme room learns the author's kept vs passed-over formats, says so on the card |
 | 8 | 8 | 7 | 7.5 | 7 | 8 | free line-through-label chart check with one targeted repair; per-action size report |
 | 9 | 8 | 7 | 7.5 | 7 | 8.5 | exact chart check (Pareto now caught), leader lines exempt, round 8 claim corrected |
+| 10 | 8 | 7 | 7.5 | 7 | 8.5 | five review fixes; pre-existing e2e failure confirmed on the base commit |
 
 ## Rejected / parked ideas
 
@@ -459,3 +460,103 @@ Generic families (comic strips, caption, chat thread) are shown a lot and rarely
 **Scores after round 9**: quality 8, UX 7, speed 7.5, cost 7, reliability 8.5.
 
 **Next round (10, final)**: consolidate. Re-measure the baseline numbers end to end, review the whole diff for regressions and leftover complexity, then the final report.
+
+### Round 10: independent review, fixes, and the open question settled
+
+**Evidence**
+- An independent reviewer (a separate agent given the diff `1d53c2b..HEAD`, not my reasoning) reported five issues; each was reproduced or read before fixing:
+  1. `casting.asked_in` did not know "don't", "never" or "avoid", and the asking verb after it ("Don't **make** it a dog") lifted the negation: reproduced, "Don't make it a dog" → `dog`, "Never turn it into a robot" → `robot`, "Avoid a dog character" → `dog`. Since edits now stick (round 2), that would have forced the unwanted cast on every redraw. **The most serious bug of the loop, introduced in round 2.**
+  2. `image text sync` was in the round-3 limit fallback, so a Claude limit could send the author's own sentences to ChatGPT/Gemini, against "writing stays on Claude".
+  3. The reused AI-detection judge (round 1) checked only the judge flags that survived the report's dedupe and 20-flag cap.
+  4. When the image phase failed or was cancelled, the post still waited for the `image briefs` call (round 1).
+  5. `gather_with_grace` (round 6) left other failed tasks' exceptions unread and let a candidate cancelled from inside cancel the room.
+- The round-5 e2e failure ("5 of 5 in the post" References check): the same Playwright test was run on the base commit `1d53c2b` in a temporary worktree with its own environment. **It fails there at the same assertion** (`smoke.spec.ts:175`), so it was there before this loop and is unrelated to image work.
+- Re-measured (same commands as the baseline): see the final report.
+
+**Ideas (10)**: 1-5 are the review findings above (**all chosen**). 6. Settle the e2e question on the base commit (**done**). 7. Remove the Studio's unused Priorities tab: left for the owner (round 9). 8. A house chart axis theme: still parked. 9. Decay in the meme taste record: parked until a persona has more memes. 10. Lower `PAINT_EFFORT` for faster paintings: parked, needs paid quality runs.
+
+**Implemented**
+- `casting`: `_NEGATION` adds never, avoid, don't/do not/doesn't/shouldn't, stop; a negation is lifted only by an asking verb in a **new clause** (`_CLAUSE`: comma, semicolon, but, instead, just). Tests: the three reviewer phrasings ask for nothing; "No robots, make it a human" and "Make it a human instead of a robot" still ask for a person.
+- `router.IMAGE_TEXT_TASKS` = image briefs, image description only; the text sync stays with Claude (test asserts it raises the limit). Docs updated.
+- `detector.report` stores `judge_flagged` (the judge's whole list); `_judge_still_holds` requires every one still in the post and never reuses a report without the field (tests: a hidden-and-rewritten judge flag, and an old report, both mean judging again).
+- `pipeline`: cancel `body_ready` when `draw_images` raises or is cancelled, then await it.
+- `gather_with_grace`: reads every finished task's exception; a candidate cancelled from inside is None (test).
+
+**Validation**: full backend suite 1858 passed, 4 skipped (16m37s); ruff, mypy clean; frontend 41 files, 234 tests passed, typecheck and oxlint clean. Playwright on the base commit: the References check fails there too (pre-existing).
+
+---
+
+## Final report
+
+### What changed, round by round
+
+| round | change | kind |
+|---|---|---|
+| 1 | Reuse the last AI-detection blind test (and the no-own-posts judge) when an image's text sync leaves the judged passages intact | cost, speed |
+| 1 | Opening image and closing meme start drawing while `image briefs` runs | speed |
+| 1 | Clicking a picture opens it full size; *View full size* left the More menu | UX, removal |
+| 2 | An edit that recasts ("make it a human") keeps its cast on later redraws (with negation and a cast cue; fixed further in round 10) | quality |
+| 2 | Words in double quotes in an Edit of a painting are lettered exactly (examples skipped) | quality |
+| 2 | *Next idea* left the More menu (the Ideas board has it) | UX, removal |
+| 3 | At a Claude usage limit, image work finishes on a signed-in ChatGPT/Gemini (never what you routed to Claude; never your prose, round 10) | reliability |
+| 3 | A body image whose candidates fail tries its other ideas before erroring; a limit is reported as a limit | reliability |
+| 4 | Finalist/version labels say what you got ("· painted by ChatGPT"; "drawn by code (ChatGPT could not paint it)"), never the judge's internal tags | UX, honesty |
+| 4 | `usage_report --actions` measures opener and meme actions | measurement |
+| 5 | Redraw options: steer, Who makes it, Critique first up front; Experiment pins, Shape, Style reference, Freeform, Colors, Compare under one **More options** that opens itself when something is set | UX, simplification |
+| 5 | "Reads as" moved into *About this image*; lightbox title is just the caption | UX, simplification |
+| 6 | Five images drawn at once (was three) | speed |
+| 6 | A room of painted candidates waits only 120 s for stragglers once one is drawn | speed |
+| 7 | The meme room learns which formats each author keeps or passes over (pitch note, ±ranking nudge, said on the card) | quality, relevance |
+| 8 | Free check for a chart line running through its own labels, with one targeted repair; chart rule "label a line once, at its end" | quality |
+| 8 | `usage_report --actions` prints prompt kB, system kB and pictures per action | measurement |
+| 9 | Exact segment clipping (catches the author's Pareto chart), callout leaders exempt | quality, precision |
+| 10 | Five review fixes (cast negation, prose stays on Claude, judge reuse, briefs cancel, grace edge cases) | reliability |
+
+Backend tests grew from 1,844 to 1,858 passing (4 skipped, unchanged), frontend from 233 to 234, with a new or updated test for every behaviour above. Final state: backend 1858 passed, ruff and mypy clean; frontend 234 passed, typecheck and oxlint clean.
+
+### Measured before and after (free demo measurements unless noted)
+
+| measure | before (1d53c2b) | after | source |
+|---|---|---|---|
+| Image calls in a row for one post (sequential depth) | 7 | 6 | `usage_report.py` |
+| Image calls per demo post | 20 | 20 | `usage_report.py` (no calls added) |
+| Replace (upload) | 3 calls | 2 | `--actions` |
+| Edit an upload / Redraw an upload / Replace again | 3 / 3 / 3 | 2 / 2 / 2 | `--actions` |
+| Finalist pick | 2 calls | 1 | `--actions` |
+| Another format | 3 calls | 2 | `--actions` |
+| Images drawn at once | 3 | 5 | code; modelled image phase for a real 15-image post: 840 s → 480 s (a model, not a measurement) |
+| Freehand charts with a line through a label (author's 27) | 5 found, never checked | caught and repaired once | `chart_lint` on the history |
+| More menu items (most) | up to 17 | up to 15 | `ImageCard.tsx` |
+| Redraw options control groups shown by default | 9 (one of them a closed disclosure) | 3 (steer, Who makes it, Critique first) + one closed *More options* | `RedrawDialog.tsx` |
+
+Evidence used throughout came from a read-only local copy of the author's own database (263 images, 29 posts; nothing sent anywhere): openers needed 6.0 author actions before GPT painting and 3.5 after; memes 5.4 → 3.1; Shape, style reference and own colours were never used; a three-panel comic meme was shown in 12 memes and kept in 1.
+
+### Removed or simplified
+- *View full size* and *Next idea* out of the More menu (the picture and the Ideas board do them).
+- Redraw options: six rarely used controls folded into one section; "On show: reads as" and the duplicated lightbox credit moved or removed.
+- Judge-facing labels no longer leak into the author's version list.
+- No settings added; the limit fallback needs none.
+
+### Remaining weaknesses and technical debt
+- **No paid validation.** Picture quality changes (lettering rule, chart repairs, meme taste, straggler cut) are unit-tested and checked on real history, but their effect on real pictures needs a paid `evals/image_quality.py --yes` run.
+- The cast and quote parsers are English regexes tuned on 84 real edits; unusual phrasings will slip.
+- Concurrency 5 raises peak Claude API load; protection is retries and the fallback, not a hard cap.
+- The meme taste record can freeze (passed-over formats are shown less); no decay yet.
+- The chart check estimates text width (0.56 em) and misses marks it cannot place; it errs toward missing.
+- The e2e References check fails on the base commit too: a pre-existing text-pipeline issue outside this loop.
+- Image studio's Priorities were never used in this history; whether to keep the tab is the owner's call.
+- The demo FakeLLM cannot measure picture quality or variety (`--mix` draws the same template every time).
+
+### Greatest user impact
+1. Recasting edits that stick (and, after the round-10 fix, "don't" edits that do not backfire): the most common repeated edit in the history.
+2. The meme room learning each author's kept formats: memes were the second most iterated image.
+3. Images that survive a Claude usage limit: 3 of the 5 failed images in the history.
+4. Five images at once plus the straggler grace: posts with many images took 9-23 minutes for their pictures.
+5. A calmer Redraw options and card.
+
+### Recommended next steps
+1. Run `uv run python evals/image_quality.py --yes` (paid) before and after this branch on a few posts to measure the quality changes for real.
+2. Watch the author's next posts: kept-first-draft rates for memes and charts (the history scripts in this loop can be rerun).
+3. Decide on Image studio's Priorities (keep, fold, or remove).
+4. Fix the pre-existing References e2e failure ("9 of 9" vs "5 of 5").
+5. Consider a per-connection cap on concurrent Claude API image calls if API users report rate limits.

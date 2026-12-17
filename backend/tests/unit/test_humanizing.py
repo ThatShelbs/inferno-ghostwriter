@@ -210,6 +210,18 @@ def test_the_claude_judge_is_reused_only_for_a_near_identical_post(tmp_path: Pat
     )
     assert again["judge_score"] == first["judge_score"] and any(f["source"] == "judge" for f in again["flagged"])
     assert llm.tasks() == []
+    # Reuse checks the judge's whole list, not the report's deduped one: a judged passage filed under another source
+    # and then rewritten means judging again.
+    hidden = {**first, "flagged": [f for f in first["flagged"] if f["source"] != "judge"]}
+    rewritten = post.replace("Your readers will thank you.", "Readers notice.") + "\n\nOne more."
+    llm.calls.clear()
+    asyncio.run(analyze(llm=llm, settings=settings, markdown=rewritten, voice_profile="", profile=none, detector=None, previous=hidden))
+    assert llm.tasks() == ["ai detection"]
+    old = {k: v for k, v in first.items() if k != "judge_flagged"}  # a report from before the field: never reused
+    llm.calls.clear()
+    asyncio.run(analyze(llm=llm, settings=settings, markdown=post, voice_profile="", profile=none, detector=None, previous=old))
+    assert llm.tasks() == ["ai detection"]
+    llm.calls.clear()
     asyncio.run(
         analyze(llm=llm, settings=settings, markdown=DRAFT + "\n\n" + DRAFT, voice_profile="", profile=none, detector=None, previous=first)
     )

@@ -78,8 +78,10 @@ async def test_image_work_finishes_on_a_signed_in_model_when_claude_hits_its_lim
     request = dict(system=[], prompt="Example", schema=Answer, effort="medium")
     # No fallback list is set: signing in to ChatGPT for images is enough.
     assert not settings.secondary.fallback
-    for task in ("image briefs", "image text sync"):
+    for task in ("image briefs", "image description"):
         assert await router.structured(task=task, **request) == Answer(word="example")
+    with pytest.raises(LLMLimitError):  # the text sync rewrites the author's sentences: writing stays on Claude
+        await router.structured(task="image text sync", **request)
     # Hand-drawn SVG stays with Claude on Auto, but under a limit another model draws rather than nothing.
     assert await router.structured(task="illustration image design", **request) == Answer(word="example")
     with pytest.raises(LLMLimitError):  # the author routed designs to Claude: no other model takes them

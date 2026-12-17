@@ -140,3 +140,16 @@ async def test_the_scheduler_draws_five_images_at_once() -> None:
 
     await draw_images([ImageJob(i, "diagram", f"img{i}") for i in range(8)], draw, opener_may_be_meme=False)
     assert schedule.CONCURRENCY == 5 and peak == 5
+
+
+async def test_a_candidate_cancelled_from_inside_counts_as_not_drawn() -> None:
+    from inferno_ghostwriter.images.base import gather_with_grace
+
+    async def gives_up() -> str | None:
+        raise asyncio.CancelledError
+
+    async def draws() -> str | None:
+        await asyncio.sleep(0.01)
+        return "ok"
+
+    assert await gather_with_grace([gives_up(), draws()], grace=0.1) == [None, "ok"]

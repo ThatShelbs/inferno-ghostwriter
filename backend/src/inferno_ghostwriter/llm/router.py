@@ -46,8 +46,9 @@ FALLBACK_TASKS = {
 
 
 ImageCategory = Literal["pitch", "design", "svg", "judge"]
-# Image work that is plain text (no picture designed): on a Claude limit it follows the pitch routing.
-IMAGE_TEXT_TASKS: dict[str, ImageCategory] = {"image briefs": "pitch", "image text sync": "pitch", "image description": "judge"}
+# Image work that is plain text but not the author's prose: on a Claude limit it follows the pitch or judge routing.
+# The text sync after a picture change rewrites the post's own sentences, so it stays with Claude like all writing.
+IMAGE_TEXT_TASKS: dict[str, ImageCategory] = {"image briefs": "pitch", "image description": "judge"}
 # Who finishes image work when Claude hits its usage limit, in order (see ``RoutingLLM._image_fallback``).
 LIMIT_FALLBACK: tuple[SecondaryProvider, ...] = ("codex", "gemini")
 # What `auto` tries first for each kind of image work, best fit first; Claude is always the last resort.

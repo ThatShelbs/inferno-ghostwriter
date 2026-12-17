@@ -137,6 +137,8 @@ def report(
         "detector_score": detector_score,
         "verdict": judgement.verdict if judgement else _twin_verdict(twin),
         "human_signals": judgement.human_signals if judgement else [],
+        # The judge's own flags, whole: a later small edit may reuse this judgement only while all are still in the post.
+        "judge_flagged": [p.model_dump() for p in judgement.flagged_passages] if judgement else None,
         "ai_signals": judgement.ai_signals if judgement else twin_giveaways,
         "signals": [s.as_dict() for s in scan_result.signals],
         "texture": texture.as_dict() if texture else None,
@@ -162,8 +164,10 @@ def _judge_still_holds(previous: dict[str, Any] | None, markdown: str, word_coun
     before = int(previous.get("word_count") or 0)
     if not before or abs(word_count - before) > max(5, before * JUDGE_REUSE_DRIFT):
         return None
-    flagged = [f for f in previous.get("flagged") or [] if isinstance(f, dict) and f.get("source") == "judge"]
-    if not all(str(f.get("quote") or "") in markdown for f in flagged):
+    # Every passage the judge flagged (``judge_flagged``: the whole list, before the report's dedupe and cap); a report
+    # from before that field existed is judged again.
+    flagged = previous.get("judge_flagged")
+    if not isinstance(flagged, list) or not all(isinstance(f, dict) and str(f.get("quote") or "") in markdown for f in flagged):
         return None
     try:
         return AIDetectionJudgement(

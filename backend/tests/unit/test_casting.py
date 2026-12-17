@@ -166,6 +166,11 @@ def test_an_edit_that_recasts_keeps_holding_and_quoted_words_do_not_count() -> N
         "Remove the human completely, including the human hand, ensure the viz match the article": "",
         "Have a human score something by hand. Have the LLM Judge something.": "",
         "Make it more funny, like people who like pie charts 49%": "",
+        # A "don't" rules the kind out and asks for nothing (found in the round 10 review).
+        "Don't make it a dog": "",
+        "Never turn it into a robot": "",
+        "Avoid a dog character": "",
+        "Make it a human instead of a robot": "person",
     }
     for edit, kind in asks.items():
         assert casting.requested_kind(edits=[edit], painted=True) == kind, edit
