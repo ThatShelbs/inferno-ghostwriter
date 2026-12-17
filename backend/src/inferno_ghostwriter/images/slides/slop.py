@@ -30,6 +30,9 @@ ROLE_WORDS = {"headline": 12, "number": 3, "label": 6, "body": 16, "note": 12}
 MAX_COVER = 0.52
 # Nothing closer to an edge than this share of the canvas's shorter side.
 MARGIN = 0.04
+# Named layouts (``slides/archetypes.py``) whose code placement guarantees size variety and air: for them the
+# identical-card and coverage checks are skipped; every other check still applies.
+SIZED_LAYOUTS = frozenset({"key_points", "stat_trio", "roadmap", "icon_row"})
 
 # Emoji and pictographs (typographic arrows such as "→" stay: they are words' punctuation on a slide).
 _EMOJI = re.compile("[\U0001f000-\U0001faff☀-➿⭐️]")
@@ -171,9 +174,11 @@ def _uniform_cards(spec: SlideSpec) -> bool:
     return False
 
 
-def problems(spec: SlideSpec, laid: Laid, *, kind: str = "diagram", post: str = "", strict: bool = True) -> list[str]:
+def problems(spec: SlideSpec, laid: Laid, *, kind: str = "diagram", post: str = "", strict: bool = True, archetype: str = "") -> list[str]:
     """What the designer must fix, one line each ([] = good to judge). ``post`` is the post's text: a word the author
-    uses there is theirs, not a buzzword."""
+    uses there is theirs, not a buzzword. ``archetype`` names the layout the slide was placed by (``archetypes.LAYOUTS``;
+    '' = free placement): one in ``SIZED_LAYOUTS`` skips the identical-card and coverage checks."""
+    sized = archetype in SIZED_LAYOUTS
     found: list[str] = []
     width, height = size_of(spec)
     texts = _texts(spec)
@@ -234,7 +239,7 @@ def problems(spec: SlideSpec, laid: Laid, *, kind: str = "diagram", post: str = 
         found.append("Too many focus elements: mark the one thing the reader should see first (two at most).")
     if not any(e.focus for e in spec.elements) and len(drawn) >= 4:
         found.append("Nothing is the focus: set `focus` on the one element the reader should see first.")
-    cover = _coverage(spec)
+    cover = 0.0 if sized else _coverage(spec)
     if cover > MAX_COVER:
         found.append(
             f"Shapes and words cover {cover:.0%} of the slide; keep it under {MAX_COVER:.0%}: fewer or smaller elements, more empty space."
@@ -243,6 +248,6 @@ def problems(spec: SlideSpec, laid: Laid, *, kind: str = "diagram", post: str = 
     crowded = [e.id for e in drawn if e.x < margin or e.y < margin or e.x + e.w > width - margin or e.y + e.h > height - margin]
     if crowded:
         found.append(f"{', '.join(f'`{i}`' for i in crowded[:4])} sit too close to the edge: keep {margin:.0f}px clear all round.")
-    if _uniform_cards(spec):
+    if not sized and _uniform_cards(spec):
         found.append("Four or more identical cards full of text: a template look. Vary size by importance, or show fewer.")
     return list(dict.fromkeys(found))[:10]
