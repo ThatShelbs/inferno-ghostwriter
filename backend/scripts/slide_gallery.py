@@ -2,6 +2,7 @@
 
     uv run python scripts/slide_gallery.py                    # every sample in two schemes, plus .pptx files
     uv run python scripts/slide_gallery.py --icons            # plus a sheet of every icon
+    uv run python scripts/slide_gallery.py --layouts --canvases 16:9 1:1 4:5   # only the named layouts, on these canvases
     uv run python scripts/slide_gallery.py --schemes inferno:white magma:near_black
     uv run python scripts/slide_gallery.py --spec my_slide.json   # check and draw one slide spec of your own
 
@@ -21,7 +22,7 @@ from PIL import Image, ImageDraw
 from inferno_ghostwriter.images import slides
 from inferno_ghostwriter.images.memes.text import load_font
 from inferno_ghostwriter.images.palettes import from_id
-from inferno_ghostwriter.images.slides.samples import SAMPLES, sample
+from inferno_ghostwriter.images.slides.samples import LAYOUT_SAMPLES, SAMPLES, kind_of, layout_of, sample
 
 ROOT = Path(__file__).resolve().parents[2]
 THUMB = 640
@@ -29,13 +30,13 @@ THUMB = 640
 
 def _icon_sheet() -> slides.SlideSpec:
     names = list(slides.ICONS)
-    per_row = 8
+    per_row = 12
     elements = []
     for k, name in enumerate(names):
         col, row = k % per_row, k // per_row
-        x, y = 40 + col * 142, 40 + row * 142
-        elements.append({"id": f"i{k}", "type": "icon", "x": x + 24, "y": y, "w": 72, "h": 72, "icon": name})
-        label = {"id": f"t{k}", "type": "text", "x": x - 10, "y": y + 82, "w": 140, "h": 30, "text": name, "role": "note"}
+        x, y = 24 + col * 96, 24 + row * 104
+        elements.append({"id": f"i{k}", "type": "icon", "x": x + 20, "y": y, "w": 56, "h": 56, "icon": name})
+        label = {"id": f"t{k}", "type": "text", "x": x - 2, "y": y + 62, "w": 100, "h": 26, "text": name, "role": "note"}
         elements.append({**label, "align": "center"})
     # A sheet, not a slide: more elements than a slide may hold, so it skips the spec's limit.
     return slides.SlideSpec.model_construct(canvas="1:1", elements=[slides.SlideElement.model_validate(e) for e in elements])
@@ -46,18 +47,28 @@ def main() -> None:
     parser.add_argument("--schemes", nargs="+", default=["inferno:white", "viridis:near_black"])
     parser.add_argument("--icons", action="store_true", help="also draw a sheet of every icon")
     parser.add_argument("--spec", type=Path, help="a slide spec (JSON) to check and draw instead of the samples")
+    parser.add_argument("--layouts", action="store_true", help="only the named layouts' samples (slides/archetypes.py)")
+    parser.add_argument("--canvases", nargs="+", default=["16:9", "1:1"], help="canvases each layout sample is placed on")
     parser.add_argument("--out", type=Path, default=ROOT / "data" / "slide-gallery")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
-    specs: dict[str, slides.SlideSpec] = {}
+    specs: dict[str, tuple[str, slides.SlideSpec]] = {}
     if args.spec:
         data = json.loads(args.spec.read_text(encoding="utf-8"))
-        specs[args.spec.stem] = slides.SlideSpec.model_validate(data.get("slide", data))
+        specs[args.spec.stem] = ("", slides.SlideSpec.model_validate(data.get("slide", data)))
     else:
-        specs.update({name: sample(name) for name in SAMPLES})
+        for name in SAMPLES:
+            if name in LAYOUT_SAMPLES:
+                for canvas in dict.fromkeys(args.canvases):
+                    spec = sample(name, canvas)
+                    if spec.canvas == canvas:  # a layout that does not take this canvas is shown on its own once
+                        specs[f"{name}-{canvas.replace(':', 'x')}"] = (name, spec)
+                specs.setdefault(f"{name}-{sample(name).canvas.replace(':', 'x')}", (name, sample(name)))
+            elif not args.layouts:
+                specs[name] = (name, sample(name))
     tiles: list[tuple[str, bytes]] = []
-    for name, spec in specs.items():
+    for name, (source, spec) in specs.items():
         cleaned, removed = slides.clean(spec)
         for scheme_id in args.schemes:
             sch = from_id(scheme_id)
@@ -67,7 +78,8 @@ def main() -> None:
             (args.out / f"{stem}.png").write_bytes(png)
             (args.out / f"{stem}.pptx").write_bytes(slides.slide_pptx(slides.layout(cleaned, sch)))
             tiles.append((stem, png))
-        found = slides.problems(cleaned, slides.layout(cleaned, from_id(args.schemes[0])), kind="icon" if name == "icons" else "diagram")
+        laid = slides.layout(cleaned, from_id(args.schemes[0]))
+        found = slides.problems(cleaned, laid, kind=kind_of(source), archetype=layout_of(source))
         print(f"{name}: " + ("clean" if not found and not removed else ""))
         for line in removed:
             print(f"  removed by code: {line}")

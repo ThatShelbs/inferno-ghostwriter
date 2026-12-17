@@ -468,7 +468,26 @@ def experiment_reply(prompt: str) -> str:
     return f"Here is a stacked bar chart of films per genre by rating.\n\n```python\n{code}\n```\n\nThe code is about {len(code.splitlines())} lines."
 
 
+# An illustrative Python chart (images/pychart.py): the names in capitals are set by the app before it runs.
+CHART_CODE = """import matplotlib.pyplot as plt
+
+steps = ["Collect", "Clean", "Model", "Ship"]
+hours = [3, 11, 4, 2]
+fig, ax = plt.subplots(figsize=FIGSIZE, dpi=DPI)
+ax.bar(steps, hours, color=[FOCUS if h == max(hours) else MUTED for h in hours])
+for i, h in enumerate(hours):
+    ax.text(i, h + 0.2, f"{h} h", ha="center", color=INK)
+ax.set_yticks([])
+ax.spines["left"].set_visible(False)
+fig.tight_layout()
+fig.savefig(OUTPUT_PATH, dpi=DPI, facecolor=SURFACE)"""
+DEMO_CHART_ALT = "Bar chart of hours per step: cleaning takes 11 hours, far more than collecting, modeling or shipping."
+
+
 def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) -> dict[str, Any]:
+    # A roundup brief gets its own plan even in the showcase demo, so the demo shows one image per example.
+    if name == "ArticlePlan" and (roundup := _roundup_plan(prompt)) is not None:
+        return roundup
     if is_showcase and (payload := _showcase_payload(name, prompt)) is not None:
         return payload
     if name == "SampleAnalysis":
@@ -559,6 +578,14 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         }
     if name == "HandsOnFix":
         return {"code": experiment_code("matplotlib"), "what_changed": "Loaded the data from the packaged copy."}
+    if name == "ChartCode":
+        return {
+            "code": CHART_CODE,
+            "library": "matplotlib",
+            "form": "bar chart",
+            "alt": DEMO_CHART_ALT,
+            "caption": "Most of the time goes to one step.",
+        }
     if name == "ExampleCode":
         return {
             "code": experiment_code("matplotlib"),
@@ -660,10 +687,20 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return body_ideas_payload(prompt)
     if name == "SlideDesign":
         return slide_design_payload(prompt)
+    if name == "SlideFillDesign":
+        return slide_fill_payload(prompt)
+    if name == "CardDesign":
+        from inferno_ghostwriter.images.cards.design import demo_payload as card_payload
+
+        return card_payload(prompt)
     if name == "MemeStagingEdit":
         return meme_staging_edit_payload(prompt)
     if name == "ChartSpec":
         return {"vega_lite_json": CHART_SPEC, "alt": "Bar chart", "caption": "Accuracy by chart type", "data_is_illustrative": True}
+    if name == "ChartRecipeDesign":
+        from inferno_ghostwriter.images.charts.samples import design_payload
+
+        return design_payload(prompt)
     if name == "PostBrief":
         return {"brief": "Why pie charts mislead\n- angles are hard to compare\n- use sorted bars\n- a tiny matplotlib example"}
     if name == "AIDetectionJudgement":
@@ -1383,11 +1420,84 @@ def sheet_verdict_payload(prompt: str) -> dict[str, Any]:
                 "fidelity": 0,
                 # Asked only when the sheet has a claim; the same for every candidate, so the order stays by score.
                 "concept_fit": 8 if "`concept_fit` 1-10" in prompt else 0,
+                "teaches": 8 if "`teaches` 1-10" in prompt else 0,
                 "fix": "",
             }
             for i in range(max(1, _candidate_count(prompt)))
         ],
         "why": "The clearest picture at a glance.",
+    }
+
+
+# Example chart types a demo roundup walks through when the brief does not list them.
+ROUNDUP_FORMS = (
+    "Ranked bar chart",
+    "Lollipop chart",
+    "Dumbbell chart",
+    "Slope chart",
+    "Stacked 100% bar chart",
+    "Diverging bar chart",
+    "Waterfall chart",
+    "Small multiples",
+    "Heatmap",
+    "Bullet chart",
+    "Waffle chart",
+    "Line chart with annotations",
+)
+
+
+def _roundup_plan(prompt: str) -> dict[str, Any] | None:
+    """A demo plan for a visual roundup ("Top 10 data visualizations"): one section and one exact-form slot per example."""
+    found = re.search(r"This post walks through about (\d+) example (\w+)(?: \(the brief lists: ([^)]*)\))?", prompt)
+    if not found:
+        return None
+    count = int(found.group(1))
+    names = [n.strip() for n in (found.group(3) or "").split(";") if n.strip()] or list(ROUNDUP_FORMS)
+    names = (names * (count // len(names) + 1))[:count]
+    kind = "diagram" if found.group(2) == "diagrams" else "chart"
+    return {
+        "title_options": [
+            f"{count} {found.group(2).title()} Worth Knowing",
+            "The Roundup",
+            "Pick the Right One",
+            "A Field Guide",
+            "Know Your Charts",
+        ],
+        "chosen_title": f"{count} {found.group(2).title()} Worth Knowing",
+        "subtitle": "One example of each, and when it earns its place.",
+        "hook": "Admit to defaulting to the same chart every time.",
+        "sections": [
+            {"heading": name, "key_points": [f"when a {name.lower()} earns its place"], "approx_words": 150, "include_code": False}
+            for name in names
+        ],
+        "closing": "Pick by the question, not by habit.",
+        "joke": "A pie chart of charts people actually need.",
+        "callbacks": [
+            {
+                "kind": "key_concept",
+                "idea": "The question picks the chart.",
+                "introduce_in": -1,
+                "revisit_in": [0],
+                "payoff": "The closing advice is this idea, applied.",
+            }
+        ],
+        "visual_examples": names,
+        "image_slots": [
+            {"slot_id": "hero", "kind": "hero", "section_index": -1, "purpose": "Thumbnail", "brief": "A wall of charts"},
+            *[
+                {
+                    "slot_id": f"img{i + 2}",
+                    "kind": kind,
+                    "section_index": i,
+                    "purpose": f"Show a {name.lower()}",
+                    "brief": f"An example {name.lower()} on data that suits the post",
+                    "form": name,
+                }
+                for i, name in enumerate(names)
+            ],
+            {"slot_id": "meme", "kind": "meme", "section_index": count - 1, "purpose": "Closing laugh", "brief": "Chart meme"},
+        ],
+        "tags": ["Data Visualization", "Charts"],
     }
 
 
@@ -1405,8 +1515,13 @@ def image_briefs_payload(prompt: str) -> dict[str, Any]:
                 "parts": ["Frame it", "Build it", "Check it", "Ship it"],
                 "relation": _BRIEF_RELATIONS.get(kind, "composition"),
                 "anchor": "",
+                "form": form,
             }
-            for slot, kind in re.findall(r"^### `([^`]+)` \(([a-z_]+)\)", prompt, flags=re.MULTILINE)
+            for slot, kind, form in re.findall(
+                r"^### `([^`]+)` \(([a-z_]+)\)\n(?:Planned purpose: .*\n)?(?:Planned brief: .*\n)?(?:Planned form: (.*)\n)?",
+                prompt,
+                flags=re.MULTILINE,
+            )
         ]
     }
 
@@ -1450,6 +1565,16 @@ def slide_design_payload(prompt: str) -> dict[str, Any]:
     name = {"icon": "icons", "chart": "number"}.get(kind.group(1) if kind else "", "flow")
     slide = sample(name, canvas.group(1) if canvas else "")
     return {"slide": slide.model_dump(), "caption": "The idea at a glance"}
+
+
+def slide_fill_payload(prompt: str) -> dict[str, Any]:
+    """A slide from a named layout: the sample fill of the layout the prompt names ("Fill the `roadmap` layout"),
+    else the key-points sample."""
+    from inferno_ghostwriter.images.slides.samples import LAYOUT_SAMPLES
+
+    named = re.search(r"Fill the `([a-z_]+)` layout", prompt)
+    layout = named.group(1) if named and named.group(1) in LAYOUT_SAMPLES else "key_points"
+    return {"fill": LAYOUT_SAMPLES[layout], "caption": "The idea at a glance"}
 
 
 def meme_staging_edit_payload(prompt: str) -> dict[str, Any]:

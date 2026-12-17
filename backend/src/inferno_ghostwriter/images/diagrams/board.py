@@ -259,6 +259,19 @@ class Board:
             self.line(cx - k, cy - k, cx + k, cy + k, mark, w)
             self.line(cx - k, cy + k, cx + k, cy - k, mark, w)
 
+    def icon(self, name: str, box: Box, color: str) -> bool:
+        """A line icon from the slide icon set (``slides/icons.py``) drawn in the largest square centred in ``box``.
+        False (and nothing drawn) for an empty or unknown name."""
+        # Imported here: the slides package imports this module, so a top-level import would be circular.
+        from inferno_ghostwriter.images.slides.icons import icon_group
+
+        if not has_icon(name):
+            return False
+        x, y, w, h = box
+        side = min(w, h)
+        self.add(icon_group(name, x + (w - side) / 2, y + (h - side) / 2, side, color))
+        return True
+
     # -- text --------------------------------------------------------------------------------------------------------
 
     def text(
@@ -358,6 +371,13 @@ def _svg_text(item: _Pending, fitted: Fitted) -> str:
     )
 
 
+def has_icon(name: str) -> bool:
+    """Whether ``name`` is an icon ``Board.icon`` can draw."""
+    from inferno_ghostwriter.images.slides.icons import known  # lazy: the slides package imports this module
+
+    return bool(name) and known(name)
+
+
 def style(font: str, fill: str, size: int, spacing: float = 1.18) -> Style:
     return Style(font, fill, size, line_spacing=spacing)
 
@@ -391,15 +411,22 @@ def pill(
     pad: float = 22,
     font: str = "bold",
     shadow: str = "lift",
+    icon: str = "",
+    icon_color: str = "",
 ) -> Box:
-    """A rounded-full label sized to its text (measured first), centered on (cx, cy). Returns its box."""
+    """A rounded-full label sized to its text (measured first), centered on (cx, cy). Returns its box. ``icon`` (a name
+    from the icon set) is drawn before the words, in ``icon_color`` (default: the text color)."""
     s = style(font, color, size)
     h = round(size * 1.9)
-    fitted = b.fit(text, max_w - 2 * pad, size * 1.3, s)
-    w = min(max_w, fitted.width + 2 * pad + 2)
+    side = round(size * 1.25) if has_icon(icon) else 0
+    extra = side + round(size * 0.4) if side else 0
+    fitted = b.fit(text, max_w - 2 * pad - extra, size * 1.3, s)
+    w = min(max_w, fitted.width + 2 * pad + 2 + extra)
     box = (cx - w / 2, cy - h / 2, w, h)
     b.rect(box, fill, rx=h / 2, stroke=stroke, stroke_width=3 if stroke else 0, shadow=shadow)
-    b.text((box[0] + pad, cy - size * 0.68, w - 2 * pad, size * 1.36), text, style(font, color, fitted.size))
+    if side:
+        b.icon(icon, (box[0] + pad * 0.8, cy - side / 2, side, side), icon_color or color)
+    b.text((box[0] + pad + extra, cy - size * 0.68, w - 2 * pad - extra, size * 1.36), text, style(font, color, fitted.size))
     return box
 
 

@@ -5,6 +5,7 @@
     uv run python evals/image_quality.py --yes               # real Claude (costs money: about 8 posts x 2 images)
     uv run python evals/image_quality.py --yes --posts 3 --only meme
     uv run python evals/image_quality.py --yes --posts 4 --only body   # in-body diagrams only
+    uv run python evals/image_quality.py --demo --only body --mix      # a whole post's in-body set: how varied is it?
 
 Each post is the bundled sample content (the three sample posts) plus short briefs on the blog's core topics. For every
 post the eval makes a fresh opening image, a fresh closing meme and one in-body diagram through the same rooms the app
@@ -14,6 +15,10 @@ uses, then writes:
 - per image: the judge's pick and what it saw in each finalist, the pitch judge's spread, and seconds taken,
 - ``results.json`` with the same numbers, so two runs (before and after a change) can be compared.
 
+With ``--mix`` the body part draws one image per section (up to ``--slots``) the way a post does, each told the visual
+mix's suggested shape and what its siblings are, and reports the set: the kinds of picture, distinct templates,
+same-kind neighbours, the share painted, and the mean score. Compare two runs' ``results.json`` before and after a change.
+
 Output goes to data/image-eval/<timestamp>/ (git-ignored).
 """
 
@@ -22,7 +27,9 @@ from __future__ import annotations
 import argparse
 import asyncio
 import html
+import itertools
 import json
+import re
 import sys
 import time
 from datetime import datetime
@@ -31,6 +38,7 @@ from pathlib import Path
 from typing import Any
 
 from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker
 from inferno_ghostwriter.images.memes.generate import load_state
@@ -92,6 +100,87 @@ def diagram_quality(provider: str, spec: str) -> dict[str, Any]:
         "takeaway": str(data.get("takeaway") or ""),
         "edge_labels": len([e for e in data.get("edge_labels") or [] if e]),
     }
+
+
+def picture_kind(provider: str, spec: str) -> str:
+    """What kind of picture a drawn body image is, as ``family[:variant]`` (the mix's vocabulary)."""
+    family = {
+        "claude-diagram": "diagram",
+        "vega-lite": "chart",
+        "python-chart": "chart",
+        "claude-slide": "slide",
+        "claude-card": "card",
+        "gpt-image": "painted",
+    }.get(provider, "illustration")
+    try:
+        data = json.loads(spec)
+    except ValueError:
+        return family
+    if not isinstance(data, dict):
+        return family
+    variant = str(data.get("template") or data.get("layout") or (data.get("usermeta") or {}).get("recipe") or data.get("card") or "")
+    if family == "chart" and provider == "python-chart":
+        variant = "python"
+    return f"{family}:{variant}" if variant else family
+
+
+def sections(markdown: str, limit: int) -> list[str]:
+    """The post's ``##`` sections (the whole post when it has none), at most ``limit``."""
+    parts = [p.strip() for p in re.split(r"\n(?=## )", markdown) if p.strip().startswith("## ")]
+    return (parts or [markdown])[:limit]
+
+
+def mix_report(kinds: list[str], scores: list[float], painted: int) -> dict[str, Any]:
+    families = [k.split(":")[0] for k in kinds]
+    variants = [k for k in kinds if ":" in k]
+    return {
+        "kinds": kinds,
+        "families": {f: families.count(f) for f in sorted(set(families))},
+        "distinct_variants": len(set(variants)),
+        "repeated_variants": len(variants) - len(set(variants)),
+        "same_kind_neighbours": sum(1 for a, b in itertools.pairwise(families) if a == b),
+        "painted_share": round(painted / len(kinds), 2) if kinds else 0,
+        "mean_score": round(sum(scores) / len(scores), 2) if scores else 0,
+    }
+
+
+async def body_set(
+    body: BodyRoom, title: str, brief: str, markdown: str, art: ArtDirection, slots: int, out: Path, k: int
+) -> dict[str, Any]:
+    """One post's in-body set, drawn the way the app draws it (a mix suggestion per slot, siblings told)."""
+    parts = sections(markdown, slots)
+    views = [visual_mix.SlotView(slot_id=f"img{i + 1}", kind="diagram") for i in range(len(parts))]
+    planned = visual_mix.suggest(views, markdown=markdown, seed=title)
+    kinds: list[str] = []
+    scores: list[float] = []
+    painted = 0
+    started = time.monotonic()
+    for i, text in enumerate(parts):
+        slot = f"img{i + 1}"
+        ctx = BodyContext(
+            kind="diagram",
+            slot_id=slot,
+            title=title,
+            purpose=f"Show the point of this section at a glance: {text.splitlines()[0].lstrip('# ')}",
+            brief="A picture of the section's central idea",
+            visual_style=art.visual_style,
+            brand="",
+            image_guidance="",
+            siblings="\n".join(f"- {kind}" for kind in kinds) or "(none)",
+            builds_on="",
+            context=text[:3000],
+            markdown=markdown,
+            scheme=house_scheme("inferno", "white"),
+            planned_shape=planned.get(slot, ""),
+            sibling_shapes=tuple(kinds),
+        )
+        ideas = await body.pitch(ctx, [], None)
+        drawn, _ = await body.run(ideas, ctx, None)
+        (out / f"{k}-body{i + 1}.png").write_bytes(drawn.png)
+        kinds.append(picture_kind(drawn.provider, drawn.spec))
+        scores.append(float(drawn.score or 0))
+        painted += drawn.provider == "gpt-image"
+    return {"seconds": round(time.monotonic() - started, 1), "planned": planned, **mix_report(kinds, scores, painted)}
 
 
 def posts(limit: int) -> list[tuple[str, str, str]]:
@@ -174,7 +263,9 @@ async def run(args: argparse.Namespace) -> int:
                 "finalists": [{"label": f.label, "score": f.score, "reads_as": f.reads_as} for f in meme.finalists],
                 "alt": meme.alt,
             }
-        if args.only in ("", "body"):
+        if args.only in ("", "body") and args.mix:
+            row["body_set"] = await body_set(body, title, brief, markdown, art, args.slots, out, k)
+        elif args.only in ("", "body"):
             body_ctx = BodyContext(
                 kind="diagram",
                 slot_id="img1",
@@ -211,6 +302,10 @@ async def run(args: argparse.Namespace) -> int:
     (out / "results.json").write_text(json.dumps(results, indent=1), encoding="utf-8")
     cards = []
     for k, row in enumerate(results):
+        for i, kind in enumerate((row.get("body_set") or {}).get("kinds", []), start=1):
+            cards.append(
+                f'<figure><img src="{k}-body{i}.png"><figcaption><b>{html.escape(row["title"])}</b> (body {i}: {html.escape(kind)})</figcaption></figure>'
+            )
         for part in ("opening", "meme", "body"):
             if part in row:
                 info = row[part]
@@ -219,6 +314,12 @@ async def run(args: argparse.Namespace) -> int:
                     f'<figure><img src="{k}-{part}.png"><figcaption><b>{html.escape(row["title"])}</b> ({part})<pre>{facts}</pre></figcaption></figure>'
                 )
     times = [row[p]["seconds"] for row in results for p in ("opening", "meme", "body") if p in row]
+    times += [row["body_set"]["seconds"] / max(1, len(row["body_set"]["kinds"])) for row in results if "body_set" in row]
+    sets = [row["body_set"] for row in results if "body_set" in row]
+    if sets:
+        totals = mix_report([kind for s in sets for kind in s["kinds"]], [], 0)
+        print("Body sets:", json.dumps({key: totals[key] for key in ("families", "distinct_variants")}))
+        print("Same-kind neighbours per post:", [s["same_kind_neighbours"] for s in sets], "mean scores:", [s["mean_score"] for s in sets])
     summary = f"{len(results)} posts, {len(times)} images, median {sorted(times)[len(times) // 2] if times else 0}s per image"
     (out / "index.html").write_text(
         "<!doctype html><meta charset=utf-8><title>Image eval</title><style>body{font:14px sans-serif;background:#f4f4f6}"
@@ -236,6 +337,8 @@ def main() -> None:
     parser.add_argument("--yes", action="store_true", help="Confirm a real (paid) run.")
     parser.add_argument("--posts", type=int, default=8)
     parser.add_argument("--only", choices=("", "opening", "meme", "body"), default="")
+    parser.add_argument("--mix", action="store_true", help="Draw a whole post's in-body set and report how varied it is.")
+    parser.add_argument("--slots", type=int, default=5, help="In-body images per post with --mix.")
     sys.exit(asyncio.run(run(parser.parse_args())))
 
 

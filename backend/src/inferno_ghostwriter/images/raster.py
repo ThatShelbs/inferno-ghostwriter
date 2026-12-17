@@ -60,7 +60,7 @@ FREEFORM_RULES = (
     "add no watermarks."
 )
 
-Look = Literal["editorial", "comic", "glow", "cheat_sheet", "meme", "icon"]
+Look = Literal["editorial", "comic", "glow", "cheat_sheet", "infographic", "meme", "icon"]
 
 
 @dataclass(frozen=True)
@@ -138,6 +138,21 @@ LOOKS: dict[Look, LookSpec] = {
         ),
         styled=False,
     ),
+    "infographic": LookSpec(
+        render=(
+            "A crisp, modern explainer infographic for a technical blog, print quality, like the best hand-made diagrams "
+            "in a design-led engineering magazine: the palette's background, one clear reading path (left to right or top "
+            "to bottom), rounded shapes with hairline borders, small wordless icons that say what each part is, arrows "
+            "that carry the flow, one part emphasized in the palette's strong colour and the rest quieter tints, one clean "
+            "sans-serif with a clear hierarchy, generous margins and air between parts."
+        ),
+        rules=(
+            "Letter every quoted text exactly as written, once, in its place; keep spelling, capitals and punctuation. Add "
+            "no other words, numbers, labels, logos or placeholder text, and no words inside the icons. If a text does not "
+            f"fit, set it smaller; never shorten, paraphrase or invent text. No title bar, footer or source line. {NO_COPIES}"
+        ),
+        styled=False,
+    ),
     "meme": LookSpec(
         render=COMIC_RENDER,
         rules=f"{MEME_LETTERING} {OWN_CAST}",
@@ -197,7 +212,7 @@ class Attachment:
 # Every painting of the current job, for the free prompt check (``scripts/paint_prompts.py``): None = not recorded.
 paint_log: ContextVar[list[dict[str, Any]] | None] = ContextVar("paint_log", default=None)
 
-PaintKind = Literal["illustration", "meme", "data_art", "cheat_sheet"]
+PaintKind = Literal["illustration", "icon", "infographic", "meme", "data_art", "cheat_sheet"]
 
 # Each redraw rolls again: the round is the number of earlier versions of this image (set by the image service).
 _round: ContextVar[int] = ContextVar("paint_round", default=0)
@@ -236,7 +251,14 @@ def starting_from(png: bytes | None) -> Iterator[None]:
 def share_for(settings: Settings, kind: PaintKind) -> float:
     """The share of eligible ``kind`` slots that GPT paints."""
     images = settings.secondary.images
-    return {"meme": images.meme_share, "data_art": images.art_share, "cheat_sheet": images.cheat_share}.get(kind, images.native_share)
+    shares = {
+        "meme": images.meme_share,
+        "data_art": images.art_share,
+        "cheat_sheet": images.cheat_share,
+        "icon": images.icon_share,
+        "infographic": images.infographic_share,
+    }
+    return shares.get(kind, images.native_share)
 
 
 def _roll(seed: str) -> float:

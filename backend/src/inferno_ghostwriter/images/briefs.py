@@ -34,7 +34,21 @@ from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
 
-Relation = Literal["sequence", "hierarchy", "comparison", "cause", "decision", "cycle", "tradeoff", "composition", "quantity"]
+Relation = Literal[
+    "sequence",
+    "hierarchy",
+    "comparison",
+    "cause",
+    "decision",
+    "cycle",
+    "tradeoff",
+    "composition",
+    "quantity",
+    "breakdown",
+    "flow",
+    "system",
+    "interaction",
+]
 RELATIONS: tuple[str, ...] = get_args(Relation)
 
 RELATION_HINTS: dict[str, str] = {
@@ -47,20 +61,28 @@ RELATION_HINTS: dict[str, str] = {
     "tradeoff": "two forces pulling against each other (more of one costs the other)",
     "composition": "the parts that make up one whole, or what several things share",
     "quantity": "amounts, shares or scores compared by size",
+    "breakdown": "the parts that make up one total, or a population narrowing into smaller and smaller subsets",
+    "flow": "amounts moving from sources to destinations (traffic, budget, tokens, users)",
+    "system": "components and how data or requests move between them",
+    "interaction": "who calls whom, in what order: a request passing between people, services, agents and tools",
 }
 
 # The code-drawn diagram templates that fit each relation, best first (``images/diagrams``). The pitch room is told
 # these, a diagram idea with no template takes the first one free, and a slot drawn straight from its brief uses it.
 RELATION_TEMPLATES: dict[str, tuple[str, ...]] = {
-    "sequence": ("pipeline", "timeline", "swimlane"),
+    "sequence": ("pipeline", "timeline", "swimlane", "flowchart"),
     "hierarchy": ("layer_stack", "nested_rings"),
     "comparison": ("comparison_table", "before_after", "winner_card"),
     "cause": ("pipeline", "before_after"),
-    "decision": ("decision_tree", "matrix_2x2"),
-    "cycle": ("cycle",),
+    "decision": ("decision_tree", "matrix_2x2", "flowchart"),
+    "cycle": ("cycle", "flowchart"),
     "tradeoff": ("matrix_2x2", "before_after"),
-    "composition": ("hub_spoke", "venn", "nested_rings"),
-    "quantity": ("radial_bars", "funnel"),
+    "composition": ("hub_spoke", "venn", "nested_rings", "treemap"),
+    "quantity": ("radial_bars", "funnel", "treemap"),
+    "breakdown": ("treemap", "subset", "funnel"),
+    "flow": ("sankey", "funnel"),
+    "system": ("architecture", "hub_spoke", "layer_stack"),
+    "interaction": ("sequence_diagram", "swimlane"),
 }
 
 MAX_PARTS = 8
@@ -80,6 +102,12 @@ class SlotBrief(BaseModel):
     )
     relation: Relation = Field(description="How the parts relate; pick the one the passage is really about.")
     anchor: str = Field(description="5-20 words copied exactly from the post: the sentence this picture serves.")
+    form: str = Field(
+        "",
+        description="The exact visual this picture must be when the text names or demonstrates one ('lollipop chart', "
+        "'Sankey diagram', 'decision tree'): keep a planned form unless the text clearly shows another. '' when any "
+        "picture that delivers the claim will do.",
+    )
 
 
 class ImageBriefs(BaseModel):
@@ -95,6 +123,7 @@ class SlotAsk:
     purpose: str
     brief: str
     context: str
+    form: str = ""
 
 
 def wants_detail(kind: str) -> bool:
@@ -102,7 +131,12 @@ def wants_detail(kind: str) -> bool:
     return kind in BODY_KINDS
 
 
-def clean(*, claim: object, parts: object, relation: object, anchor: object, markdown: str, brief: str = "") -> dict[str, Any]:
+MAX_FORM = 80
+
+
+def clean(
+    *, claim: object, parts: object, relation: object, anchor: object, markdown: str, brief: str = "", form: object = ""
+) -> dict[str, Any]:
     """A stored detail from raw fields: trimmed, the relation checked, a made-up anchor dropped. {} when it says nothing."""
     text = " ".join(str(claim or "").split())[:MAX_CLAIM]
     names = [" ".join(str(p).split())[:MAX_PART] for p in (parts if isinstance(parts, list | tuple) else [])]
@@ -111,14 +145,16 @@ def clean(*, claim: object, parts: object, relation: object, anchor: object, mar
     quote = " ".join(str(anchor or "").split())
     # An anchor must be a real passage: three words or fewer prove nothing, and one not in the post was invented.
     quote = quote if len(quote.split()) > 3 and anchored(quote, markdown) else ""
+    shape = " ".join(str(form or "").split())[:MAX_FORM]
     if not text and not names:
-        return {}
-    return {"claim": text, "parts": names, "relation": rel, "anchor": quote[:300], "for": brief}
+        return {"form": shape, "for": brief} if shape else {}
+    found = {"claim": text, "parts": names, "relation": rel, "anchor": quote[:300], "for": brief}
+    return {**found, "form": shape} if shape else found
 
 
 def detail_for(detail: object, brief: str) -> dict[str, Any]:
     """The stored detail when it still belongs to this brief ({} once the author rewrote the brief, or for older images)."""
-    if not isinstance(detail, dict) or not (detail.get("claim") or detail.get("parts")):
+    if not isinstance(detail, dict) or not (detail.get("claim") or detail.get("parts") or detail.get("form")):
         return {}
     return detail if str(detail.get("for") or "") == brief else {}
 
@@ -152,6 +188,21 @@ def claim_of(detail: dict[str, Any] | None) -> str:
     return str((detail or {}).get("claim") or "")
 
 
+def form_of(form: str, detail: dict[str, Any] | None) -> str:
+    """The exact visual an image must be: the planned form (a roundup example) wins, else what the text named."""
+    return " ".join((form or str((detail or {}).get("form") or "")).split())[:MAX_FORM]
+
+
+def form_line(form: str) -> str:
+    """The prompt line that holds every idea to an exact form ('' when there is none)."""
+    if not form:
+        return ""
+    return (
+        f"This image must be a **{form}**: the text names that exact visual. Every idea is a {form}, drawn well; vary the "
+        f"data, the story and the emphasis, never the form. A different kind of picture is wrong here, however good.\n"
+    )
+
+
 async def refresh(
     llm: LLM,
     settings: Settings,
@@ -168,7 +219,8 @@ async def refresh(
         return {}
     listed = "\n\n".join(
         f"### `{s.slot_id}` ({s.kind})\nPlanned purpose: {s.purpose or '(none)'}\nPlanned brief: {s.brief or '(none)'}\n"
-        f"Text around it (`>>> IMAGE HERE <<<` marks its position):\n<context>\n{s.context}\n</context>"
+        + (f"Planned form: {s.form}\n" if s.form else "")
+        + f"Text around it (`>>> IMAGE HERE <<<` marks its position):\n<context>\n{s.context}\n</context>"
         for s in asks
     )
     relations = "\n".join(f"- `{r}`: {hint}" for r, hint in RELATION_HINTS.items())
@@ -192,7 +244,13 @@ async def refresh(
         if ask is None or ask.slot_id in out:
             continue
         detail = clean(
-            claim=entry.claim, parts=entry.parts, relation=entry.relation, anchor=entry.anchor, markdown=markdown, brief=ask.brief
+            claim=entry.claim,
+            parts=entry.parts,
+            relation=entry.relation,
+            anchor=entry.anchor,
+            markdown=markdown,
+            brief=ask.brief,
+            form=entry.form or ask.form,
         )
         if detail:
             out[ask.slot_id] = detail
@@ -211,6 +269,8 @@ __all__ = [
     "clean",
     "describe",
     "detail_for",
+    "form_line",
+    "form_of",
     "refresh",
     "templates_for",
     "wants_detail",

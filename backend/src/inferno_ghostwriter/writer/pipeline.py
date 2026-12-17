@@ -21,6 +21,8 @@ from inferno_ghostwriter.experiments.compose import writer_notes
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageService
 from inferno_ghostwriter.images import briefs as image_briefs
+from inferno_ghostwriter.images import mix as visual_mix
+from inferno_ghostwriter.images import priorities as image_priorities
 from inferno_ghostwriter.images.codeblocks import code_blocks
 from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
 from inferno_ghostwriter.ingest import parse_markdown
@@ -35,7 +37,7 @@ from inferno_ghostwriter.sources.types import SourceError
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons
 from inferno_ghostwriter.voice.playbook import format_playbook
-from inferno_ghostwriter.writer import handson_slots, verbatim
+from inferno_ghostwriter.writer import handson_slots, roundup, verbatim
 from inferno_ghostwriter.writer.dials import Dials, ResolvedDials, resolve
 from inferno_ghostwriter.writer.examples import add_example_slots, format_missing_examples
 from inferno_ghostwriter.writer.humanize import humanize_post
@@ -96,7 +98,12 @@ def normalize_slots(slots: list[ImageSlot], count: int, section_count: int) -> l
         slot_id="meme", kind="meme", section_index=max(0, section_count - 1), purpose="Closing laugh", brief="A joke about the post's topic"
     )
     middle = [s for s in slots if s is not hero and s is not meme and s.kind not in ("hero", "meme")]
-    middle = middle[: max(0, count - 2)]
+    room = max(0, count - 2)
+    if len(middle) > room:
+        # Too many: drop slots from the end, but keep every one that must be an exact form (a roundup's examples).
+        keep = {id(s) for s in [s for s in middle if s.form][:room]}
+        keep |= {id(s) for s in [s for s in middle if not s.form][: room - len(keep)]}
+        middle = [s for s in middle if id(s) in keep]
     hero = hero.model_copy(update={"slot_id": "hero", "section_index": -1, "asset": ""})
     meme = meme.model_copy(update={"slot_id": "meme", "section_index": max(0, section_count - 1), "asset": ""})
     new_ids = {s.slot_id: f"img{i + 2}" for i, s in enumerate(middle)}
@@ -474,7 +481,12 @@ async def write_post(
         effort=settings.effort_plan,
         usage=reporter.add_usage,
     )
-    slots = clean_assets(normalize_slots(plan.image_slots, dials.image_count, len(plan.sections)), set(figures))
+    # A roundup gets one slot per example the planner named (plus the opening and closing images), unless the author
+    # chose the count for this post.
+    image_count = roundup.count_for_plan(dials.image_count, plan.visual_examples, chosen=dials.image_count_chosen)
+    slots = clean_assets(normalize_slots(plan.image_slots, image_count, len(plan.sections)), set(figures))
+    # Real-data charts the hands-on backstop may add: room for every roundup example.
+    extra = max(handson_slots.MAX_EXTRA, len(plan.visual_examples), dials.visual_examples)
     plan = plan.model_copy(update={"image_slots": slots})
     await reporter.emit("plan", plan.model_dump())
     if on_plan:
@@ -518,7 +530,7 @@ async def write_post(
     )
     # A placeholder the writer added for an example becomes a real slot instead of being dropped.
     draft, slots = add_example_slots(draft, slots, fill_dangling=False)
-    draft, slots = handson_slots.settle_slots(draft, slots, dials.hands_on_charts)
+    draft, slots = handson_slots.settle_slots(draft, slots, dials.hands_on_charts, extra=extra)
     draft = ensure_placeholders(draft, slots)
     measured = measure(draft, voice_profile.baseline_stylometrics)
     if on_draft:
@@ -565,7 +577,7 @@ async def write_post(
                 usage=reporter.add_usage,
             )
             draft, slots = add_example_slots(draft, slots, fill_dangling=False)
-            draft, slots = handson_slots.settle_slots(draft, slots, dials.hands_on_charts)
+            draft, slots = handson_slots.settle_slots(draft, slots, dials.hands_on_charts, extra=extra)
             draft = ensure_placeholders(draft, slots)
             measured = measure(draft, voice_profile.baseline_stylometrics)
     except LLMError as exc:
@@ -576,7 +588,7 @@ async def write_post(
 
     # Anything the post still introduces without showing becomes an image, drawn with the others.
     draft, slots = add_example_slots(draft, slots)
-    draft, slots = handson_slots.settle_slots(draft, slots, dials.hands_on_charts)
+    draft, slots = handson_slots.settle_slots(draft, slots, dials.hands_on_charts, extra=extra)
     draft = ensure_placeholders(draft, slots)
     if slots != plan.image_slots:
         plan = plan.model_copy(update={"image_slots": slots})
@@ -832,6 +844,13 @@ async def _generate(
         slots=[s for s in slots if s.slot_id not in charts and not s.asset],
         usage=ctx.add_usage,
     )
+    # Suggest a shape for each in-body image so the set varies (no model call; the pitch may ignore it).
+    plan_visual_mix(
+        engine,
+        project.id,
+        markdown=draft,
+        priorities=image_priorities.merge(getattr(persona, "default_image_priorities", None), project.image_priorities),
+    )
     assets = {s.slot_id: s.asset for s in slots if s.asset}
     after = {experiment.montage_slot: list(charts)} if experiment is not None else {}
 
@@ -998,6 +1017,7 @@ def prompt_settings(dials: ResolvedDials) -> dict[str, Any]:
         "platform_guide": dials.platform_guide,
         "image_count": dials.image_count,
         "hands_on_guide": handson_slots.guide(dials.hands_on_charts),
+        "visual_examples_guide": roundup.guide(roundup.from_dials(dials.visual_examples, dials.visual_subject, dials.visual_items)),
     }
 
 
@@ -1029,7 +1049,7 @@ async def refresh_image_briefs(
     from inferno_ghostwriter.images.service import image_context
 
     asks = [
-        image_briefs.SlotAsk(s.slot_id, s.kind, s.purpose, s.brief, image_context(markdown, s.slot_id, 1200, 600))
+        image_briefs.SlotAsk(s.slot_id, s.kind, s.purpose, s.brief, image_context(markdown, s.slot_id, 1200, 600), s.form)
         for s in slots
         if image_briefs.wants_detail(s.kind)
     ]
@@ -1052,6 +1072,30 @@ async def refresh_image_briefs(
                 stored += 1
         session.commit()
     return stored
+
+
+def plan_visual_mix(engine: Engine, project_id: int, *, markdown: str, priorities: dict[str, str] | None = None) -> dict[str, str]:
+    """Store a suggested shape on every in-body image row (``images/mix.py``), from the relations the briefs read and
+    the slots' exact forms; returns slot id -> shape. Never fails the post."""
+    with Session(engine) as session:
+        rows = session.exec(select(ProjectImage).where(ProjectImage.project_id == project_id).order_by(col(ProjectImage.position))).all()
+        body = [r for r in rows if image_briefs.wants_detail(r.kind) and not r.asset]
+        views = [
+            visual_mix.SlotView(
+                r.slot_id,
+                r.kind,
+                relation=str((r.brief_detail or {}).get("relation") or ""),
+                form=image_briefs.form_of(r.form, r.brief_detail or {}),
+                builds_on=r.builds_on,
+            )
+            for r in body
+        ]
+        shapes = visual_mix.suggest(views, markdown=markdown, priorities=priorities, seed=project_id)
+        for row in body:
+            row.planned_shape = shapes.get(row.slot_id, "")
+            session.add(row)
+        session.commit()
+    return shapes
 
 
 # Versions of a slot carried into a new draft of the post (the newest; older ones stay on disk).
@@ -1077,6 +1121,7 @@ def _create_image_rows(engine: Engine, project_id: int, slots: list[ImageSlot]) 
                 prompt=slot.brief,
                 builds_on=slot.builds_on,
                 asset=slot.asset,
+                form=slot.form[:80],
                 history=earlier.get(slot.slot_id, [])[-MAX_EARLIER_VERSIONS:],
             )
             for i, slot in enumerate(slots)

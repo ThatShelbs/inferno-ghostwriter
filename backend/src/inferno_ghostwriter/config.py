@@ -50,9 +50,12 @@ class Fanout:
     body_candidates: int
     refine: int
     refine_below: float
+    # A body image whose best picture still scores below this after refining gets one try at a different kind of
+    # picture (another template, a chart, a slide), kept only if the judge prefers it (``BodyRoom.escalate``).
+    escalate_below: float = 6.5
 
 
-QUALITY_FANOUT: dict[str, Fanout] = {"lean": Fanout(3, 2, 1, 8.0), "max": Fanout(6, 3, 3, 11.0)}
+QUALITY_FANOUT: dict[str, Fanout] = {"lean": Fanout(3, 2, 1, 8.0, 6.5), "max": Fanout(6, 3, 3, 11.0, 7.5)}
 
 # A persona's own image quality (``Persona.image_quality``) for the image job running now; None = the app setting.
 _quality: ContextVar[str | None] = ContextVar("image_quality", default=None)
@@ -73,7 +76,8 @@ def fanout(settings: Settings) -> Fanout:
     chosen = _quality.get()
     if chosen is not None:
         return QUALITY_FANOUT[chosen]
-    return Fanout(settings.image_builds, settings.image_body_candidates, settings.image_refine, settings.image_refine_below)
+    escalate = QUALITY_FANOUT.get(settings.image_quality, QUALITY_FANOUT["lean"]).escalate_below
+    return Fanout(settings.image_builds, settings.image_body_candidates, settings.image_refine, settings.image_refine_below, escalate)
 
 
 # "api": Anthropic API (Console credits). "subscription": the user's Claude Pro/Max plan via Claude Code.
@@ -112,6 +116,11 @@ class ImageRouting(BaseModel):
     art_share: float = Field(default=0.9, ge=0, le=1)
     # Cheat sheet openers (and cheat-sheet diagrams), painted from the exact words Claude writes:
     cheat_share: float = Field(default=0.9, ge=0, le=1)
+    # Icon images: half painted, half code-drawn (labelled icon rows and slides), so a post's icons vary:
+    icon_share: float = Field(default=0.5, ge=0, le=1)
+    # In-body diagrams with no numbers from the post: this share gets one extra candidate painted as an infographic,
+    # words included, judged beside the code-drawn ones (a misspelled one never wins):
+    infographic_share: float = Field(default=0.35, ge=0, le=1)
     # Show GPT the reference library's style sheets (the character kit, the author's data art and cheat sheet, meme
     # settings) with each painting, so it paints in the author's favourite looks (``images/paint_refs.py``).
     style_refs: bool = True

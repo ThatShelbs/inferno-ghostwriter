@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import re
 from typing import Any
 
 from inferno_ghostwriter.api.schemas import (
@@ -22,8 +20,10 @@ from inferno_ghostwriter.api.schemas import (
 )
 from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import handson, kinds, slides
+from inferno_ghostwriter.images import charts, handson, kinds, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
+from inferno_ghostwriter.images.diagrams import TEMPLATES
+from inferno_ghostwriter.images.diagrams.origin import origin as diagram_origin
 from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
 from inferno_ghostwriter.images.memes.generate import panel_scores
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
@@ -33,6 +33,7 @@ from inferno_ghostwriter.images.opening.specs import OpeningBuild
 from inferno_ghostwriter.images.opening.styles import STYLES, get_style
 from inferno_ghostwriter.images.opening.templates import get_template, slot_texts
 from inferno_ghostwriter.images.service import has_pptx, has_svg, is_meme, meme_spec, remix_dimensions, source_of
+from inferno_ghostwriter.images.slides import archetypes as slide_layouts
 
 # Views of the kind table (``images/kinds.py``) for in-body images.
 _LISTED = (*kinds.BODY_KINDS, "hands_on_viz")
@@ -148,17 +149,9 @@ def data_origin(image: ProjectImage, markdown: str | None = None) -> str:
 
 
 def _diagram_origin(spec: str, markdown: str | None) -> str:
-    """A radial-bars diagram prints values: they are the post's when every one of them appears in its text."""
-    try:
-        diagram = json.loads(spec or "{}")
-    except ValueError:
-        return ""
-    if markdown is None or not isinstance(diagram, dict) or diagram.get("template") != "radial_bars":
-        return ""
-    values = [item.get("value") for item in diagram.get("items") or [] if isinstance(item, dict)]
-    numbers = set(re.findall(r"\d+(?:\.\d+)?", (markdown or "").replace(",", "")))
-    shown = {f"{float(v):g}" for v in values if isinstance(v, (int, float))}
-    return "post_numbers" if shown and shown <= numbers else "illustrative"
+    """A value diagram (radial bars, a funnel with numbers, a treemap, a subset or a sankey) prints numbers: they are
+    the post's when every one of them appears in its text (``images/diagrams/origin.py``)."""
+    return diagram_origin(spec, markdown)
 
 
 def hands_on_info(image: ProjectImage, markdown: str | None) -> HandsOnOut | None:
@@ -376,7 +369,7 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
             index=i,
             format=str(c.get("kind") or image.kind),
             format_label=KIND_LABELS.get(str(c.get("kind") or image.kind), str(c.get("kind") or image.kind))
-            + (" (slide)" if c.get("template") == slides.TEMPLATE else ""),
+            + (" (slide)" if str(c.get("template") or "").partition(":")[0] == slides.TEMPLATE else ""),
             hook=str(c.get("hook") or ""),
             concept=str(c.get("concept") or ""),
             anchor=str(c.get("anchor") or ""),
@@ -389,7 +382,9 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
         )
         for i, c in enumerate(ideas.get("concepts") or [])
     ]
-    kind = "chart" if image.provider == "vega-lite" else slides.TEMPLATE if image.provider == slides.PROVIDER else image.kind
+    kind = (
+        "chart" if image.provider in ("vega-lite", "python-chart") else slides.TEMPLATE if image.provider == slides.PROVIDER else image.kind
+    )
     return ImageRoomOut(
         room="body",
         format=kind,
@@ -397,6 +392,12 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
         ideas_left=sum(1 for p in pitches if not p.tried),
         pitches=pitches,
     )
+
+
+PYTHON_USE = (
+    "any form a chart tool does poorly (Sankey, treemap, UpSet, ridgeline, network): Python plotting code draws it with "
+    "made-up values; needs Run example code in Settings, else it is drawn as an ordinary chart"
+)
 
 
 def image_formats(room: str, kind: str = "") -> list[ImageFormatOut]:
@@ -416,6 +417,21 @@ def image_formats(room: str, kind: str = "") -> list[ImageFormatOut]:
     ways = [ImageFormatOut(id=k, label=KIND_LABELS.get(k, k), group="Ways to draw it", when_to_use=KIND_USE.get(k, "")) for k in kinds]
     if kind in slides.KINDS:
         ways.append(ImageFormatOut(id=slides.TEMPLATE, label=SLIDE_LABEL, group="Ways to draw it", when_to_use=SLIDE_USE))
+        # Named slide layouts (code places every box) and, for a diagram slot, each code-drawn diagram template.
+        ways += [
+            ImageFormatOut(id=f"{slides.TEMPLATE}:{lay.id}", label=f"Slide: {lay.name}", group="Slide layouts", when_to_use=lay.use_when)
+            for lay in slide_layouts.layouts_for(kind if kind != "icon" else "icon")
+        ]
+    if "chart" in kinds:
+        ways += [
+            ImageFormatOut(id=f"chart:{r.id}", label=r.name, group="Chart types", when_to_use=r.use_when) for r in charts.RECIPES.values()
+        ]
+        ways.append(ImageFormatOut(id="chart:python", label="Chart drawn by Python code", group="Chart types", when_to_use=PYTHON_USE))
+    if kind == "diagram":
+        ways += [
+            ImageFormatOut(id=f"diagram:{t.id}", label=t.name, group="Diagram templates", when_to_use=t.use_when)
+            for t in TEMPLATES.values()
+        ]
     # "slot" is a middle slot in Image studio: the ways to draw it plus the whole meme bank (it becomes a meme).
     return ways + memes if room == "slot" and kind != "hands_on_viz" else ways
 

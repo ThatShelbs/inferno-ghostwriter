@@ -35,7 +35,8 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, casting, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import briefs, cards, casting, charts, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
@@ -48,15 +49,18 @@ from inferno_ghostwriter.images.base import (
 from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, layout_name, parse_diagram, render_diagram_png
 from inferno_ghostwriter.images.diagrams import menu as diagram_menu
 from inferno_ghostwriter.images.diagrams import variants as diagram_layouts
+from inferno_ghostwriter.images.diagrams.origin import VALUE_LISTS
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
 from inferno_ghostwriter.images.figures import inject as inject_figures
 from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
 from inferno_ghostwriter.images.kinds import BODY_KINDS, KINDS
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
+from inferno_ghostwriter.images.pychart import PythonChart
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.render import svg_to_png, vega_to_png
 from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
+from inferno_ghostwriter.images.slides import archetypes as slide_layouts
 from inferno_ghostwriter.images.specs import ChartSpec, SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, post_block, with_post
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
@@ -88,7 +92,13 @@ class BodyIdea(BaseModel):
     template: str = Field(
         "",
         description="For a diagram: a template id from the list (code draws it cleanly). For a diagram, icon or chart: "
-        "'slide' to design it as one clean presentation slide (icons, a big number, bars, a few words). '' to draw freehand.",
+        "'slide:<layout>' for a slide layout from the list (key points, a big number, three stats, old vs new...; code places "
+        "every box), or 'slide' to place a presentation slide's elements freely. For a chart: a chart recipe id from the "
+        "list (code builds a polished chart from your rows), 'python' for a chart drawn by Python plotting code (any form "
+        "Vega-Lite does poorly: Sankey, treemap, UpSet, ridgeline, network, chord...), or '' for a Vega-Lite chart you "
+        "design freely. For a screenshot: a card type "
+        "('code_card', 'terminal_card', 'prompt_card') to show the post's own code, shell session or prompt with callouts. "
+        "'' to draw freehand.",
     )
     art_direction: str = Field("", description=medium.ART_DIRECTION)
 
@@ -151,6 +161,14 @@ class BodyContext:
     # What the written text needs from this picture (``images/briefs.py``: claim, parts, relation, anchor); {} for an
     # image made before briefs were read from the post, or once the author rewrote its brief.
     detail: dict[str, Any] = field(default_factory=dict)
+    # The exact visual this image must be when the text names one ("Lollipop chart"; ``briefs.form_of``): every idea
+    # is that form and the judge holds candidates to it. "" = any picture that serves the text.
+    form: str = ""
+    # The post's visual mix (``images/mix.py``): the shape suggested for this slot and those of the other images.
+    planned_shape: str = ""
+    sibling_shapes: tuple[str, ...] = ()
+    # Makers the author's Priorities rule out ("paint", "python", "recipe"; ``images/priorities.MAKERS``).
+    makers_avoided: tuple[str, ...] = ()
 
 
 _SOURCE_CLAIM = re.compile(
@@ -186,24 +204,102 @@ def templates_line(kinds: tuple[str, ...]) -> str:
             "`slide` (for a "
             + " or ".join(f"`{k}`" for k in kinds if k in slides.KINDS)
             + "): designed as one clean presentation slide, the Slides rules in the system prompt; strong for a row of "
-            "icons, a number that is the point, a flow with icons, an old-vs-new comparison"
+            "icons, a number that is the point, a flow with icons, an old-vs-new comparison; or `slide:<layout>` for one "
+            "of these layouts, where code places every box: "
+            + ", ".join(f"`slide:{lay.id}` ({lay.name})" for k in kinds for lay in slide_layouts.layouts_for(k))
+        )
+    if "chart" in kinds:
+        parts.append(
+            "for a `chart`: a recipe id when the chart is exactly that form ("
+            + ", ".join(f"`{r}`" for r in charts.RECIPES)
+            + "; code builds it polished), `python` for a form Vega-Lite does poorly (drawn by Python code when example "
+            "code may run, else as Vega-Lite), or '' to design any other chart freely in Vega-Lite"
+        )
+    if "screenshot" in kinds:
+        parts.append(
+            "`code_card`, `terminal_card` or `prompt_card` (for a `screenshot`): the post's own code, shell session or "
+            "LLM prompt drawn as a polished window with highlighted lines and 2-3 callouts (only when the post has that block)"
         )
     return "; ".join(parts) if parts else "(none: this kind is drawn freehand)"
 
 
-def as_slide(kind: str, template: str, *, builds_on: str = "") -> bool:
+def as_slide(kind: str, template: str, *, builds_on: str = "", form: str = "") -> bool:
     """Whether an idea is designed as a slide: it asked for one, or it is a diagram with no code template (a slide
-    replaced the freehand SVG diagram, which stays only in Freeform and for an image that builds on another)."""
+    replaced the freehand SVG diagram, which stays only in Freeform, for an image that builds on another, and for an
+    exact form no template draws: a Sankey must be drawn as one, not turned into a slide)."""
     if kind not in slides.KINDS:
         return False
-    if template == slides.TEMPLATE:
+    if is_slide(template):
         return True
-    return kind == "diagram" and template not in TEMPLATES and not builds_on and not houserules.freeform()
+    return kind == "diagram" and template not in TEMPLATES and not builds_on and not form and not houserules.freeform()
+
+
+def is_slide(template: str) -> bool:
+    """Whether a template asks for a slide: placed freely (`slide`) or by a named layout (`slide:key_points`)."""
+    return template == slides.TEMPLATE or template.startswith(f"{slides.TEMPLATE}:")
+
+
+def slide_layout(template: str, kind: str) -> str:
+    """The layout a `slide:<layout>` template names, when it exists and suits the kind; '' = placed freely."""
+    name = template.partition(":")[2] if template.startswith(f"{slides.TEMPLATE}:") else ""
+    layout = slide_layouts.LAYOUTS.get(name)
+    return name if layout is not None and kind in layout.kinds else ""
+
+
+def way_to_draw(format: str, slot_kind: str) -> dict[str, str] | None:
+    """The kind and template a body format id asks for (`slide`, `slide:key_points`, `diagram:decision_tree`), or
+    None for a plain kind."""
+    head, _, rest = format.partition(":")
+    if head == slides.TEMPLATE:
+        kind = slot_kind if slot_kind in slides.KINDS else "diagram"
+        if rest and kind not in slide_layouts.LAYOUTS.get(rest, slide_layouts.LAYOUTS["key_points"]).kinds:
+            kind = "diagram"
+        return {"kind": kind, "template": format}
+    if head == "diagram" and rest in TEMPLATES:
+        return {"kind": "diagram", "template": rest}
+    if head == "chart" and (rest in charts.RECIPES or rest == PYTHON_CHART):
+        return {"kind": "chart", "template": rest}
+    return None
+
+
+PYTHON_CHART = "python"
+# Diagram templates that carry numbers (they may be the post's): never painted as an infographic.
+VALUE_TEMPLATES = frozenset(VALUE_LISTS)
+# A screenshot slot may be drawn as a card of the post's own code, shell session or prompt (``images/cards``).
+CARD_TEMPLATES = ("code_card", "terminal_card", "prompt_card")
+CARD_PROVIDER = "claude-card"
+CARD_CANVASES = ("16:9", "3:2", "1:1", "4:5")
+
+
+def chart_template(form: str) -> str:
+    """The chart recipe that draws exactly this form ('Lollipop chart' -> `lollipop`), or ''."""
+    said = _words(form)
+    if said.strip() == "":
+        return ""
+    for rid, r in charts.RECIPES.items():
+        if any(_words(name) in said for name in (rid, r.name)):
+            return rid
+    return ""
+
+
+def _words(text: str) -> str:
+    return " " + " ".join(re.findall(r"[a-z0-9]+", text.lower().replace("_", " "))) + " "
+
+
+def form_template(form: str) -> str:
+    """The diagram template that draws exactly this form ('decision tree' -> `decision_tree`), or ''."""
+    said = _words(form)
+    if said.strip() == "":
+        return ""
+    for tid, t in TEMPLATES.items():
+        if any(_words(name) in said for name in (tid, t.name)):
+            return tid
+    return ""
 
 
 def concept_text(idea: dict[str, Any]) -> str:
     parts = [f"Draw it as: {idea.get('kind')}", f"Idea: {idea.get('concept')}", f"Reader takeaway: {idea.get('reader_takeaway')}"]
-    if idea.get("template") == slides.TEMPLATE:
+    if is_slide(str(idea.get("template") or "")):
         parts.append("Built as: one presentation slide (few words, one focus, lots of air)")
     if idea.get("figures") == "simple":
         parts.append("Use a few simple flat figures (round heads, soft rounded bodies, dot eyes, no real likenesses).")
@@ -229,14 +325,41 @@ def spread(concepts: list[dict[str, Any]], pool: list[int], count: int) -> list[
     return picks
 
 
-def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | None) -> None:
+def mixed_order(order: list[int], concepts: list[dict[str, Any]], planned: str) -> list[int]:
+    """The judge's order with a small nudge for the post's visual mix: when an idea in the suggested shape ranks third
+    or better, it moves up to second, so it is drawn next to the best idea (the judge still picks between them)."""
+    if not planned or len(order) < 2:
+        return order
+    match = next((i for i in order[:3] if visual_mix.matches(planned, *shape_of(concepts[i]))), None)
+    if match is None or match == order[0]:
+        return order
+    rest = [i for i in order if i != match]
+    return [rest[0], match, *rest[1:]]
+
+
+def settle_templates(concepts: list[dict[str, Any]], detail: dict[str, Any] | None, form: str = "") -> None:
     """The relation picks the template: a diagram idea that named none (or one that does not exist) takes the first
     template built for the slot's relation that no other idea uses; with none left it is designed as a slide (drawn
-    freehand only in Freeform)."""
+    freehand only in Freeform). An exact form wins: the template that draws it, else freehand (never another template)."""
+    for c in concepts:
+        if c.get("kind") == "chart" and c.get("template") not in (
+            *charts.RECIPES,
+            PYTHON_CHART,
+            *(t for t in [c.get("template")] if is_slide(str(t or ""))),
+        ):
+            c["template"] = ""  # an unknown recipe is designed freely
+    if form:
+        exact, recipe = form_template(form), chart_template(form)
+        for c in concepts:
+            if c.get("kind") == "diagram" and not is_slide(str(c.get("template") or "")):
+                c["template"] = exact
+            elif c.get("kind") == "chart" and c.get("template") in charts.RECIPES and c.get("template") != recipe:
+                c["template"] = recipe  # a recipe of another form would draw the wrong chart
+        return
     fits = briefs.templates_for(detail)
     used = {str(c.get("template")) for c in concepts if c.get("kind") == "diagram" and c.get("template") in TEMPLATES}
     for c in concepts:
-        if c.get("kind") != "diagram" or c.get("template") in TEMPLATES or c.get("template") == slides.TEMPLATE:
+        if c.get("kind") != "diagram" or c.get("template") in TEMPLATES or is_slide(str(c.get("template") or "")):
             continue
         c["template"] = next((t for t in fits if t not in used), "") or ("" if houserules.freeform() else slides.TEMPLATE)
         used.add(c["template"])
@@ -246,12 +369,16 @@ class BodyRoom:
     def __init__(self, llm: LLM, settings: Settings) -> None:
         self.llm = llm
         self.settings = settings
+        # Draws a chart with Python code when the author lets example code run (set by ``ImageService``).
+        self.pychart: PythonChart | None = None
         # The static menus ride in the cached system prompt (the same for every slot of every post), not in prompts.
         self.system = [
             SystemBlock(
                 raw("image_system")
                 + "\n\n## Diagram templates (code draws these cleanly in the author's style)\n"
                 + diagram_menu()
+                + "\n\n## Chart recipes (code builds these polished from your rows; any other chart is designed freely)\n"
+                + charts.menu()
                 + "\n\n## Figure library\n"
                 + catalog_text()
                 + "\n\n"
@@ -268,8 +395,64 @@ class BodyRoom:
         return f"body:{ctx.title}:{ctx.slot_id}"
 
     async def paints(self, ctx: BodyContext) -> bool:
-        """Whether GPT paints this slot (an illustration or icon, the roll in ``raster.use_native``)."""
-        return ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, self.paint_seed(ctx))
+        """Whether GPT paints this slot (an illustration or icon, the roll in ``raster.use_native``; icons have their
+        own share, so about half are code-drawn rows of labelled icons)."""
+        kind: raster.PaintKind = "icon" if ctx.kind == "icon" else "illustration"
+        if "paint" in ctx.makers_avoided and raster.chosen_medium() != "paint":
+            return False
+        return ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, self.paint_seed(ctx), kind)
+
+    async def paints_infographic(self, ctx: BodyContext, idea: dict[str, Any]) -> bool:
+        """Whether one more candidate is painted by GPT as an infographic, words included: only for a diagram with no
+        numbers (a value diagram's numbers may be the post's, and a chart's always matter), no exact form to match and
+        no image it builds on; then a share of such slots (``infographic_share``)."""
+        if ctx.kind != "diagram" or ctx.form or ctx.builds_on or str(idea.get("kind") or ctx.kind) != "diagram":
+            return False
+        if "paint" in ctx.makers_avoided:
+            return False
+        if str(idea.get("template") or "") in VALUE_TEMPLATES:
+            return False
+        return await raster.use_native(self.llm, self.settings, self.paint_seed(ctx) + ":infographic", "infographic")
+
+    def infographic_brief(self, idea: dict[str, Any], ctx: BodyContext) -> str:
+        """The painting brief for an explainer infographic of one diagram idea: the parts and the claim as the only
+        words, quoted so the judge can check the lettering."""
+        parts = [str(p) for p in (ctx.detail or {}).get("parts") or []][:8]
+        words = [ctx.detail.get("claim", "")] if ctx.detail and ctx.detail.get("claim") else []
+        subject = [
+            f"An explainer infographic for the blog post '{ctx.title}'. Its job: {ctx.purpose}",
+            f"The diagram: {idea.get('concept') or ctx.brief}",
+        ]
+        if idea.get("reader_takeaway"):
+            subject.append(f"What a reader should get at a glance: {idea['reader_takeaway']}")
+        if parts:
+            subject.append("Its parts, lettered exactly as quoted: " + "; ".join(f'"{p}"' for p in parts))
+        if words:
+            subject.append(f'A one-line takeaway under it, lettered exactly: "{words[0]}"')
+        width, height = shapes.canvas(ctx.aspect) or (1600, 900)
+        return raster.prompt_for(
+            "\n".join(subject),
+            shape=raster.aspect(width, height),
+            look="infographic",
+            scheme=ctx.scheme,
+            palette=ctx.palette,
+            motif=ctx.motif,
+            taste=ctx.taste,
+            art_direction=str(idea.get("art_direction") or ""),
+            extra=f"The author asked: {ctx.note}" if ctx.note else "",
+        )
+
+    async def _infographic(self, idea: dict[str, Any], ctx: BodyContext, usage: UsageSink | None) -> Drawn | None:
+        """One painted infographic candidate (None when painting fails: the code-drawn candidates stand)."""
+        brief = self.infographic_brief(idea, ctx)
+        text, shown = raster.change_request(brief, reference=ctx.reference)
+        painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
+        if painted is None:
+            return None
+        png, width, height = painted
+        alt = str(idea.get("reader_takeaway") or idea.get("concept") or ctx.purpose)
+        spec_text = raster.spec(brief, alt=alt, size=[width, height], look="infographic", seed=self.paint_seed(ctx))
+        return Drawn(png, width, height, raster.PROVIDER, spec_text, alt, "")
 
     async def pitch(self, ctx: BodyContext, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
         await stage(*PITCHING)
@@ -283,12 +466,13 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             brief=ctx.brief,
-            detail=briefs.describe(ctx.detail, templates="diagram" in kinds),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail, templates="diagram" in kinds and not ctx.form),
             note=f"The author's direction for this image: {ctx.note}\n" if ctx.note else "",
             exclude=("These ideas were already used; pitch different ones:\n" + "\n".join(f"- {e}" for e in exclude) + "\n")
             if exclude
             else "",
             cards=deal(ctx.context, seed=seed),
+            mix="" if ctx.form else visual_mix.pitch_note(ctx.planned_shape, ctx.sibling_shapes),
             templates=templates_line(kinds),
             siblings=ctx.siblings,
             context=ctx.context,
@@ -332,7 +516,7 @@ class BodyRoom:
             concepts.append(entry)
         if not concepts:
             raise ImageProviderError("Claude did not pitch any ideas for this image. Click Redraw to try again.")
-        settle_templates(concepts, ctx.detail)
+        settle_templates(concepts, ctx.detail, ctx.form)
         # The judge ranks the pitches (one text call, like every room); ideas whose quote is not in the post go last.
         order = list(range(len(concepts)))
         ranking = await rank_pitches(
@@ -348,6 +532,7 @@ class BodyRoom:
         if ranking is not None:
             order = ranking.order()
         order.sort(key=lambda i: not concepts[i]["anchored"])
+        order = mixed_order(order, concepts, ctx.planned_shape)
         return {"brief": ctx.brief, "concepts": [concepts[i] for i in order], "chosen": None, "tried": [], "seed": seed}
 
     # -- drawing ---------------------------------------------------------------------------
@@ -377,6 +562,11 @@ class BodyRoom:
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches
             results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage) for i in picks))
             options = [(i, d) for i, d in zip(picks, results, strict=True) if d is not None]
+            # A diagram may also get one painted infographic of its best idea, judged beside the drawings.
+            if options and await self.paints_infographic(ctx, concepts[options[0][0]]):
+                info = await self._infographic(concepts[options[0][0]], ctx, usage)
+                if info is not None:
+                    options.append((options[0][0], info))
         if not options:
             raise ImageProviderError("None of the ideas for this image could be drawn. Click Redraw to try again.")
         options = self.with_layouts(options, ctx)
@@ -408,8 +598,10 @@ class BodyRoom:
             claim=claim,
         )
         if sheet is not None:
-            order = sheet.order()[:keep]
-            best = sheet.order()[0]
+            # A painting whose words came out wrong never wins over a drawing (it stays a finalist below them).
+            ranked = sorted(sheet.order(), key=lambda k: options[k][1].provider == raster.PROVIDER and not sheet.words_ok(k))
+            order = ranked[:keep]
+            best = ranked[0]
             for k, (i, d) in enumerate(options):
                 d.score, d.reads_as, d.fix = round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k]
                 d.alt = alt_from(d.reads_as, d.alt)
@@ -462,6 +654,11 @@ class BodyRoom:
                 options[best_k] = (i, fixed)
         else:
             order = list(range(min(keep, len(options))))
+        if sheet is not None and order:
+            swapped = await self.escalate(concepts, ideas, options, order[0], ctx, usage, context=context, post=post, claim=claim)
+            if swapped is not None:
+                options.append(swapped)
+                order = [len(options) - 1, *order][:keep]
         finalists = []
         for k in order:
             i, d = options[k]
@@ -476,10 +673,69 @@ class BodyRoom:
         winner.finalists = [d for _, d in finalists] if len(finalists) > 1 else []
         return winner, winner_index
 
+    async def escalate(
+        self,
+        concepts: list[dict[str, Any]],
+        ideas: dict[str, Any],
+        options: list[tuple[int, Drawn]],
+        best_k: int,
+        ctx: BodyContext,
+        usage: UsageSink | None,
+        *,
+        context: str,
+        post: SystemBlock,
+        claim: str,
+    ) -> tuple[int, Drawn] | None:
+        """When the best picture still scores below ``escalate_below``, polishing it again rarely saves it: draw the
+        best untried idea of a different kind of picture once (another kind or template; never for an exact form or an
+        image that builds on another) and keep it only if the judge prefers it. Returns the new option or None."""
+        i, best = options[best_k]
+        if best.score is None or best.score >= fanout(self.settings).escalate_below or ctx.form or ctx.builds_on:
+            return None
+        drawn_shapes = {shape_of(concepts[j]) for j, _ in options}
+        tried = {*ideas.get("tried", []), *(j for j, _ in options)}
+        other = next(
+            (
+                j
+                for j in range(len(concepts))
+                if j not in tried and shape_of(concepts[j]) not in drawn_shapes and concepts[j].get("anchored", True)
+            ),
+            None,
+        )
+        if other is None:
+            return None
+        await stage(*REFINING)
+        fresh = await self._safe_draw(concepts[other], ctx, "", usage)
+        if fresh is None:
+            return None
+        second = await rejudge(
+            self.llm,
+            self.settings,
+            context=context,
+            candidate=concept_text(concepts[other]),
+            fix=f"Show it as a different kind of picture: {concepts[other].get('kind')} {concepts[other].get('template') or ''}".strip(),
+            before=best.png,
+            after=fresh.png,
+            usage=usage,
+            post=post,
+            kind=str(concepts[other].get("kind") or ctx.kind),
+            claim=claim,
+        )
+        if second is None or not second.keep_after or second.score <= best.score:
+            return None
+        fresh.score, fresh.reads_as = second.score, second.reads_as
+        fresh.alt = alt_from(fresh.reads_as, fresh.alt)
+        if second.concept_fit:
+            concepts[other]["concept_fit"] = second.concept_fit
+        log.info("Body image %s: swapped a weak %s for %s", ctx.slot_id, shape_of(concepts[i]), shape_of(concepts[other]))
+        return other, fresh
+
     @staticmethod
     def claim(ctx: BodyContext) -> str:
-        """What the picture is there to say: the claim read from the written post, else the planner's purpose."""
-        return briefs.claim_of(ctx.detail) or ctx.purpose
+        """What the picture is there to say: the claim read from the written post, else the planner's purpose (and the
+        exact form it must take, when the text names one)."""
+        said = briefs.claim_of(ctx.detail) or ctx.purpose
+        return f"{said} It must be a {ctx.form}; a picture of another form is wrong here." if ctx.form else said
 
     def with_layouts(self, options: list[tuple[int, Drawn]], ctx: BodyContext) -> list[tuple[int, Drawn]]:
         """Each code-drawn diagram followed by the other layout code can draw from the same fill (a pipeline as a
@@ -641,12 +897,22 @@ class BodyRoom:
         # A diagram template has its own fixed layout: a shape other than 16:9 is drawn freehand instead.
         templated = shapes.canvas(ctx.aspect) in (None, shapes.ASPECTS[shapes.DEFAULT])
         if kind == "diagram" and idea is None and not template:
-            # A slot drawn straight from its brief: the relation read from the post picks the template.
-            template = next(iter(briefs.templates_for(ctx.detail)), "")
+            # A slot drawn straight from its brief: its exact form, else the relation read from the post, picks the template.
+            template = form_template(ctx.form) if ctx.form else next(iter(briefs.templates_for(ctx.detail)), "")
+        if kind == "chart" and idea is None and not template and ctx.form:
+            template = chart_template(ctx.form)
         if kind == "diagram" and template in TEMPLATES and not ctx.builds_on and templated:
             return await self.diagram(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
-        if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on):
-            return await self.slide(kind, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        if kind == "screenshot" and template in CARD_TEMPLATES and cards.nearby_blocks(ctx.markdown, ctx.slot_id):
+            return await self.card(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        if kind == "chart" and template in charts.RECIPES and not ctx.builds_on and "recipe" not in ctx.makers_avoided:
+            return await self.chart_recipe(template, concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        python_ok = "python" not in ctx.makers_avoided and self.pychart is not None and self.pychart.can_run()
+        if kind == "chart" and template == PYTHON_CHART and not ctx.builds_on and python_ok:
+            return await self.python_chart(concept_text(idea) if idea else ctx.brief, ctx, variation, usage)
+        if as_slide(kind, "" if template in TEMPLATES and not templated else template, builds_on=ctx.builds_on, form=ctx.form):
+            layout = slide_layout(template, kind)
+            return await self.slide(kind, concept_text(idea) if idea else ctx.brief, ctx, variation, usage, layout=layout)
         brief = concept_text(idea) if idea else ctx.brief
         prompt = render(
             "image_spec",
@@ -655,7 +921,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             brief=brief,
-            detail=briefs.describe(ctx.detail),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail),
             visual_style=ctx.visual_style,
             brand=ctx.brand + (f"\nColors: {ctx.scheme.describe()}" if ctx.scheme is not None and kind != "chart" else ""),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
@@ -684,6 +950,169 @@ class BodyRoom:
             aspect=ctx.aspect,
         )
 
+    async def card(self, template: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """A card of the post's own code, shell session or prompt (``images/cards``): Claude picks the block, lines,
+        highlights and callouts (one call), code proves every line is the post's own and draws it. A pick that is not
+        the post's own after one repair is drawn as a plain card of the nearest block."""
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        blocks = cards.nearby_blocks(ctx.markdown, ctx.slot_id)
+        wanted = template.removesuffix("_card")
+        prompt = cards.card_prompt(
+            title=ctx.title,
+            purpose=ctx.purpose,
+            idea=idea + f"\nDraw it as a `{wanted}` card when the post has such a block.",
+            detail=briefs.form_line(ctx.form)
+            + briefs.describe(ctx.detail)
+            + (f"\n{variation}" if variation else "")
+            + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
+            blocks=blocks,
+            context=ctx.context,
+        )
+        return await self.design_card(prompt, blocks, ctx.markdown, ctx.scheme or house_scheme("inferno", "white"), ctx.aspect, usage)
+
+    async def design_card(
+        self,
+        prompt: str,
+        blocks: list[Any],
+        markdown: str,
+        scheme: Scheme,
+        aspect: str,
+        usage: UsageSink | None,
+        *,
+        task: str = "card design",
+    ) -> Drawn:
+        canvas: Any = aspect if aspect in CARD_CANVASES else (1600, 900)
+
+        async def ask(note: str) -> cards.CardDesign:
+            return await self.llm.structured(
+                task=task,
+                system=with_post(self.system, markdown),
+                prompt=prompt + note,
+                schema=cards.CardDesign,
+                effort=self.settings.effort_images,
+                max_tokens=8000,
+                usage=usage,
+            )
+
+        def draw(made: cards.CardDesign, last: bool) -> tuple[bytes, int, int]:
+            issues = cards.problems(made.card, markdown)
+            if issues and not last:
+                raise ImageProviderError("\n".join(issues))
+            if issues and blocks:
+                pick = blocks[made.block - 1] if 1 <= made.block <= len(blocks) else blocks[0]
+                log.info("Card drawn plain from the post's block: %s", "; ".join(issues))
+                made.card = cards.from_block(pick, title=made.card.title)
+            return cards.render_card(made.card, scheme, canvas)
+
+        made, (png, w, h) = await draw_with_retry(ask, draw)
+        return Drawn(png, w, h, CARD_PROVIDER, made.card.model_dump_json(), made.card.alt, made.caption)
+
+    async def edit_card(self, spec: str, instruction: str, markdown: str, scheme: Scheme, aspect: str, usage: UsageSink | None) -> Drawn:
+        """Change a card's lines, highlights or callouts as the author asks; its lines stay the post's own."""
+        current = cards.CardSpec.model_validate_json(spec)
+        blocks = cards.nearby_blocks(markdown)
+        prompt = (
+            "Edit this card exactly as the author asks; keep everything the instruction does not mention. Lines stay "
+            f"copied character for character from the post.\n<instruction>\n{instruction.strip()}\n</instruction>\n"
+            f"The post's code blocks, numbered:\n{cards.blocks_menu(blocks)}\nThe current card:\n<current>\n"
+            f"{current.model_dump_json(exclude_defaults=True)}\n</current>\nReturn the whole edited card, its block number and a caption."
+        )
+        return await self.design_card(prompt, blocks, markdown, scheme, aspect, usage, task="card edit")
+
+    async def chart_recipe(self, recipe: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """A chart built by code from a recipe (``images/charts``): Claude fills the rows, words and emphasis (one call),
+        code builds the Vega-Lite spec, which is stored like any chart (``usermeta.recipe`` keeps the fill)."""
+        prompt = render(
+            "image_chart_recipe",
+            recipe=recipe,
+            title=ctx.title,
+            purpose=ctx.purpose,
+            idea=idea,
+            detail=briefs.form_line(ctx.form)
+            + briefs.describe(ctx.detail)
+            + (f"\n{variation}" if variation else "")
+            + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
+            recipe_line=charts.recipe_line(recipe),
+            context=ctx.context,
+        )
+        return await self.fill_chart(recipe, prompt, ctx.scheme, usage, aspect=ctx.aspect, system=with_post(self.system, ctx.markdown))
+
+    async def fill_chart(
+        self,
+        recipe: str,
+        prompt: str,
+        scheme: Scheme | None,
+        usage: UsageSink | None,
+        *,
+        aspect: str = "",
+        system: list[SystemBlock] | None = None,
+        task: str = "chart recipe",
+        size: tuple[int, int] | None = None,
+    ) -> Drawn:
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        width, height = size or shapes.canvas(aspect) or (1600, 900)
+        colors = scheme or house_scheme("inferno", "white")
+        built: dict[int, dict[str, Any]] = {}
+
+        async def ask(note: str) -> charts.ChartRecipeDesign:
+            return await self.llm.structured(
+                task=task,
+                system=system or self.system,
+                prompt=prompt + note,
+                schema=charts.ChartRecipeDesign,
+                effort=self.settings.effort_images,
+                max_tokens=8000,
+                usage=usage,
+            )
+
+        def draw(made: charts.ChartRecipeDesign, _last: bool) -> tuple[bytes, int, int]:
+            if made.chart.recipe != recipe:
+                raise ImageProviderError(f"Fill the `{recipe}` chart (you returned `{made.chart.recipe}`).")
+            spec = charts.build(made.chart, colors, width, height)
+            built[id(made)] = spec
+            return vega_to_png(spec, scheme=colors, illustrative=made.chart.data_is_illustrative)
+
+        made, (png, w, h) = await draw_with_retry(ask, draw)
+        illustrative = made.chart.data_is_illustrative
+        caption = clean_chart_caption(made.caption, illustrative)
+        spec = json.dumps(built[id(made)])
+        origin = "illustrative" if illustrative else "post_numbers"
+        return Drawn(png, w, h, charts.PROVIDER, spec, made.chart.alt, caption, data_origin=origin)
+
+    async def edit_chart(self, spec: str, instruction: str, scheme: Scheme | None, usage: UsageSink | None) -> Drawn:
+        """Change a recipe chart's rows, words or emphasis as the author asks; code builds it again."""
+        fill = charts.recipe_of(spec)
+        if fill is None:
+            raise ImageProviderError("This chart is not a recipe chart.")
+        prompt = (
+            f"Edit this `{fill.recipe}` chart exactly as the author asks; keep everything the instruction does not mention.\n"
+            f"<instruction>\n{instruction.strip()}\n</instruction>\nThe recipe: {charts.recipe_line(fill.recipe)}\n"
+            f"The current chart:\n<current>\n{fill.model_dump_json(exclude_defaults=True)}\n</current>\n"
+            "Return the whole edited chart and a caption."
+        )
+        return await self.fill_chart(fill.recipe, prompt, scheme, usage, task="chart recipe edit", size=charts.canvas_of(spec))
+
+    async def python_chart(self, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+        """An illustrative chart drawn by Python plotting code Claude writes (``images/pychart``), run like the post's
+        own examples; only when the author lets example code run."""
+        from inferno_ghostwriter.images.palettes import scheme as house_scheme
+
+        assert self.pychart is not None
+        return await self.pychart.draw(
+            title=ctx.title,
+            purpose=ctx.purpose,
+            idea=idea,
+            scheme=ctx.scheme or house_scheme("inferno", "white"),
+            canvas=shapes.canvas(ctx.aspect) or (1600, 900),
+            detail=briefs.describe(ctx.detail) + (f"\n{variation}" if variation else ""),
+            form=ctx.form,
+            context=ctx.context,
+            note=ctx.note,
+            usage=usage,
+        )
+
     async def diagram(self, template: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
         """A code-drawn diagram: Claude fills the template with the post's words (one call), code lays it out."""
         t = TEMPLATES[template]
@@ -693,7 +1122,7 @@ class BodyRoom:
             title=ctx.title,
             purpose=ctx.purpose,
             idea=idea,
-            detail=briefs.describe(ctx.detail),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else ""),
             template_line=f"`{t.id}`: {t.name}. Use when {t.use_when}. Looks like: {t.looks}. Set `diagram.template` to `{t.id}`.",
             context=ctx.context,
@@ -743,17 +1172,20 @@ class BodyRoom:
 
     # -- slides ----------------------------------------------------------------------------------
 
-    async def slide(self, kind: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None) -> Drawn:
+    async def slide(self, kind: str, idea: str, ctx: BodyContext, variation: str, usage: UsageSink | None, *, layout: str = "") -> Drawn:
         """An image designed as one presentation slide: Claude lays it out (one call), code checks it for slop, draws
-        it in the post's colors and can build it as a PowerPoint file (``images/slides``)."""
+        it in the post's colors and can build it as a PowerPoint file (``images/slides``). With a ``layout``
+        (``slides/archetypes.py``) Claude fills only the words, icons and numbers and code places every box."""
         canvas = ctx.aspect if ctx.aspect in slides.CANVASES else ""
         prompt = render(
-            "image_slide",
+            "image_slide_fill" if layout else "image_slide",
+            layout=layout,
+            layout_guide=slide_layouts.guide(layout) if layout else "",
             kind=kind,
             title=ctx.title,
             purpose=ctx.purpose,
             idea=idea,
-            detail=briefs.describe(ctx.detail),
+            detail=briefs.form_line(ctx.form) + briefs.describe(ctx.detail),
             variation=variation + (f"\nThe author asked: {ctx.note}" if ctx.note else "") + (f"\n{ctx.builds_on}" if ctx.builds_on else ""),
             canvas=f"Canvas: `{canvas}` ({'x'.join(map(str, slides.CANVASES[canvas]))} px), chosen by the author."
             if canvas
@@ -776,6 +1208,7 @@ class BodyRoom:
             system=with_post(self.system, ctx.markdown),
             post=ctx.markdown,
             canvas=canvas,
+            layout=layout,
         )
 
     async def design_slide(
@@ -791,6 +1224,7 @@ class BodyRoom:
         canvas: str = "",
         task: str = "slide design",
         strict: bool = True,
+        layout: str = "",
     ) -> Drawn:
         """Ask for a slide and draw it. The slop check (``slides.problems``) sends its findings back as one targeted
         repair; the last attempt is drawn as it is. ``strict=False`` (an author's edit, Freeform) checks only what
@@ -801,6 +1235,8 @@ class BodyRoom:
         blocks = system or self.system
 
         async def call(text: str, max_tokens: int, show: bool) -> slides.SlideDesign:
+            if layout:
+                return await filled(text, max_tokens, show)
             kwargs: dict[str, Any] = {
                 "task": task,
                 "system": blocks,
@@ -817,24 +1253,49 @@ class BodyRoom:
             except LLMImagesUnsupportedError:
                 return await self.llm.structured(**kwargs)
 
+        fills: dict[int, slides.SlideFillDesign] = {}
+
+        async def filled(text: str, max_tokens: int, show: bool) -> slides.SlideDesign:
+            """A layout fill turned into an ordinary slide (code places every box), so the rest is the same path."""
+            kwargs: dict[str, Any] = {
+                "task": task,
+                "system": blocks,
+                "prompt": text,
+                "schema": slides.SlideFillDesign,
+                "effort": self.settings.effort_images,
+                "max_tokens": max_tokens,
+                "usage": usage,
+            }
+            made: slides.SlideFillDesign
+            if reference is None or not show:
+                made = await self.llm.structured(**kwargs)
+            else:
+                try:
+                    made = await self.llm.structured(**kwargs, images=[reference])
+                except LLMImagesUnsupportedError:
+                    made = await self.llm.structured(**kwargs)
+            design = slides.SlideDesign(slide=slides.to_spec(made.fill, canvas), caption=made.caption)
+            fills[id(design)] = made
+            return design
+
         async def ask(note: str) -> slides.SlideDesign:
             return await call(prompt + note, 16000, True)
 
         async def fix(made: slides.SlideDesign, problems: str) -> slides.SlideDesign:
-            return await call(
-                repair_note(made.slide.model_dump_json(exclude_defaults=True), problems, alt=made.slide.alt, caption=made.caption),
-                REPAIR_MAX_TOKENS,
-                False,
+            fill = fills.get(id(made))
+            source = (
+                fill.fill.model_dump_json(exclude_defaults=True) if fill is not None else made.slide.model_dump_json(exclude_defaults=True)
             )
+            return await call(repair_note(source, problems, alt=made.slide.alt, caption=made.caption), REPAIR_MAX_TOKENS, False)
 
         def draw(made: slides.SlideDesign, last: bool) -> tuple[bytes, int, int]:
-            if canvas:
+            if canvas and not layout:
                 made.slide.canvas = canvas  # type: ignore[assignment]
             made.slide, removed = slides.clean(made.slide, strict=strict)
             if removed:
                 log.info("Slide cleaned by code: %s", "; ".join(removed))
             laid = slides.layout(made.slide, scheme or house_scheme("inferno", "white"))
-            problems = slides.problems(made.slide, laid, kind=kind, post=post, strict=strict)
+            problems = slides.problems(made.slide, laid, kind=kind, post=post, strict=strict, archetype=layout)
             if problems and not last:
                 raise ImageProviderError("\n".join(problems))
             return laid.png()

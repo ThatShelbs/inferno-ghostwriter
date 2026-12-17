@@ -26,6 +26,7 @@ from inferno_ghostwriter.images.diagrams.board import (
     esc,
     fmt,
     frame,
+    has_icon,
     pick,
     pill,
     polar,
@@ -48,11 +49,13 @@ from inferno_ghostwriter.images.diagrams.flows import (
     timeline_list_height,
 )
 from inferno_ghostwriter.images.diagrams.specs import (
+    Architecture,
     BeforeAfter,
     ComparisonTable,
     Cycle,
     DecisionTree,
     DiagramSpec,
+    Flowchart,
     Funnel,
     Glyph,
     HubSpoke,
@@ -61,13 +64,28 @@ from inferno_ghostwriter.images.diagrams.specs import (
     NestedRings,
     Pipeline,
     RadialBars,
+    Sankey,
+    SequenceDiagram,
+    Stage,
+    Subset,
     Swimlane,
     Timeline,
+    Treemap,
     ValueItem,
     Venn,
     WinnerCard,
     parse_diagram,
 )
+from inferno_ghostwriter.images.diagrams.systems import (
+    architecture,
+    architecture_height,
+    flow_direction,
+    flowchart,
+    flowchart_height,
+    sequence_diagram,
+    sequence_height,
+)
+from inferno_ghostwriter.images.diagrams.values import sankey, subset, treemap
 from inferno_ghostwriter.images.palettes import Scheme, mix
 
 W = 1400
@@ -290,6 +308,8 @@ def pipeline(b: Board, s: Pipeline, top: float) -> None:
     inner = cw - 56
     label_style = style("bold", c.ink, 34, 1.1)
     size, label_h = b.fit_many([st.label for st in s.steps], inner, 84, label_style)
+    # With icons every label moves down by one icon row, so the labels stay level across the cards.
+    lift = 64.0 if any(has_icon(st.icon) for st in s.steps) else 0.0
     for i, step in enumerate(s.steps):
         x = MARGIN + i * (cw + gap)
         fill = colors[i] if hi == i else c.card
@@ -301,9 +321,10 @@ def pipeline(b: Board, s: Pipeline, top: float) -> None:
         dot = c.card if hi == i else colors[i]
         b.circle(x + 56, cy0, 31, dot, stroke=c.bg, stroke_width=6)
         b.text((x + 32, cy0 - 22, 48, 44), str(i + 1), style("heavy", c.solid(colors[i]) if hi == i else c.on(dot), 30))
-        b.text((x + 28, cy0 + 52, inner, label_h), step.label, style("bold", ink, size, 1.1), align="left", valign="top")
+        b.icon(step.icon, (x + cw - 28 - 52, cy0 + 34, 52, 52), ink if hi == i else c.solid(colors[i]))
+        b.text((x + 28, cy0 + 52 + lift, inner, label_h), step.label, style("bold", ink, size, 1.1), align="left", valign="top")
         if step.note:
-            ny = cy0 + 52 + label_h + 14
+            ny = cy0 + 52 + lift + label_h + 14
             b.text(
                 (x + 28, ny, inner, cy0 + ch - 36 - ny),
                 step.note,
@@ -351,6 +372,8 @@ def layer_stack(b: Board, s: LayerStack, top: float) -> None:
             b.polygon(top_face, col, stroke=c.card, width=6, shadow="lift")
         else:
             b.polygon(top_face, col)
+        side = min(60.0, half_h * 0.62)  # on the face's visible lower half: the slab above covers its top
+        b.icon(s.layers[i].icon, (x - side / 2, yc + half_h * 0.08 - side / 2, side, side), c.on(col))
     lx = cx + 290 + 120
     lw = b.width - MARGIN - lx
     row_h = min(pitch - 8, 118.0)
@@ -433,6 +456,7 @@ def hub_spoke(b: Board, s: HubSpoke, top: float) -> None:
             color=c.on(fill) if hi == i else c.solid(col),
             stroke="" if hi == i else col,
             max_w=320,
+            icon=spoke.icon,
         )
         if spoke.note:
             below = py >= cy - ry * 0.2
@@ -530,6 +554,7 @@ def timeline(b: Board, s: Timeline, top: float) -> None:
     ch = mid - top - 52
     label_style = style("bold", c.ink, 30, 1.1)
     size, label_h = b.fit_many([e.label for e in s.events], cw - 52, 72, label_style)
+    iconned = any(has_icon(e.icon) for e in s.events)
     for i, ev in enumerate(s.events):
         x, col = xs[i], colors[i]
         above = i % 2 == 0
@@ -539,7 +564,9 @@ def timeline(b: Board, s: Timeline, top: float) -> None:
         fill = col if hi == i else c.card
         ink = c.on(fill) if hi == i else c.ink
         b.rect((left, y, cw, ch), fill, rx=22, shadow="soft")
-        b.text((left + 26, y + 22, cw - 52, 38), ev.when, style("heavy", ink if hi == i else c.solid(col), 30), align="left", group="when")
+        when_w = cw - 52 - (54 if iconned else 0)
+        b.text((left + 26, y + 22, when_w, 38), ev.when, style("heavy", ink if hi == i else c.solid(col), 30), align="left", group="when")
+        b.icon(ev.icon, (left + cw - 26 - 44, y + 18, 44, 44), ink if hi == i else c.solid(col))
         b.text((left + 26, y + 66, cw - 52, label_h), ev.label, style("bold", ink, size, 1.1), align="left", valign="top")
         if ev.note:
             ny = y + 66 + label_h + 10
@@ -794,14 +821,80 @@ _ALL = [
         "order, each in its actor's lane, joined by arrows that step between lanes at every handoff",
         swimlane_height,
     ),
+    Template(
+        "treemap",
+        "Treemap",
+        "what one total is made of, 3-10 parts by size (a budget, a bill, time or rows split by cause)",
+        860,
+        Treemap,
+        treemap,
+        "a card with the total on top and a map of rectangles below, each one's area its share of the total, its label, "
+        "value and share inside; the highlight is the one solid colored cell, small parts are numbered with a key under the map",
+    ),
+    Template(
+        "subset",
+        "Subset",
+        "a population filtered step by step, each a subset of the last (rows kept after each check, users at each stage), 3-6 steps",
+        860,
+        Subset,
+        subset,
+        "nested squares sharing one corner on the left, each the area of what is left after a step; on the right a row per "
+        "step with its label, value and the share it keeps of the step before and of the start; the biggest cut in solid color",
+    ),
+    Template(
+        "sankey",
+        "Sankey",
+        "amounts moving from sources to destinations through 2-3 stages (traffic, budget, tokens, users), at most 12 flows",
+        860,
+        Sankey,
+        sankey,
+        "node bars in two or three columns joined by smooth bands as wide as the amounts they carry, each node's label and "
+        "total beside its bar, optional column headers; the highlighted flow is the one solid colored band, its value on a pill",
+    ),
+    Template(
+        "architecture",
+        "Architecture",
+        "how a system's parts connect: services, stores, models and the data or requests moving between them (2-4 zones, "
+        "up to 5 parts each)",
+        700,
+        Architecture,
+        architecture,
+        "tinted columns left to right (one per zone, its name on top), component cards stacked in each with an icon, "
+        "label and note, elbow connectors between card edges with short words on small pills; the one path the reader "
+        "should follow is drawn solid in the strong color, its cards outlined and numbered in order",
+        architecture_height,
+    ),
+    Template(
+        "flowchart",
+        "Flowchart",
+        "a process that branches or loops: 3-10 steps and yes/no decisions (a review gate, a retry loop, an agent's plan-act-check flow)",
+        700,
+        Flowchart,
+        flowchart,
+        "step cards, decision diamonds with the answers on their edges, start and end pills; laid out by code left to "
+        "right (short flows) or top down (long ones), loops routed around the outside as dashed arrows; the highlight is "
+        "a solid colored node",
+        flowchart_height,
+    ),
+    Template(
+        "sequence_diagram",
+        "Sequence diagram",
+        "who calls whom, in what order: a request passing between 2-5 people, services, agents and tools (3-10 messages)",
+        700,
+        SequenceDiagram,
+        sequence_diagram,
+        "actor cards across the top with dashed lifelines down, numbered message arrows top to bottom with their words "
+        "above them, replies dashed, a call to itself as a small loop; the highlighted message in the strong color",
+        sequence_height,
+    ),
 ]
 _FITS = {
     "nested_rings": ("hierarchy", "composition"),
     "radial_bars": ("quantity",),
     "winner_card": ("comparison",),
     "pipeline": ("sequence", "cause"),
-    "layer_stack": ("hierarchy",),
-    "hub_spoke": ("composition",),
+    "layer_stack": ("hierarchy", "system"),
+    "hub_spoke": ("composition", "system"),
     "matrix_2x2": ("tradeoff", "decision"),
     "timeline": ("sequence",),
     "venn": ("composition",),
@@ -809,8 +902,14 @@ _FITS = {
     "before_after": ("comparison", "cause", "tradeoff"),
     "cycle": ("cycle",),
     "comparison_table": ("comparison",),
-    "funnel": ("quantity", "sequence"),
-    "swimlane": ("sequence",),
+    "funnel": ("quantity", "sequence", "breakdown", "flow"),
+    "treemap": ("breakdown", "quantity", "composition"),
+    "subset": ("breakdown",),
+    "sankey": ("flow",),
+    "swimlane": ("sequence", "interaction"),
+    "architecture": ("system",),
+    "flowchart": ("sequence", "decision", "cycle"),
+    "sequence_diagram": ("interaction",),
 }
 _ALL = [Template(t.id, t.name, t.use_when, t.height, t.model, t.draw, t.looks, t.height_of, _FITS[t.id]) for t in _ALL]
 TEMPLATES: dict[str, Template] = {t.id: t for t in _ALL}
@@ -840,8 +939,10 @@ def layout_diagram(spec: DiagramSpec | dict[str, Any], sch: Scheme, credit: str 
 
 def variants(spec: DiagramSpec | dict[str, Any]) -> list[DiagramSpec]:
     """Other ways code can lay out the same filled diagram, with no model call: a short pipeline or timeline as a
-    list (and a list as a row when it fits), a funnel with numbers as radial bars, a layer stack as nested rings (and
-    rings as a stack). The judge compares them with the original; [] when the template has only one layout."""
+    list (and a list as a row when it fits), a funnel with numbers or a treemap of up to seven parts as radial bars, a
+    subset as a funnel, a layer stack as nested rings (and rings as a stack), a flowchart turned from across the page
+    to down it (or back, up to ``systems.RIGHT_MAX`` layers). The judge compares them with the original; [] when
+    the template has only one layout."""
     parsed = parse_diagram(spec) if isinstance(spec, dict) else spec
     if isinstance(parsed, Pipeline | Timeline):
         count = len(parsed.steps) if isinstance(parsed, Pipeline) else len(parsed.events)
@@ -860,6 +961,31 @@ def variants(spec: DiagramSpec | dict[str, Any]) -> list[DiagramSpec]:
                 highlight=parsed.highlight,
             )
         ]
+    # A treemap of a few parts can be radial bars (largest first), and a subset is the same narrowing as a funnel.
+    if isinstance(parsed, Treemap) and len(parsed.parts) <= 7:
+        order = sorted(range(len(parsed.parts)), key=lambda i: -parsed.parts[i].value)
+        hi = pick(parsed.highlight, len(parsed.parts))
+        return [
+            RadialBars(
+                title=parsed.title,
+                takeaway=parsed.takeaway,
+                alt=parsed.alt,
+                items=[parsed.parts[i] for i in order],
+                unit=parsed.unit,
+                highlight=None if hi is None else order.index(hi),
+            )
+        ]
+    if isinstance(parsed, Subset):
+        return [
+            Funnel(
+                title=parsed.title,
+                takeaway=parsed.takeaway,
+                alt=parsed.alt,
+                stages=[Stage(label=st.label, note=st.note, value=st.value) for st in parsed.steps],
+                unit=parsed.unit,
+                highlight=parsed.highlight,
+            )
+        ]
     # A stack's foundation is the ring that holds the rest, so the order flips between the two (and the highlight with it).
     if isinstance(parsed, LayerStack):
         n = len(parsed.layers)
@@ -869,6 +995,11 @@ def variants(spec: DiagramSpec | dict[str, Any]) -> list[DiagramSpec]:
                 title=parsed.title, takeaway=parsed.takeaway, alt=parsed.alt, items=list(reversed(parsed.layers)), highlight=flipped
             )
         ]
+    if isinstance(parsed, Flowchart):  # the same flow turned a quarter: across the page or down it
+        now = flow_direction(parsed)
+        other = "down" if now == "right" else "right"
+        turned = parsed.model_copy(update={"direction": other})
+        return [turned] if flow_direction(turned) == other else []
     if isinstance(parsed, NestedRings) and len(parsed.items) >= 3:
         n = len(parsed.items)
         flipped = None if parsed.highlight is None else n - 1 - max(0, min(n - 1, parsed.highlight))
@@ -884,6 +1015,8 @@ def layout_name(spec: DiagramSpec | dict[str, Any]) -> str:
     name = TEMPLATES[parsed.template].name
     if isinstance(parsed, Pipeline | Timeline):
         return f"{name}, as a list" if _listed(parsed) else f"{name}, {'in a row' if isinstance(parsed, Pipeline) else 'on a line'}"
+    if isinstance(parsed, Flowchart):
+        return f"{name}, {'left to right' if flow_direction(parsed) == 'right' else 'top down'}"
     return name
 
 

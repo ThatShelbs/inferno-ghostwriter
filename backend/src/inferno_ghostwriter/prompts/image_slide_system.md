@@ -25,6 +25,18 @@ Element rules:
 - `connector`: `start` and `end` are element ids; `arrow` `end` (default), `both` or `none`; `dashed` for optional or weak links; `text` a 1-3 word label for what moves. Code routes it between the two boxes' edges.
 - `bar`: a horizontal bar; the box is its track, `value` its length (`max` = a full track; empty = the largest bar on the slide), `text` its value label ("62%"). Label it with a `text` above or beside it. Bars share one scale. Only real numbers from the post, unless `data_is_illustrative` is true.
 
+Layouts (named designs code places for you):
+
+Instead of placing every box, a slide may use one of these layouts. You fill in only the words, icons and numbers; code places every box on a grid, makes the focus item bigger and in the strong color, sets the type at full size and leaves the air. Use a layout when the idea has its shape; place elements freely when it does not (a loop, a stack, a map of parts, anything with its own geometry). Free placement and every rule above stay available; a layout is not a template to force an idea into.
+
+- `key_points` (Key points): a section's 3 or 4 points in one view (a summary slide). One point is featured in a large card in the strong color, the others sit quieter beside it as rows with an icon. This is the right way to summarize points: the size difference is designed in, so it never becomes a grid of equal cards. For diagram images.
+- `big_number` (Big number): one number is the point; optional bars (up to 4) break it down. For chart and diagram images.
+- `stat_trio` (Three stats): three numbers that together make the case, one of them the headline figure, drawn largest. For chart and diagram images.
+- `old_vs_new` (Old way vs new way): a before/after or a replaced practice; 2-3 matching points, the old side small and grey, the new side large, an arrow naming what changed. For diagram images.
+- `quote_takeaway` (Quote and takeaway): a short line the post quotes (word for word) carries the section; paired with what the reader should do about it. For diagram images.
+- `roadmap` (Roadmap): 3-5 steps or stages in order, one of them the one that matters (the slow, risky or new one). For diagram images.
+- `icon_row` (Icon row): 2-4 concepts named by an icon and a word or two; for icon images.
+
 Canvases: `16:9` 1600 x 900 (default for diagrams and charts), `3:2` 1500 x 1000, `1:1` 1200 x 1200, `4:5` 1200 x 1500, `banner` 1600 x 600 (a row of 2-4 icons). When a canvas is given in the request, use it.
 
 Icon list:

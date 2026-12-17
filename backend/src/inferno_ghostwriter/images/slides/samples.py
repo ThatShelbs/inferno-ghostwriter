@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from inferno_ghostwriter.images.slides.archetypes import to_spec
 from inferno_ghostwriter.images.slides.spec import CANVASES, SlideSpec
 
 
@@ -86,8 +87,110 @@ SAMPLES: dict[str, dict[str, Any]] = {
 }
 
 
+# Fills for the named layouts (``archetypes.py``), one per layout: realistic content in the post's plain voice. Each
+# is also in ``SAMPLES`` (placed on its layout's default canvas), so the gallery and the tests draw it.
+LAYOUT_SAMPLES: dict[str, dict[str, Any]] = {
+    "key_points": {
+        "layout": "key_points",
+        "headline": "Four dull habits made our evals trustworthy",
+        "points": [
+            {"icon": "tag", "label": "Hand-label 200 answers", "body": "Before any judge prompt", "focus": True},
+            {"icon": "search", "label": "Read failures", "body": "Averages hide them"},
+            {"icon": "shuffle", "label": "Shuffle the order", "body": "Judges favor first answers"},
+            {"icon": "lock", "label": "Freeze the test set", "body": "Nobody tunes on it"},
+        ],
+        "alt": "Four eval habits; hand-labelling 200 answers before writing a judge prompt is featured.",
+    },
+    "big_number": {
+        "layout": "big_number",
+        "number": "38",
+        "unit": "%",
+        "context": "of support tickets now close without a human",
+        "bars": [
+            {"label": "Password resets", "value": 71, "display": "71%"},
+            {"label": "Order status", "value": 44, "display": "44%"},
+            {"label": "Billing", "value": 23, "display": "23%"},
+            {"label": "Refunds", "value": 9, "display": "9%"},
+        ],
+        "bar_max": 100,
+        "data_is_illustrative": True,
+        "alt": "38% of support tickets close without a human, from 71% of password resets to 9% of refunds.",
+    },
+    "stat_trio": {
+        "layout": "stat_trio",
+        "headline": "Retraining is now a non-event",
+        "stats": [
+            {"number": "11 min", "label": "from merge to a deployed model", "focus": True},
+            {"number": "0", "label": "manual steps left"},
+            {"number": "$40", "label": "a month to run it"},
+        ],
+        "data_is_illustrative": True,
+        "alt": "Eleven minutes from merge to deployed model, no manual steps, forty dollars a month.",
+    },
+    "old_vs_new": {
+        "layout": "old_vs_new",
+        "old_label": "Nightly batch",
+        "new_label": "Event-driven",
+        "pairs": [
+            {"old": "Runs at 2 a.m.", "new": "Runs on every order"},
+            {"old": "Stale by lunch", "new": "Fresh within seconds"},
+            {"old": "Fails silently", "new": "Pages on the first error"},
+        ],
+        "change": "one queue",
+        "old_icon": "clock",
+        "new_icon": "bolt",
+        "alt": "A nightly batch job beside an event-driven pipeline, point by point; the event-driven side is highlighted.",
+    },
+    "quote_takeaway": {
+        "layout": "quote_takeaway",
+        "quote": "The labels mattered more than the month of model tuning.",
+        "attribution": "our lead data scientist, in the retro",
+        "takeaway": "Budget time to review labels before you budget GPU hours.",
+        "icon": "tag",
+        "alt": "A quote saying the labels mattered more than a month of tuning, with the takeaway to review labels first.",
+    },
+    "roadmap": {
+        "layout": "roadmap",
+        "headline": "Shadow mode is where most launches stall",
+        "steps": [
+            {"label": "Prototype", "note": "A notebook and 50 labels"},
+            {"label": "Offline eval", "note": "Frozen test set, three baselines"},
+            {"label": "Shadow mode", "note": "Live traffic, no user sees it", "focus": True},
+            {"label": "Gradual rollout", "note": "5%, half, then all"},
+        ],
+        "alt": "Four stages from prototype to rollout; shadow mode is highlighted as the one that stalls.",
+    },
+    "icon_row": {
+        "layout": "icon_row",
+        "items": [
+            {"icon": "database", "label": "Raw events"},
+            {"icon": "check_circle", "label": "Validation", "focus": True},
+            {"icon": "package", "label": "Packaging"},
+            {"icon": "play", "label": "Serving"},
+        ],
+        "alt": "Four icons from raw events to serving; validation is highlighted.",
+    },
+}
+SAMPLES.update({name: to_spec(fill).model_dump(mode="json") for name, fill in LAYOUT_SAMPLES.items()})
+
+
+def layout_of(name: str) -> str:
+    """The layout a sample was placed by ('' for a free-placement sample): pass it to ``slop.problems``."""
+    return name if name in LAYOUT_SAMPLES else ""
+
+
+def kind_of(name: str) -> str:
+    """The image kind a sample stands for (its word budget in the slop check)."""
+    if name in ("icons", "icon_row"):
+        return "icon"
+    return "chart" if name in ("number", "big_number", "stat_trio") else "diagram"
+
+
 def sample(name: str, canvas: str = "") -> SlideSpec:
-    """A sample slide, moved onto another canvas when one is given (boxes scaled, so it is still laid out)."""
+    """A sample slide, moved onto another canvas when one is given (boxes scaled, so it is still laid out). A layout
+    sample is placed again by code on that canvas instead (when its layout supports it)."""
+    if name in LAYOUT_SAMPLES:
+        return to_spec(LAYOUT_SAMPLES[name], canvas)
     data = SAMPLES[name]
     spec = SlideSpec.model_validate(data)
     if not canvas or canvas == spec.canvas or canvas not in CANVASES:

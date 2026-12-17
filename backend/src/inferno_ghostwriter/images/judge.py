@@ -150,6 +150,11 @@ class SheetScore(BaseModel):
         0,
         description="1-10: does what the picture reads as deliver the claim it is there to make? 0 when no claim is given.",
     )
+    teaches: int = Field(
+        0,
+        description="1-10: does a skimmer learn more from this picture than from the paragraph alone (a structure, a "
+        "comparison, a number made visible)? 0 when no claim is given.",
+    )
     fix: str = Field("", description="One concrete change that would most lift it (a word, a position, a color, a cut). '' if none.")
     text_ok: bool = Field(
         True,
@@ -412,7 +417,10 @@ async def judge_sheet(
                 "compare your own `reads_as` with that claim. 9-10 a stranger gets exactly this point from the picture "
                 "alone; 6-7 the right subject but the point has to be worked out; 1-4 it shows something else, or the "
                 f"wrong structure for the idea. When `concept_fit` is below {CONCEPT_BAR}, `fix` must be the change that "
-                "makes the picture deliver the claim (what to show, label or emphasize), not a polish note.\n"
+                "makes the picture deliver the claim (what to show, label or emphasize), not a polish note.\nScore "
+                "`teaches` 1-10: what a skimmer learns from the picture that the paragraph alone does not give them. 9-10 "
+                "a structure, comparison or number made visible that would take a paragraph to explain; 5-6 it repeats "
+                "the paragraph as a picture; 1-3 decoration.\n"
                 if claim
                 else "Leave `concept_fit` at 0.\n"
             ),
@@ -432,6 +440,9 @@ async def judge_sheet(
     def score(item: SheetScore, kind: str) -> float:
         base = float(max(1, min(10, item.score)))
         fit = max(0, min(10, item.concept_fit)) if claim and kind in CONCEPT_KINDS else 0
+        teaches = max(0, min(10, item.teaches)) if fit else 0
+        if fit and teaches:  # polish counts for less than making the point and teaching something the text does not
+            return base * 0.5 + fit * 0.3 + teaches * 0.2
         if fit:  # a picture that teaches: polish counts for less than making the point
             return base * 0.6 + fit * 0.4
         fid = max(0, min(10, item.fidelity))

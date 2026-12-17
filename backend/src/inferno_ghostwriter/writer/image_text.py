@@ -41,7 +41,13 @@ log = logging.getLogger(__name__)
 
 
 # How a body image is drawn, when its drawing says more than its slot's kind (a diagram redrawn as a chart).
-DRAWN_AS = {"vega-lite": "chart", "claude-diagram": "diagram", "claude-slide": "slide"}
+DRAWN_AS = {
+    "vega-lite": "chart",
+    "python-chart": "chart drawn by Python code",
+    "claude-diagram": "diagram",
+    "claude-slide": "slide",
+    "claude-card": "card of the post's own code or prompt",
+}
 # Where a chart's numbers come from, as the editor is told it.
 DATA_ORIGIN = {
     "real": "real data, drawn by running the Python code right above it",

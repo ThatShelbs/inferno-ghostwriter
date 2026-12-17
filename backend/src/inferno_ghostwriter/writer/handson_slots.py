@@ -77,8 +77,10 @@ def _neutral(text: str) -> str:
     return _LIBRARY_RE.sub("a chart library", text)
 
 
-def settle_slots(markdown: str, slots: list[ImageSlot], level: str) -> tuple[str, list[ImageSlot]]:
-    """Make the slots and the post agree: ``hands_on_viz`` only where a code example sits right above the placeholder."""
+def settle_slots(markdown: str, slots: list[ImageSlot], level: str, *, extra: int = MAX_EXTRA) -> tuple[str, list[ImageSlot]]:
+    """Make the slots and the post agree: ``hands_on_viz`` only where a code example sits right above the placeholder.
+
+    ``extra`` is how many pictures may be added for plotting examples that have none (a roundup raises it to its count)."""
     # 1. A hands-on slot with no code above it (or when the dial says none) is still a chart: the image just is not code-made.
     settled: list[ImageSlot] = []
     for slot in slots:
@@ -92,7 +94,7 @@ def settle_slots(markdown: str, slots: list[ImageSlot], level: str) -> tuple[str
     # 2. Plotting examples with no picture after them get one (bottom-up so line numbers stay valid).
     lines = markdown.split("\n")
     pictured = {b.end for b in code_blocks(markdown) if _followed_by_image(lines, b)}
-    room = max(0, min(MAX_EXTRA, MAX_IMAGES - len(slots)))
+    room = max(0, min(extra, MAX_IMAGES - len(slots)))
     number = _next_number(slots, markdown)
     todo = [b for b in code_blocks(markdown) if draws_chart(b) and b.end not in pictured][:room]
     added: list[ImageSlot] = []

@@ -28,6 +28,13 @@ class ImageSlot(BaseModel):
             "colors and shapes."
         ),
     )
+    form: str = Field(
+        default="",
+        description=(
+            'The exact visual this image must be, when the text names one: a roundup example\'s name ("Lollipop chart") or '
+            'a form the passage calls for ("Sankey diagram", "decision tree"). \'\' when any picture that serves the text will do.'
+        ),
+    )
     asset: str = Field(
         default="",
         description=(
@@ -59,6 +66,10 @@ class ArticlePlan(BaseModel):
     )
     callbacks: list[Callback] = Field(
         description="One to three threads the post revisits: running jokes (if the humor level allows) and key concepts."
+    )
+    visual_examples: list[str] = Field(
+        default_factory=list,
+        description="When the post walks through visual examples (chart types, diagram styles), their names in order; else empty.",
     )
     image_slots: list[ImageSlot]
     tags: list[str] = Field(description="Up to five platform tags.")
@@ -185,7 +196,10 @@ class ImagePlacement(BaseModel):
     )
     relation: str = Field(
         "",
-        description="How the parts relate: sequence, hierarchy, comparison, cause, decision, cycle, tradeoff, composition or quantity.",
+        description=(
+            "How the parts relate: sequence, hierarchy, comparison, cause, decision, cycle, tradeoff, composition, quantity, "
+            "breakdown, flow, system (components and the data moving between them) or interaction (who calls whom, in order)."
+        ),
     )
     anchor_text: str = Field(
         description="The exact paragraph or sentence (copied from the post) the image goes right after: the nearest sensible break."

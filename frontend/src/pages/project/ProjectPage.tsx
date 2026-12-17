@@ -211,6 +211,11 @@ function DialsSummary({ project, onEdit, disabled }: { project: ProjectOut; onEd
           {d.article_type_detected ? ' (type read from your brief)' : ''}
         </p>
       )}
+      {d.image_count_reason && (
+        <p>
+          <span className="text-muted">Images:</span> {d.image_count_reason}
+        </p>
+      )}
       {d.hands_on_reason && (
         <p>
           <span className="text-muted">Real-data or Illustrative charts:</span> {d.hands_on_reason}
