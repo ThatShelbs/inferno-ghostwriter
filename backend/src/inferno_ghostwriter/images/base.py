@@ -167,3 +167,42 @@ class Drawn:
     # How a code-drawn diagram is laid out when the room drew the same fill more than one way ("Pipeline, as a list").
     layout: str = ""
     finalists: list[Drawn] = field(default_factory=list)
+
+
+# How long a room waits for its slower candidates once one candidate is drawn (a painting can take up to its own
+# timeout, several minutes): a straggler past this is cancelled and the room judges what it has.
+STRAGGLER_GRACE = 120.0
+
+
+async def gather_with_grace[CandidateT](
+    awaitables: list[Awaitable[CandidateT | None]], *, grace: float | None = None
+) -> list[CandidateT | None]:
+    """Like ``asyncio.gather`` for a room's candidates, in order, but once one has a result the rest get ``grace``
+    seconds more (``STRAGGLER_GRACE``); any still running then are cancelled (a painting's process is killed) and
+    count as None, like a candidate that could not be drawn. An exception is raised as ``gather`` would.
+
+    Only for candidates made the same way (all painted): a quick code drawing would start the clock on paintings
+    that need minutes and cut them all."""
+    wait = STRAGGLER_GRACE if grace is None else grace
+    tasks = [asyncio.ensure_future(a) for a in awaitables]
+    pending = set(tasks)
+    deadline: float | None = None
+    loop = asyncio.get_running_loop()
+    try:
+        while pending:
+            timeout = None if deadline is None else max(0.0, deadline - loop.time())
+            done, pending = await asyncio.wait(pending, timeout=timeout, return_when=asyncio.FIRST_COMPLETED)
+            if not done:
+                break  # the grace ran out
+            for task in done:
+                if task.exception() is not None:
+                    raise task.exception()  # type: ignore[misc]
+            if deadline is None and any(t.result() is not None for t in done):
+                deadline = loop.time() + wait
+    finally:
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
+            log.info("Stopped %d slow candidate(s) after a %.0f s grace", len(pending), wait)
+    return [t.result() if t.done() and not t.cancelled() and t.exception() is None else None for t in tasks]

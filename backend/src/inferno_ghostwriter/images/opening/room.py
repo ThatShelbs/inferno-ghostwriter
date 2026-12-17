@@ -568,6 +568,8 @@ class OpeningRoom:
                     return painted
             return await self._build(concepts[i], scratch[k], ctx, art, sch, redraw=False, usage=usage, art_variants=ART_VARIANTS)
 
+        # No straggler grace here: candidates mix code builds (under a minute) with paintings (minutes), so a grace
+        # clock started by a code build would cut every painting (see ``base.gather_with_grace``).
         results = await asyncio.gather(*(make_one(k, i) for k, i in enumerate(picks)))
         tried.update(picks)
         options = [[i, b, scratch[k]] for k, (i, b) in enumerate(zip(picks, results, strict=True)) if b is not None]

@@ -42,6 +42,7 @@ from inferno_ghostwriter.images.base import (
     Drawn,
     ImageProviderError,
     draw_with_retry,
+    gather_with_grace,
     guest_pitches,
     repair_note,
     thumbnail_png,
@@ -562,7 +563,7 @@ class BodyRoom:
             matching = [i for i in pool if concepts[i].get("kind", ctx.kind) == ctx.kind]
             first = untried[:count] or pool[:1] or [0]
             ideas_ok = [i for i in first if i in matching] or [i for i in matching if i in untried][:count]
-            made = await asyncio.gather(*(self._painted(concepts[i], ctx, usage) for i in ideas_ok))
+            made = await gather_with_grace([self._painted(concepts[i], ctx, usage) for i in ideas_ok])
             options = [(i, d) for i, d in zip(ideas_ok, made, strict=True) if d is not None]
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches
             results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage, blocked) for i in picks))

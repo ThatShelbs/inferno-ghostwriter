@@ -49,6 +49,7 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 | 3 | 7.5 | 6 | 6.5 | 7 | 8 | images survive a Claude limit; body room rescues failed draws; truthful limit errors |
 | 4 | 7.5 | 6.5 | 6.5 | 7 | 8 | clean finalist/version labels; outcome-true version labels; opener/meme actions measured |
 | 5 | 7.5 | 7 | 6.5 | 7 | 8 | Redraw options: 4 up front, the rest under More options; quieter card |
+| 6 | 7.5 | 7 | 7.5 | 7 | 8 | 5 images at once; slow paintings cut after a 120 s grace |
 
 ## Rejected / parked ideas
 
@@ -59,7 +60,8 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 - Auto-retry after a limit reset (R3): rejected, jobs are in-memory.
 - Strengthen re-sent edits (R4): rejected, 0 of 45 consecutive edit pairs are re-sends.
 - Hide Who makes it without other models (R5): rejected, deliberate discoverability decision.
-- Raise image concurrency to 4 (R5): rejected without rate-limit evidence.
+- Raise image concurrency (R5): rejected then; **reversed in R6** with new evidence (real image-phase timings, per-backend caps already in place).
+- Straggler grace in the mixed-candidate opener (R6): rejected, it would cut every painting.
 - Group runner-ups in Versions (R4): rejected, the "Shown on the post only" filter exists.
 
 ## Rounds
@@ -271,3 +273,52 @@ Code reading: `casting.requested_kind` read the pin and the redraw note but **no
 **Scores after round 5**: quality 7.5, UX 7, speed 6.5, cost 7, reliability 8.
 
 **Next round priorities**: speed (image sequential depth 6) and in-body relevance (briefs → pitches), checked with the demo `--mix` eval wiring and code reading.
+
+### Round 6: a post's images, faster
+
+**Evidence (real timings)**
+From first-draft timestamps per image in posts made since Dec 6 (history, same local copy):
+
+| post | images | image phase (first to last first draft) | notes |
+|---|---|---|---|
+| 30 | 15 | 1,385 s (23 min) | 4 painted illustrations finished at 142-511 s, drawn charts trickled in to 1,384 s |
+| 21 | 13 | 558 s | 11 charts |
+| 31 | 13 | 713 s | painted opener done at 693 s |
+| 24 | 9 | 322 s | |
+
+Painted openers took 189-693 s. `images/schedule.CONCURRENCY` = 3 held a slot through a whole painting, while each backend already caps itself (`ClaudeCodeLLM` 3 processes, `SecondaryCLI` 3 slots, the API retries 429s with 2/6/15 s backoff and the SDK's own retries, then round 3's fallback). A room waited for its slowest candidate (a painting may run to `PAINT_TIMEOUT` = 480 s).
+Simple makespan model of post 30's real slot order (estimated durations: painting 240 s, drawing 120 s, opener 300 s; a model, not a measurement): concurrency 3 → 840 s, 4 → 600 s, 5 → 480 s; ordering paintings first made no difference in the model.
+Relevance check: only 4 of 742 stored pitches quote an anchor that is not in the post, and 0 of 146 chosen ideas. No change needed there.
+
+**Ideas (10)**
+1. Scheduler concurrency 3 → 5 (backends keep their own caps). **Chosen**
+2. Straggler grace: once one candidate is drawn, others get 120 s more, then are cancelled (process killed). **Chosen**
+3. Paintings-first ordering. Rejected: no gain in the model.
+4. Lower Codex art-direction effort (`PAINT_EFFORT` high → medium) for faster paintings. Parked: untestable for quality without paid runs.
+5. Raise ChatGPT's own 3-slot cap. Parked: no knowledge of ChatGPT's rate limits.
+6. Global cap on concurrent Claude API calls. Rejected for now: 429s are retried and fall back; a cap would also slow the text pipeline's research fan-out.
+7. Show expected time per image on the card. Parked (UX polish).
+8. Skip the opener's refine step when the winner already scores ≥ 8 (lean). Already true (`image_refine_below`).
+9. Start the meme before the opener decides when the opener cannot be a meme. Already true (`opening_may_be_meme`).
+10. Draw hands-on charts outside the semaphore (they run code, no model). Parked: they are quick (0-13 s in post 31's log) and already finish first.
+
+**Implemented**
+- `images/schedule.CONCURRENCY = 5`.
+- `images/base.gather_with_grace` + `STRAGGLER_GRACE` (120 s), used for the body room's painted candidates and the meme's painted candidates. A cancelled straggler counts as not drawn.
+- **Caught in self-review before commit**: I first used it in the opener too. Its candidates mix code builds (under a minute) with paintings (minutes): a code build would start the clock and cut every painting. Removed there, with a comment and a docstring warning.
+- Docs: `docs/images.md`, `CLAUDE.md`.
+
+**Validation**
+- `tests/unit/test_image_schedule.py`: a 30 s straggler is cancelled 0.2 s after the first result, results keep their order; nothing drawn yet means no clock; the scheduler runs exactly 5 at once with 8 jobs.
+- `usage_report.py`: calls and prompt sizes unchanged; sequential depth 6 (depth counts rounds of calls, not slots).
+- Not validated with real timings (needs paid runs and real paintings); the gain is a model estimate.
+- Full backend suite: 1851 passed, 4 skipped (18m17s, before the opener revert); after the revert, the image room, schedule, opening, meme and image-action tests: 200 passed. ruff, mypy clean.
+
+**Critique**
+- Concurrency 5 raises peak Claude API load by up to ~67% for posts with many images. The protection is retries and the round-3 fallback, not a hard cap; if API users report rate-limit errors, add a cap on concurrent API image calls.
+- The grace cuts a slow painting that might have won. With two painted candidates, the room may judge one: still a picture, minutes sooner.
+- The timings are from one author's posts (n ≈ 10 recent posts); the model estimate is not a measurement.
+
+**Scores after round 6**: quality 7.5, UX 7, speed 7.5, cost 7, reliability 8.
+
+**Next round priorities**: the Ideas board and Image studio (the other two big surfaces), and closing-meme quality signals in the history (memes average 3.1 actions).

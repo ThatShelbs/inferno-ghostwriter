@@ -39,7 +39,7 @@ from typing import Any
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.images import board, casting, likeness, medium, paint_refs, raster
-from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, guest_pitches, thumbnail_png
+from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, gather_with_grace, guest_pitches, thumbnail_png
 from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
 from inferno_ghostwriter.images.memes import scenes
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
@@ -715,11 +715,11 @@ class MemeMaker:
             # GPT paints the best paintable pitches whole instead of code drawing them: every candidate is painted.
             chosen = fits[: max(1, min(self.settings.image_candidates, MAX_PAINTED))]
             fmts = [get_format(concepts[i].format) or FALLBACK for i in chosen]
-            made = await asyncio.gather(
-                *(
+            made = await gather_with_grace(
+                [
                     self._paint(f, concept_build(f, concepts[i], art), post.title, sch, art, concept=concepts[i], usage=usage)
                     for i, f in zip(chosen, fmts, strict=True)
-                )
+                ]
             )
             for i, f, one in zip(chosen, fmts, made, strict=True):
                 if one is not None:
