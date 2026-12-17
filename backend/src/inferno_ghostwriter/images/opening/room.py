@@ -705,7 +705,10 @@ class OpeningRoom:
             if sheet is not None and sheet.reads_as[k] and concepts[i].style == "data_art":
                 built.alt = art_alt(concepts[i], sheet.reads_as[k])  # what the judge saw, for screen readers
             drawn = self._finish(snapshot, built)
-            drawn.label = labels[k]
+            # The author sees the style and the idea, not the judge's label (tags and spell-check instructions).
+            style = BY_ID[concepts[i].style].label if concepts[i].style in BY_ID else ""
+            idea = concepts[i].hook or concepts[i].concept
+            drawn.label = raster.shown_label(f"{style}: {idea}" if style else idea, drawn.provider)
             drawn.score = round(scores[k], 2) if sheet is not None else None
             drawn.reads_as = reads[k] if sheet is not None else ""
             # The alt text says what the judge saw in the picture (a meme keeps its exact words after it).

@@ -251,6 +251,17 @@ def run_actions() -> list[dict[str, Any]]:
             act("Ideas: pitch new ideas", "POST", f"/api/images/{body['id']}/redraw", json={"rethink": True, "pitch": True})
             act("Ideas: another format", "POST", f"/api/images/{body['id']}/redraw", json={"format": "illustration"})
             act("Edit", "POST", f"/api/images/{body['id']}/edit", json={"instruction": "Make the arrows orange"})
+            # The opening image and the closing meme are where authors spend most of their actions (see LOOP.md).
+            act("Redraw (opening image)", "POST", f"/api/images/{image('hero')['id']}/redraw", json={})
+            act("Edit (opening image)", "POST", f"/api/images/{image('hero')['id']}/edit", json={"instruction": "Bolder colors"})
+            act("Redraw (meme)", "POST", f"/api/images/{meme['id']}/redraw", json={})
+            act("Edit (meme)", "POST", f"/api/images/{meme['id']}/edit", json={"instruction": "Make the cast look more smug"})
+            act(
+                "Ideas: pitch new ideas (opening)",
+                "POST",
+                f"/api/images/{image('hero')['id']}/redraw",
+                json={"rethink": True, "pitch": True},
+            )
             finalists = image("hero")["finalists"]
             if len(finalists) > 1:
                 act("Finalist pick", "POST", f"/api/images/{image('hero')['id']}/pick", json={"index": 1})

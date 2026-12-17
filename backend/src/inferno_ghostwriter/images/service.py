@@ -515,8 +515,10 @@ def version_label(
     rethink: bool = False,
     pitch: bool = False,
     note: str = "",
+    provider: str = "",
 ) -> str:
-    """How a version was made, in the author's words, for Versions ("Edit: bolder arrows · ChatGPT")."""
+    """How a version was made, in the author's words, for Versions ("Edit: bolder arrows · ChatGPT"). ``provider`` is
+    what made the picture: a painting that fell back to code drawing says so instead of "painted by ChatGPT"."""
 
     def clip(text: str) -> str:
         text = " ".join(text.split())
@@ -538,8 +540,13 @@ def version_label(
         what = f"Redraw: {clip(note)}" if note.strip() else "Redraw"
     model, medium = chosen_image_model(), chosen_medium()
     who = [MODEL_LABELS[model]] if model in MODEL_LABELS else []
-    if medium in MEDIUM_LABELS:
+    painted = provider == raster.PROVIDER
+    if medium == "paint" and provider and not painted:
+        who.append("drawn by code (ChatGPT could not paint it)")
+    elif medium in MEDIUM_LABELS:
         who.append(MEDIUM_LABELS[medium])
+    elif painted:
+        who.append(MEDIUM_LABELS["paint"])
     return " · ".join([what, *who])
 
 
@@ -685,6 +692,7 @@ class ImageService:
                     rethink=rethink,
                     pitch=pitch,
                     note=note,
+                    provider=str(updates.get("provider") or image.provider or ""),
                 )
             except (ImageProviderError, LLMError) as exc:
                 updates = {"status": "error", "error": str(exc)}

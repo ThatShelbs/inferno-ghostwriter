@@ -189,3 +189,20 @@ def test_quoted_words_in_an_edit_are_lettered_exactly() -> None:
     assert "letter these exactly as quoted" in text and '"Ship it"' in text
     plain, _ = raster.change_request("A meme.", note="Make it brighter", current=b"png")
     assert "Lettering" not in plain
+
+
+def test_labels_say_what_the_author_got() -> None:
+    """Finalist and version labels name the idea and who made it, never the judge's tags or spell-check notes."""
+    from inferno_ghostwriter.images.service import version_label
+
+    assert raster.shown_label("Data art: A ring of sparks", raster.PROVIDER) == "Data art: A ring of sparks · painted by ChatGPT"
+    assert raster.shown_label("Pipeline (in a row)", "claude-diagram") == "Pipeline (in a row)"
+    assert len(raster.shown_label("word " * 80, "")) <= 140
+    # A painting that fell back to code drawing is not called painted.
+    from inferno_ghostwriter.llm.router import image_model
+
+    with image_model("codex", "paint"):
+        assert version_label(provider="claude-meme").endswith("drawn by code (ChatGPT could not paint it)")
+        assert version_label(provider=raster.PROVIDER).endswith("painted by ChatGPT")
+    assert version_label(provider=raster.PROVIDER) == "Redraw · painted by ChatGPT"
+    assert version_label(provider="claude-svg") == "Redraw"

@@ -417,6 +417,18 @@ def lettering_rule(note: str) -> str:
     return f"\nLettering: where the picture has words, letter these exactly as quoted (spelling, capitals and punctuation): {listed}."
 
 
+PAINTED_LABEL = "painted by ChatGPT"
+
+
+def shown_label(what: str, provider: str, *, limit: int = 140) -> str:
+    """A finalist's or version's label as the author reads it: what it shows, then who made it when ChatGPT painted it.
+    The judge gets its own labels (with spell-check instructions and style tags); these never carry them."""
+    what = " ".join(what.split())
+    if len(what) > limit:
+        what = what[: limit - 1].rsplit(" ", 1)[0] + "\u2026"
+    return f"{what} \u00b7 {PAINTED_LABEL}" if provider == PROVIDER else what
+
+
 def change_request(
     base: str,
     *,
