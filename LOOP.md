@@ -51,6 +51,7 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 | 5 | 7.5 | 7 | 6.5 | 7 | 8 | Redraw options: 4 up front, the rest under More options; quieter card |
 | 6 | 7.5 | 7 | 7.5 | 7 | 8 | 5 images at once; slow paintings cut after a 120 s grace |
 | 7 | 8 | 7 | 7.5 | 7 | 8 | meme room learns the author's kept vs passed-over formats, says so on the card |
+| 8 | 8 | 7 | 7.5 | 7 | 8 | free line-through-label chart check with one targeted repair; per-action size report |
 
 ## Rejected / parked ideas
 
@@ -62,6 +63,8 @@ Scores are my judgement (1-10) after each round, grounded in the evidence listed
 - Strengthen re-sent edits (R4): rejected, 0 of 45 consecutive edit pairs are re-sends.
 - Hide Who makes it without other models (R5): rejected, deliberate discoverability decision.
 - Raise image concurrency (R5): rejected then; **reversed in R6** with new evidence (real image-phase timings, per-backend caps already in place).
+- Label-on-label overlap check (R8): rejected, 0 of 27 real charts.
+- Code-enforced "no dual axes" (R8): rejected, Pareto briefs need them.
 - Give the image judge the author's format taste (R7): rejected, keep the judge independent.
 - Straggler grace in the mixed-candidate opener (R6): rejected, it would cut every painting.
 - Group runner-ups in Versions (R4): rejected, the "Shown on the post only" filter exists.
@@ -376,3 +379,43 @@ Generic families (comic strips, caption, chat thread) are shown a lot and rarely
 **Scores after round 7**: quality 8, UX 7, speed 7.5, cost 7, reliability 8.
 
 **Next round priorities**: Image studio / bulk flows (Redraw all) and cost: the critique call on every Redraw, and the sheet judge's image count.
+
+### Round 8: what each action costs, and charts whose lines run through their labels
+
+**Evidence**
+- `usage_report --actions` now also prints prompt kB, system kB and pictures per action (new columns). In-body Redraw: 2 calls, 8.6 kB prompt, 37.9 kB system (cached), 1 picture. Opener Redraw: 8.0 kB / 11.8 kB / 1. A new round of ideas: 6 calls, 27-34 kB prompt.
+- The no-call first Redraw (`pending_fix`) works in real use: 46 images in the history store one (demo judges return no fix, so the demo cannot show it).
+- Judge vs author since labels began (Dec 6): the judge's first pick is still on show for 42 of 67 images (63%), a runner-up was picked for 4 (6%), 24 (36%) were changed later.
+- Charts carry most labelled Redraws (13 of 15). Authors' words: "more professional, crisp, and consistent", "no collisions", "make the labels cleaner so they are easier to read", "Remove the orange dot on the pareto line. Also the labels on the line".
+- Scenegraph checks on the author's 27 freehand first-draft charts: label-on-label overlaps **0**; a line through a label **4** (15%: a network chart, a horizon chart, a quantile dot plot, a raincloud). The Pareto chart the author complained about also has its line through "25%", which the detector misses (it errs toward missing). Pies and dual axes in the history are forms the briefs asked for (sunbursts, radial bars, Pareto), not rule breaks.
+
+**Ideas (10)**
+1. Free check: a line through a chart's own label → one targeted repair of the spec. **Chosen**
+2. Chart rules: a line gets one label, at its end; no label where a line passes. **Chosen** (prevention side of 1)
+3. `usage_report --actions` prompt/system kB and pictures per action. **Chosen** (measurement)
+4. Label-on-label overlap check. Rejected: 0 of 27 charts.
+5. Enforce "no dual axes" in code. Rejected: the dual-axis charts were Pareto briefs that need them.
+6. House axis/legend theme in `prepare_vega_spec`. Parked: the model already sets its own axis config; a house theme would fight it; needs a visual A/B on many charts.
+7. Hide the finalist strip (6% use). Rejected: it is the free alternative to a paid Redraw; low use is not harm.
+8. Skip the critique call on repeat Redraws. Rejected: the critique is what makes "every redraw improves" true; first Redraw already free when the judge left a fix.
+9. Run the chart check on chart Edits too. Parked for round 9 (edits go through `edit_chart`).
+10. Detect line-through-label for the Pareto layout (nested layer groups). Parked: needs scenegraph group handling beyond this round.
+
+**Implemented**
+- `images/chart_lint.py` (`crossed_labels`, `problems`), wired into `BodyRoom.design`'s `draw_chart` on the first try, with a chart `repair_note` (the spec, problems, alt, caption). A check that cannot run never stops a chart.
+- `prompts/image_system.md` chart rule. `scripts/usage_report.py` size columns. Docs: `docs/images.md`, `CLAUDE.md`.
+
+**Validation**
+- `tests/unit/test_chart_lint.py`: a label on the line is found and one off it is not; no line or an unreadable spec is never flagged; a flagged first chart makes exactly one more `chart image design` call whose prompt starts "Repair this design" and quotes the label.
+- On the real history: 4 of 27 flagged (same as the hand check), 0.14 s per chart.
+- Not validated: whether the repair actually moves the label well (needs paid runs).
+- Full backend suite: 1856 passed, 4 skipped (17m09s); ruff, mypy clean.
+
+**Critique**
+- The check misses some layouts (the Pareto's nested layer groups), so it under-reports; it never invents a crossing on the 27 real charts (all 4 hits checked by eye).
+- A repair is an extra call on ~15% of freely designed charts. That is the price of fixing what authors complained about; recipe charts and code templates are untouched.
+- Character-width estimate (0.56 em) is approximate; wide glyphs or emoji could be mis-boxed.
+
+**Scores after round 8**: quality 8, UX 7, speed 7.5, cost 7, reliability 8.
+
+**Next round priorities**: chart Edits through the same check; Image studio (bulk) flow review; then the final consolidation round.

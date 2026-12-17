@@ -35,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, cards, casting, charts, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import briefs, cards, casting, chart_lint, charts, houserules, medium, paint_refs, raster, slides
 from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
@@ -59,7 +59,7 @@ from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
 from inferno_ghostwriter.images.pychart import PythonChart
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
-from inferno_ghostwriter.images.render import svg_to_png, vega_to_png
+from inferno_ghostwriter.images.render import prepare_vega_spec, svg_to_png, vega_to_png
 from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
 from inferno_ghostwriter.images.slides import archetypes as slide_layouts
 from inferno_ghostwriter.images.specs import ChartSpec, SvgSpec
@@ -1413,11 +1413,20 @@ class BodyRoom:
 
         if kind == "chart":
 
-            def draw_chart(c: ChartSpec, _last: bool) -> tuple[bytes, int, int]:
+            def draw_chart(c: ChartSpec, last: bool) -> tuple[bytes, int, int]:
                 c.vega_lite_json = shapes.fit_chart(c.vega_lite_json, aspect)
+                if not last:
+                    # A free check of the chart as drawn: a line through one of its own labels earns one targeted repair.
+                    found = chart_lint.problems(prepare_vega_spec(c.vega_lite_json, palette, scheme))
+                    if found:
+                        raise ImageProviderError("\n".join(found))
                 return vega_to_png(c.vega_lite_json, palette=palette, scheme=scheme, illustrative=c.data_is_illustrative)
 
-            chart, (png, w, h) = await design(ChartSpec, draw_chart)
+            chart, (png, w, h) = await design(
+                ChartSpec,
+                draw_chart,
+                lambda made, problems: repair_note(made.vega_lite_json, problems, alt=made.alt, caption=made.caption),
+            )
             caption = clean_chart_caption(chart.caption, chart.data_is_illustrative)
             origin = "illustrative" if chart.data_is_illustrative else "post_numbers"
             return Drawn(png, w, h, "vega-lite", chart.vega_lite_json, chart.alt, caption, data_origin=origin)
