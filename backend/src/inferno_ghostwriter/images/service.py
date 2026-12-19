@@ -38,6 +38,7 @@ from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.art import DataArtSpec, render_art
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
 from inferno_ghostwriter.images.body import CARD_PROVIDER, RENDER_WIDTH, BodyContext, BodyRoom
+from inferno_ghostwriter.images.body import usable_first as body_ruled_last
 from inferno_ghostwriter.images.body import way_to_draw as body_way
 from inferno_ghostwriter.images.codeblocks import code_before, replace_code
 from inferno_ghostwriter.images.diagrams import parse_diagram, render_diagram, render_diagram_png
@@ -1377,7 +1378,7 @@ class ImageService:
             drawn = await self.body.draw_one(concepts[stored["chosen"]], ctx, variation, usage)
             return (await self.body.score(drawn, ctx, usage) if image.builds_on else drawn), {}
         if rethink and stored and not pitch:
-            untried = [i for i in range(len(concepts)) if i not in set(stored.get("tried", []))]
+            untried = body_ruled_last(concepts, [i for i in range(len(concepts)) if i not in set(stored.get("tried", []))])
             if untried:
                 i = untried[0]
                 stored["chosen"], stored["tried"] = i, sorted({*stored.get("tried", []), i})

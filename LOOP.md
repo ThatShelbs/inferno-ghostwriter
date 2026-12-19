@@ -75,12 +75,16 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 0 (baseline) | 5 | 7 | 6 | 5 | 7 | 7.5 | 7 | 8.5 | openers 36%, memes 50% kept first; judge reads maker labels |
 | 1 | 5.5 | 7 | 6 | 6.5 | 7 | 7.5 | 7 | 8.5 | blind, shuffled judge; blind refine check (no paid validation yet) |
 | 2 | 6 | 7 | 6 | 7 | 7 | 7.5 | 7 | 8.5 | opener learns kept styles; anchored score levels; `image_history.py` measures first attempts |
+| 3 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7 | 8.5 | vetoed body ideas never drawn while others remain; body board shows verdicts; bulk runs measured apart |
 
 ## Rejected / parked ideas (loop 2)
 
 - Pairwise / tournament judging (R1): parked; costs extra vision calls and needs a paid eval to justify it. Revisit with a measured judge-agreement number.
 - Gemini/Antigravity as a third painter (R2): blocked, not rejected: `agy` is not installed on this machine, so it can be neither built against a real CLI nor tested. Needs the owner to install it, and evidence its CLI can return a picture.
 - Ask GPT for 16:9 openers instead of 3:2 (R2): parked; the history has painted openers at 1672x941 and 1600x900, so it may work, but proving it needs a real Codex call on the owner's account. Evidence of need: one author edit asking for a wider Medium thumbnail.
+- Draw one in-body candidate instead of two (R3): rejected on evidence: among body images with two ideas drawn, the judge's winner was the lower-ranked idea in about 31 of 100, and the author overrode the body judge only 2 times in 85.
+- More meme pitch steering away from passed-over formats (R3): parked; the posts where half the first pitches were passed-over formats (p34, p35) predate loop 1's meme taste, so there is no after-data yet.
+- A "close call" hint when the top two finalists are near (R3): rejected; the author's runner-up swaps in openers and memes were mostly confident judge misses (gaps of 3+ points), not close calls.
 - Learn from "Pitch only in these formats" requests (R2): rejected for now; the kept/passed counts already see the outcome of those requests.
 - Fewer Claude SVG opener builds while GPT paints (R1): parked; loop 1 rejected cutting opener candidates, and the blind judge should be given a chance first. Revisit with kept-first rates after R1.
 
@@ -171,6 +175,48 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 - The full suite was not rerun after the two test-only fixes (the affected files were, twice).
 
 **Next round priorities**: the meme first attempt (50% kept) with the history script; whether body rooms waste candidates (two drawn when one usually wins by a wide margin); real-data chart first attempts; offer the owner a paid before/after judge check (blind + anchored) on a few posts.
+
+### Round 3: vetoed ideas stay undrawn, the body board shows the judge's verdict, and bulk redraws stop skewing the numbers
+
+**Evidence**
+- Meme first drafts, last 16 posts: 8 kept. Of the 8 misses, 4 went to a "Pitch only in these formats" round (they don't know, is this a, distracted, right? right? twice), 2 ended on a runner-up, 2 were steered by edits. Expanding brain led 5 times overall and was never kept as first drawn. In p34 four of six first pitches were formats this author passes over, but those posts predate loop 1's meme taste (no after-data).
+- Body rooms: among images with two ideas drawn, `chosen` (concepts are stored in rank order) was the top-ranked drawn idea about 69 times and a lower one about 31; the author ended on a body runner-up only 2 of 85 times. The second candidate earns its cost.
+- Body pitch verdicts were thrown away: `BodyRoom.pitch` used the ranking to order ideas and dropped the scores, notes and vetoes, so the board showed no score or *Ruled out*, and `spread` (one of each kind before a second) drew from every untried idea, including a vetoed one whose shape was new; *Draw next idea* and the weak-winner swap ignored vetoes too. The opener has never built a ruled-out pitch while others remain (`pick_builds`).
+- Real-data charts looked like the weakest body kind (64% kept first, round 2), but all 9 replaced ones are in post 32, redrawn together at 04:06-04:07 and moved to the next idea together at 04:12-04:13: one *Redraw all*, not nine misses.
+
+**Ideas**
+
+| # | idea | I | E | Ef | F | C | R | total | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Body ideas keep the judge's verdict; a vetoed idea is never drawn while another remains; board shows score, note, *Ruled out* | 4 | 4 | 4 | 5 | 4 | 4 | 25 | **done** |
+| 2 | History report: bulk runs aside, `--since` | 4 | 5 | 4 | 5 | 4 | 5 | 27 | **done** |
+| 3 | Draw one body candidate instead of two | 3 | 4 | 5 | 5 | 5 | 2 | 24 | rejected (second wins ~31%) |
+| 4 | Meme taste counts first tries (a format that leads but is rarely kept as drawn) | 2 | 2 | 3 | 4 | 3 | 3 | 17 | not done (one format affected) |
+| 5 | Steer meme first rounds harder away from passed-over formats | 3 | 2 | 4 | 4 | 4 | 3 | 20 | parked (pre-taste evidence) |
+| 6 | "Close call" hint on the card | 2 | 1 | 4 | 5 | 4 | 4 | 20 | rejected (misses were confident) |
+| 7 | Bound `spread` by pitch score (no far weaker idea for variety) | 3 | 1 | 4 | 4 | 4 | 3 | 19 | later, once stored body scores exist |
+| 8 | Store body pitch scores to measure ranking vs winner | 3 | 3 | 5 | 5 | 5 | 5 | 26 | **done as part of 1** |
+| 9 | Real-data chart quality work | 2 | 1 | 2 | 3 | 3 | 3 | 14 | rejected (97% kept first, bulk aside) |
+| 10 | Paid before/after judge check | 4 | 3 | 3 | 3 | 4 | 5 | 22 | needs the owner's OK (asked in round 2) |
+
+Only two changes were warranted; a third was not forced.
+
+**Implemented**
+- `images/body.py`: `ruled_out`, `usable_first`, `candidates` (spread over the ideas the judge did not rule out; a ruled-out idea only when nothing else is left); `BodyRoom.pitch` stores `ranking.entry(i)` as each concept's `panel`; `run` draws `candidates(...)` and rescues usable ideas before vetoed ones; the weak-winner swap skips vetoed ideas. `ImageService` *Draw next idea* takes ruled-out ideas last. `api/image_room._body_room` fills `score`, `note`, `ruled_out`, and `ideas_left` no longer counts vetoed ideas (as the other rooms). No frontend change: the board already renders these fields for every room.
+- `scripts/image_history.py`: `bulk_times` (versions of 3 or more images of one post within 120 s, first drafts excluded), a "bulk redraws aside" table, `--since YYYY-MM-DD`.
+
+**Validation**
+- New: `tests/unit/test_body_verdicts.py` (3: the pure case where `spread` over every idea picked the vetoed one (`[0, 2]`) and `candidates` picks `[0, 1]`, a vetoed idea still drawn when it is the only one left; a full pitch + run never draws the vetoed idea and stores every verdict; the board shows score, note, *Ruled out* and counts ideas left without vetoed or unjudged-older confusion), `tests/unit/test_image_history.py` (3: kept-first, bulk detection, a report on a real database with a *Redraw all* set aside and `--since`).
+- Full backend suite: **1876 passed, 4 skipped** (17m11s). ruff, ruff format, mypy clean.
+- `usage_report.py`: image calls 20, depth 6, prompt kB 123.8: no cost change.
+- `image_history.py` on the author's live database (counts moved slightly since round 2: the author is using the app): kept first with bulk runs aside: real-data charts **97%** (28/29, was shown as 70%), charts 79%, diagrams 80%, opening **43%**, meme **36%**.
+
+**Critique / limitations**
+- Older body images have no stored verdicts, so their boards show no scores (correct, but uneven until redrawn).
+- Vetoes were rare in the history (no stored data to count them), so how often a vetoed idea was actually drawn before is unknown; the fix is cheap and matches the other rooms.
+- The bulk heuristic (3 images within 120 s) could also swallow an author quickly editing three images by hand; with first drafts excluded this seems rare, and both tables are printed.
+
+**Next round priorities**: memes and openers are the clear weak spots (36% / 43% kept first even with bulk aside). Look at what the meme room shows the judge and the writers (format menu, first-round mix) on the code side, since new real posts are needed to see the effect of rounds 1-2's judge changes.
 
 ---
 

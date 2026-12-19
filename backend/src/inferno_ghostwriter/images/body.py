@@ -316,6 +316,24 @@ def shape_of(idea: dict[str, Any]) -> tuple[str, str]:
     return str(idea.get("kind") or ""), str(idea.get("template") or "")
 
 
+def ruled_out(idea: dict[str, Any]) -> bool:
+    """Whether the pitch judge vetoed this idea (false, off-topic, mean, or not drawable well in its kind)."""
+    return bool((idea.get("panel") or {}).get("vetoed"))
+
+
+def usable_first(concepts: list[dict[str, Any]], pool: list[int]) -> list[int]:
+    """``pool`` with ruled-out ideas moved to the end (kept for a last-resort rescue, never drawn while others remain)."""
+    return sorted(pool, key=lambda i: ruled_out(concepts[i]))
+
+
+def candidates(concepts: list[dict[str, Any]], untried: list[int], count: int) -> list[int]:
+    """The untried ideas to draw: spread across kinds and templates (``spread``) over the ideas the judge did not rule
+    out; a ruled-out idea only when nothing else is left. Spreading over every idea would reach for a vetoed one just
+    because its shape is new."""
+    usable = [i for i in untried if not ruled_out(concepts[i])] or untried
+    return spread(concepts, usable, count)
+
+
 def spread(concepts: list[dict[str, Any]], pool: list[int], count: int) -> list[int]:
     """The ideas worth drawing, best first: one of each kind and template before a second of any, so the judge
     compares different pictures (a tree against a table, a diagram against a chart) and not one diagram twice."""
@@ -536,6 +554,10 @@ class BodyRoom:
         )
         if ranking is not None:
             order = ranking.order()
+            # Each idea keeps the judge's verdict, like the opening and meme rooms: the board shows the score and note,
+            # and a vetoed idea is never drawn while another remains (``ruled_out``).
+            for i, concept in enumerate(concepts):
+                concept["panel"] = ranking.entry(i)
         order.sort(key=lambda i: not concepts[i]["anchored"])
         order = mixed_order(order, concepts, ctx.planned_shape)
         return {"brief": ctx.brief, "concepts": [concepts[i] for i in order], "chosen": None, "tried": [], "seed": seed}
@@ -551,9 +573,9 @@ class BodyRoom:
         concepts = ideas["concepts"]
         count = max(1, fanout(self.settings).body_candidates)
         pool = among if among else list(range(len(concepts)))
-        untried = [i for i in pool if i not in set(ideas.get("tried", []))]
-        # Code-drawn candidates differ in kind or template where the pitches allow it (``spread``).
-        picks = spread(concepts, untried, count) or pool[:1] or [0]
+        untried = usable_first(concepts, [i for i in pool if i not in set(ideas.get("tried", []))])
+        # Code-drawn candidates differ in kind or template where the pitches allow it, never by drawing a vetoed idea.
+        picks = candidates(concepts, untried, count) or pool[:1] or [0]
         options: list[tuple[int, Drawn]] = []
         blocked: list[LLMError] = []
         await drawing(len(picks))
@@ -705,7 +727,10 @@ class BodyRoom:
             (
                 j
                 for j in range(len(concepts))
-                if j not in tried and shape_of(concepts[j]) not in drawn_shapes and concepts[j].get("anchored", True)
+                if j not in tried
+                and shape_of(concepts[j]) not in drawn_shapes
+                and concepts[j].get("anchored", True)
+                and not ruled_out(concepts[j])
             ),
             None,
         )

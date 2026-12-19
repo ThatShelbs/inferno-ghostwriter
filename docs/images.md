@@ -159,6 +159,7 @@ Every step of the room then works from it:
 - **Pitch** (`image_ideas.md`): the room is told the claim, the parts and the relation, and which diagram templates were built for that relation.
 - **The relation picks the template** (`briefs.RELATION_TEMPLATES`, `body.settle_templates`): a diagram idea that named no template takes the first one built for the relation that no other idea uses, and a slot drawn straight from its brief uses the relation's first template. With no relation, or none left, the idea is [designed as a slide](#slides-images-designed-like-a-presentation-slide) (drawn freehand only in Freeform).
 - **Candidates differ** (`body.spread`): the ideas drawn are one of each kind and template before a second of any, so the judge compares a tree with a table or a diagram with a chart, not one diagram twice.
+- **The judge's verdict stays with each idea** (`panel` on every in-body concept, like the opener and meme boards): the Ideas board shows each pitch's score and the judge's note, and a pitch the judge vetoed (false, off-topic, or not drawable well in its kind) is marked *Ruled out*. A ruled-out idea is never drawn while another remains: not as a second candidate for variety (`body.candidates`; spreading over every idea used to reach for a vetoed one just because its shape was new), not by *Draw next idea*, not as the weak winner's swap.
 - **Two layouts from one fill** (`diagrams.variants`, `BodyRoom.with_layouts`): a filled pipeline or timeline is also drawn as a list, a funnel with numbers or a treemap of up to seven parts as radial bars, a subset as a funnel, a layer stack as nested rings. Code draws the second layout from the same fill with no model call, and both are judged; the finalist strip says which layout each is.
 - **Judge** (`judge.py`): pitches for a diagram or chart are ranked on story fit 0.5, clarity 0.4, surprise 0.1 (every other pitch keeps 0.4 / 0.35 / 0.25). The picture judge scores `concept_fit` (does what the picture reads as deliver the claim?), which is 40% of the total for a diagram, illustration or chart. A winner whose `concept_fit` is below 7 is always rebuilt with the judge's fix, whatever its overall score, and the second look keeps the rebuilt picture only if it is better. A diagram is judged first on whether it is the right structure for the idea and whether a skim reader learns the point from the picture alone. An image with no stored claim is judged against its planned purpose.
 
@@ -727,9 +728,10 @@ Each run writes a contact sheet with the finalists, the judge's readings, scores
 ```bash
 uv run python scripts/image_history.py              # free: reads a copy of your own database, sends nothing anywhere
 uv run python scripts/image_history.py --recent 8 --json out.json
+uv run python scripts/image_history.py --since 2026-12-19   # only posts started on or after a date
 ```
 
-It prints, per kind of image, how often the picture on show is still the first draft (over every post and the latest ones), the same split by what made the first draft, how often you ended on a finalist the judge ranked lower, and per persona the opening styles and meme formats the rooms will be told you keep or pass over. Run it before and after a change meant to improve first attempts.
+It prints, per kind of image, how often the picture on show is still the first draft (over every post and the latest ones), the same split by what made the first draft, the same with bulk runs set aside (versions of three or more images made within two minutes, as with *Redraw all*, say the set was redone, not that one picture missed), how often you ended on a finalist the judge ranked lower, and per persona the opening styles and meme formats the rooms will be told you keep or pass over. Run it before and after a change meant to improve first attempts.
 
 ### What each action costs
 
