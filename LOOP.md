@@ -82,6 +82,7 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 7 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | unjudged images say why (every room); Settings warns when no model can judge pictures |
 | 8 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | measurement: judged vs unjudged first drafts, a judge-consistency eval, the paid image eval's crash fixed |
 | 9 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | independent review: 7 of 9 findings fixed (compare, painted vetoes, warning cases, stale notes), 2 judged not bugs |
+| 10 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | final measurements and report; first-attempt column unchanged because no new posts exist to measure |
 
 ## Rejected / parked ideas (loop 2)
 
@@ -459,6 +460,84 @@ Only two changes were warranted; a third was not forced.
 **Critique**: two findings (5 for Tweak/A-B, 6 for the stored taste) were judged not to be bugs introduced by this loop, with the reasons above; the reviewer's report is model output and each claim was checked before acting. The review confirms the riskiest change (the shuffle) maps correctly, but it cannot confirm that the blind, anchored judge picks better pictures: only real runs can.
 
 **Next round**: round 10, the final report.
+
+### Round 10: final measurements and report
+
+Re-ran the baseline commands (`usage_report.py`, `--actions`, `image_history.py --since 2026-12-19`), checked CLAUDE.md and `docs/images.md` against every change (added the judge's skip reasons and the cached meme menu to CLAUDE.md), and wrote the report below. No product code changed this round; the last full runs are round 9's (backend 1885 passed, 4 skipped; frontend 240 passed). `image_history.py --since 2026-12-19` finds **0 posts**: there is no after-data for first attempts yet.
+
+---
+
+## Final report (loop 2)
+
+### What changed, round by round
+
+| round | change | kind |
+|---|---|---|
+| 1 | The picture and pitch judges are blind (no maker labels; the artifact rule covers every candidate) and shuffled (content-seeded order, verdicts mapped back); the refine check is not told which version has its own fix | judging |
+| 2 | The opener learns which styles each author keeps and passes over (Auto only, a nudge on pitch totals, said on the card) | first attempt, parity |
+| 2 | Anchored score levels replace "most candidates are a 4 to 7"; a longer description earns nothing | judging |
+| 2 | `scripts/image_history.py`: kept-first per kind and maker, judge agreement, taste per persona, from a copy of the database | measurement |
+| 3 | In-body pitches keep the judge's verdict; a vetoed idea is never drawn while another remains (code-drawn round 3, painted round 9); the board shows scores, notes, *Ruled out* | first attempt, parity |
+| 3 | The history report sets bulk runs (*Redraw all*) aside and takes `--since` | measurement |
+| 4 | The meme format menu rides in the cached system block, one per medium | cost, speed |
+| 4 | Memes are no longer told to vary away from formats the author keeps | first attempt |
+| 4 | Dead `memes.generate.pick` removed | simplification |
+| 5 | An Edit that only changes the words points to *Words* (exact words, no model call for code-drawn images); *Words* says truthfully what happens to a painting | UX, first-attempt edits |
+| 6 | A failed redraw, edit or comparison keeps a good picture ready with a calm note instead of marking it broken (Real-data charts and the chart switch excepted) | reliability |
+| 7 | Images the judge never compared say why (every room); Settings warns when no model can judge pictures (subscription without a ChatGPT judge) | honesty, provider intelligence |
+| 8 | Kept-first split by judging; `evals/judge_consistency.py` (order effects); the paid image eval's `build_services()` crash fixed | measurement |
+| 9 | Independent review: 7 of 9 findings fixed | reliability |
+
+Commits: `07d80a7`, `5c45b50`, `a77f06f`, `c451a2e`, `56d2b45`, `8244707`, `b087284`, `ace00b1`, `87a25d5` (plus the setup `edb967b` and this report). 40 files changed against the base `2c229af`.
+
+### Measured before and after (free measurements; no paid runs were made)
+
+| measure | before (2c229af) | after | source |
+|---|---|---|---|
+| Image calls per demo post | 20 | 20 | `usage_report.py` |
+| Image calls in a row (depth) | 6 | 6 | `usage_report.py` |
+| Fresh (uncached) image prompt per post | 124.1 kB | **102.1 kB (-18%)** | `usage_report.py` |
+| Meme pitch call, fresh prompt | 26.0 kB | **4.5 kB** | `usage_report.py` |
+| Cached image system per post | 328.4 kB | 356.6 kB (cached 1 h) | `usage_report.py` |
+| Calls per card action (Redraw, pick, new round, Edit, finalist, Replace) | 2, 2, 6, 2, 1, 2 | 2, 2, 6, 2, 1, 2 | `--actions` |
+| Backend tests | 1858 passed | 1885 passed (4 skipped both) | `pytest` |
+| Frontend tests | 234 passed | 240 passed | `vitest` |
+| A good picture marked `error` by a failed redraw/edit/compare | yes (post 35's opener) | no | code + tests |
+| In-body pitch verdicts kept | no | yes | code + tests |
+| Paid image eval runnable | no (crashed on `build_services()`) | yes (demo wiring verified) | `evals/image_quality.py --demo` |
+
+### First-attempt success
+
+**Not yet measurable.** The baseline (author's history, every post, bulk runs aside): opening image **43%** kept first, closing meme **36%**, charts 79%, diagrams 80%, real-data charts 97% (the apparent 64% in round 2 was one post's *Redraw all*). In the last 12 posts: openers 36%, memes 50%. The changes aimed at these numbers (blind/shuffled/anchored judge, opener taste, meme variety line, vetoed ideas undrawn) take effect on new posts only, and `image_history.py --since 2026-12-19` finds none yet. The judged/unjudged split so far: openers judged 7/24 kept (29%), unjudged 0/1; memes judged 8/23 (35%), unjudged 1/3: too few unjudged to say whether judging helps.
+
+### Removed or simplified
+- Maker labels in every judge prompt, the paintings-only artifact rule and the "after your fix" label (round 1).
+- The score instruction that compressed judgments ("most are 4-7") (round 2).
+- `memes.generate.pick` (dead code) (round 4).
+- No new buttons. Added: one hint inside Edit, one Settings warning, two lines in *About this image*, a calm note on failure; every one appears only when it applies.
+
+### Remaining weaknesses and technical debt
+- **No paid validation.** The judge changes are verified for correctness (tests, an independent review) but not for picture quality. The riskiest is the anchored rubric (round 2): if it shifts scores, `image_refine_below` and `escalate_below` fire more or less often (cost moves with them).
+- **The author's setup cannot judge without ChatGPT** (Claude subscription = Claude Code, no pictures). Rounds 7 and 9 make that visible; only signing in fixes it.
+- **Gemini/Antigravity painting and Gemini as a vision judge** were not built: `agy` is not installed on this machine and its picture abilities could not be checked.
+- **16:9 openers** from GPT painting (parked, needs one paid probe).
+- `scripts/opening_gallery.py --real` is broken and, fixed, would redraw openers in the live database (owner's call); `evals/` and `scripts/` are outside mypy, which is how the eval crash went unnoticed.
+- The words detector and the edit-cast parsers are English phrase rules.
+- Existing images already in `error` with a good picture (post 35's opener) stay so until the author's next successful draw.
+
+### Greatest user impact (expected)
+1. **The blind, shuffled, anchored judge** (rounds 1-2): the opener and meme are chosen among mixed makers, and the history showed the judge favouring code drawings the author then replaced with GPT paintings.
+2. **Knowing when pictures went unjudged** (round 7) for an author on the Claude subscription: 29 opener/meme states in this history shipped unjudged, silently.
+3. **Failures that no longer break good pictures** (rounds 6, 9).
+4. **Edits that only change words going to Words** (round 5): about 13 meme edits in the history, five in a row on one meme.
+5. **The opener's and meme room's taste** (rounds 2, 4) and **vetoed ideas never drawn** (rounds 3, 9).
+
+### Recommended next steps
+1. Keep ChatGPT signed in (or use the API connection) so pictures are judged; check Settings → *Optional models* for the new warning.
+2. After 5-10 new posts: `uv run python scripts/image_history.py --since 2026-12-19`; compare openers (43%) and memes (36%) kept first.
+3. With the owner's OK, the paid plan from round 8: `evals/image_quality.py --yes` on the base commit and this branch (blind human comparison of the two contact sheets), then `evals/judge_consistency.py --yes` on each.
+4. Put `evals/` and `scripts/` under mypy in CI; decide on `opening_gallery.py --real`.
+5. If Antigravity is installed later, check whether `agy` can return a picture before building a Gemini painter.
 
 ---
 
