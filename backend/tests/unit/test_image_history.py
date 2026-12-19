@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from scripts.image_history import bulk_times, kept_first, report
 from sqlmodel import Session
 
 from inferno_ghostwriter.db import Persona, Project, ProjectImage
-from scripts.image_history import bulk_times, kept_first, report
 
 
 def _at(minute: int, second: int = 0) -> str:

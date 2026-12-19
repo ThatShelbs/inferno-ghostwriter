@@ -357,3 +357,33 @@ async def test_the_pitch_room_hears_the_authors_taste_and_ranks_with_it() -> Non
     for c, a, b in zip(concepts, plain, nudged, strict=True):
         assert b - a == post.taste.nudge(c.format)
     assert any(c.format != "comic_strip_3" for c in concepts)
+
+
+async def test_the_format_menu_is_cached_once_per_medium_and_kept_out_of_the_prompt() -> None:
+    from inferno_ghostwriter.images.memes import formats
+
+    maker = MemeMaker(FakeLLM(), Settings())
+    drawn, painted = maker._pitch_systems[False][0], maker._pitch_systems[True][0]
+    assert drawn.cache and drawn.ttl == "1h" and drawn.text.startswith(maker.system[0].text)
+    assert formats.menu() in drawn.text and formats.menu(painted=True) in painted.text
+    assert formats.menu(painted=True) not in drawn.text  # paint-only formats only when GPT paints
+    llm = FakeLLM()
+    await MemeMaker(llm, Settings()).make("", POST, ART)
+    pitch = next(c for c in llm.calls if c["task"] == "meme ideas")
+    assert formats.menu() not in pitch["prompt"] and "listed in the system prompt under The meme formats" in pitch["prompt"]
+    # The same system text for every post, so the second post reads it from the prompt cache.
+    other = MemeMaker(FakeLLM(), Settings())
+    assert other._pitch_systems[False][0].text == drawn.text
+
+
+async def test_a_format_this_author_keeps_is_not_one_to_vary_away_from() -> None:
+    from inferno_ghostwriter.images.memes import taste
+
+    keeps = get_format("is_this_a")
+    other = get_format("nope_yep")
+    assert keeps is not None and other is not None
+    post = replace(POST, recent_formats=(keeps.name, other.name), taste=taste.FormatTaste(liked=("is_this_a",)))
+    llm = FakeLLM()
+    await MemeMaker(llm, Settings()).make("", post, ART)
+    prompt = next(c for c in llm.calls if c["task"] == "meme ideas")["prompt"]
+    assert f"last memes used: {other.name}." in prompt and f"last memes used: {keeps.name}" not in prompt

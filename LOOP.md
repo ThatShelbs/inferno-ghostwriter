@@ -76,12 +76,15 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 1 | 5.5 | 7 | 6 | 6.5 | 7 | 7.5 | 7 | 8.5 | blind, shuffled judge; blind refine check (no paid validation yet) |
 | 2 | 6 | 7 | 6 | 7 | 7 | 7.5 | 7 | 8.5 | opener learns kept styles; anchored score levels; `image_history.py` measures first attempts |
 | 3 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7 | 8.5 | vetoed body ideas never drawn while others remain; body board shows verdicts; bulk runs measured apart |
+| 4 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7.5 | 8.5 | meme menu cached (fresh prompt -17% per post); memes no longer varied away from kept formats; dead code out |
 
 ## Rejected / parked ideas (loop 2)
 
 - Pairwise / tournament judging (R1): parked; costs extra vision calls and needs a paid eval to justify it. Revisit with a measured judge-agreement number.
 - Gemini/Antigravity as a third painter (R2): blocked, not rejected: `agy` is not installed on this machine, so it can be neither built against a real CLI nor tested. Needs the owner to install it, and evidence its CLI can return a picture.
 - Ask GPT for 16:9 openers instead of 3:2 (R2): parked; the history has painted openers at 1672x941 and 1600x900, so it may work, but proving it needs a real Codex call on the owner's account. Evidence of need: one author edit asking for a wider Medium thumbnail.
+- Spread painted meme candidates across formats (R4): rejected; 16 of 19 painted finalist sets already show three different formats, and the repeats came from format-restricted rounds the author asked for.
+- Move the opener's menus into the cached block too (R4): not worth it; they are about 7.7 kB and depend on the post's eligible styles.
 - Draw one in-body candidate instead of two (R3): rejected on evidence: among body images with two ideas drawn, the judge's winner was the lower-ranked idea in about 31 of 100, and the author overrode the body judge only 2 times in 85.
 - More meme pitch steering away from passed-over formats (R3): parked; the posts where half the first pitches were passed-over formats (p34, p35) predate loop 1's meme taste, so there is no after-data yet.
 - A "close call" hint when the top two finalists are near (R3): rejected; the author's runner-up swaps in openers and memes were mostly confident judge misses (gaps of 3+ points), not close calls.
@@ -217,6 +220,47 @@ Only two changes were warranted; a third was not forced.
 - The bulk heuristic (3 images within 120 s) could also swallow an author quickly editing three images by hand; with first drafts excluded this seems rare, and both tables are printed.
 
 **Next round priorities**: memes and openers are the clear weak spots (36% / 43% kept first even with bulk aside). Look at what the meme room shows the judge and the writers (format menu, first-round mix) on the code side, since new real posts are needed to see the effect of rounds 1-2's judge changes.
+
+### Round 4: the meme menu moves into the cached block, and memes stop being steered away from formats the author keeps
+
+**Evidence**
+- `usage_report.py`: the meme pitch call sent the largest fresh prompt of any image task, 26.0 kB per call; 21.5 kB of it (26.5 kB when painting) is the format menu (`formats.menu`), which is the same for every post and every call of a medium. CLAUDE.md's caching rule says static menus belong in the cached 1-hour block; the meme room cached only its kit.
+- The meme pitch prompt said "This author's last memes used X. Readers notice a repeated format, so prefer other formats", which also covers formats the author keeps (persona 1 keeps *Is this a...?* and *Two buttons*): the same conflict fixed for the opener in round 2.
+- The writers score their own pitches (1-5 on six criteria); `MemeMaker._scores` uses them only when the judge did not answer, and `ranking` only to break ties: no self-preference in the order. `memes.generate.pick` has no caller anywhere (dead code).
+- Painted meme finalists: 16 of 19 sets show three different formats; the 3 repeats came from rounds restricted to the formats the author asked for. No variety problem to fix.
+
+**Ideas**
+
+| # | idea | I | E | Ef | F | C | R | total | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Meme format menu in the cached system block, one per medium | 3 | 5 | 4 | 5 | 4 | 4 | 25 | **done** |
+| 2 | Don't tell the meme room to vary away from formats the author keeps | 3 | 3 | 5 | 5 | 5 | 4 | 25 | **done** |
+| 3 | Remove the dead `memes.generate.pick` | 1 | 5 | 5 | 5 | 5 | 5 | 26 | **done** |
+| 4 | Spread painted meme candidates across formats | 2 | 1 | 4 | 5 | 4 | 4 | 20 | rejected (16/19 already distinct) |
+| 5 | Cache the opener's menus | 1 | 3 | 4 | 3 | 3 | 4 | 18 | not worth it (7.7 kB, post-dependent) |
+| 6 | Drop the writers' self-scores from the meme pitch | 2 | 2 | 4 | 4 | 4 | 3 | 19 | not done: they only break ties and stand in for an absent judge |
+| 7 | Meme first rounds: fewer passed-over formats | 3 | 2 | 4 | 4 | 4 | 3 | 20 | parked (needs post-taste data, R3) |
+| 8 | Shorter meme pitch prompt (fewer rules) | 2 | 1 | 3 | 4 | 3 | 2 | 15 | rejected without a paid eval: wording changes risk joke quality |
+| 9 | Paid meme eval before/after rounds 1-4 | 4 | 3 | 3 | 3 | 4 | 5 | 22 | needs the owner's OK |
+| 10 | Gemini as meme guest pitcher by default | 2 | 1 | 4 | 2 | 4 | 3 | 16 | not done (agy not installed here; guests already supported) |
+
+**Implemented**
+- `MemeMaker._pitch_systems[painted]`: the room system + kit + `## The meme formats` + `menu(None, painted=painted)`, cached 1 h; `_ideate` sends it (with the post block) and the prompt's `$menu` is `MENU_IN_SYSTEM`. A one-format round keeps its constraint line; the paint-only formats still appear only in the painted block, and paint-only pitches are still dropped when not painting. Judge and restage calls keep the smaller `self.system`.
+- `_ideate`: formats in the author's `taste.liked` are left out of the "last memes used" variety line.
+- `memes.generate.pick` removed.
+- Docs: the caching paragraph in `docs/images.md`.
+
+**Validation**
+- New tests in `tests/unit/test_memes.py`: the menu is cached once per medium (paint-only formats only in the painted block), identical across posts, and absent from the pitch prompt; a liked format is not named in the variety line while another recent one is. `test_meme_scenes.py` now checks "Why it works" in the system block, not the prompt.
+- Full backend suite: **1878 passed, 4 skipped** (16m28s). ruff, ruff format, mypy clean. No frontend change.
+- `usage_report.py`: meme ideas fresh prompt **26.0 -> 4.4 kB** per call, its cached system 14.8 -> 36.3 kB; a post's fresh image prompt **123.8 -> 102.3 kB (-17%)**; calls 20 and depth 6 unchanged.
+
+**Critique / limitations**
+- Moving the menu from the prompt to the system block could change how the writers weigh it (position effects). The words are identical; joke quality is not measurable without paid runs.
+- Two cached blocks per medium means two cache writes when an author's posts mix painted and drawn memes within an hour; still cheaper than re-sending 21-27 kB fresh each call.
+- Guest pitchers (Codex/Gemini CLIs) get the joined system text, which is now longer; they have no prompt cache, so for them the cost is unchanged (same text, different place).
+
+**Next round priorities**: no paid runs and no new posts yet, so the judge changes remain unmeasured. Look at speed (the sequential depth of 6 image calls; where a post waits on images) and the image card's flows for simplification, since UX simplicity has not moved since round 1.
 
 ---
 

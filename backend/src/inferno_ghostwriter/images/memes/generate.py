@@ -226,16 +226,6 @@ def panel_scores(state: dict[str, Any], count: int) -> list[float] | None:
     return [float(x) for x in scores] if isinstance(scores, list) and len(scores) == count else None
 
 
-def pick(concepts: list[MemeConcept], preferred: int | None, skip: set[int], panel: list[float] | None = None) -> int | None:
-    """The preferred concept if usable, else the best-scoring untried concept with a known format.
-
-    The judge's scores rank the concepts when there are any; the writers' own scores break ties and stand in without."""
-    usable = [i for i, c in enumerate(concepts) if i not in skip and get_format(c.format)]
-    if preferred in usable:
-        return preferred
-    return max(usable, key=lambda i: ((panel[i] if panel else 0), total(concepts[i])), default=None)
-
-
 def ranking(state: dict[str, Any], skip: set[int] | None = None) -> list[int]:
     concepts = load_concepts(state)
     panel = panel_scores(state, len(concepts))
@@ -529,6 +519,12 @@ class MemeMaker:
         # The cast and scene kit ride in the cached system prompt; the post follows in its own block (``with_post``).
         system = render("meme_system", homage=likeness.HOMAGE)
         self.system = [SystemBlock(system + "\n\n## The cast and the scene kit\n" + _kit_menu(), cache=True, ttl="1h")]
+        # The pitch rooms also carry the whole format menu (21-27 kB, the same for every post) in that cached block, one
+        # per medium (painting opens the paint-only formats), instead of re-sending it in every pitch prompt.
+        self._pitch_systems = {
+            painted: [SystemBlock(self.system[0].text + "\n\n## The meme formats\n" + menu(None, painted=painted), cache=True, ttl="1h")]
+            for painted in (False, True)
+        }
         self.references = ReferenceLibrary(settings.image_reference_dir)
         configure_settings(settings.image_reference_dir)
 
@@ -1000,7 +996,10 @@ class MemeMaker:
         """Pitch a round. ``painted`` (GPT will paint the meme) opens the paint-only formats and asks for art direction."""
         await stage(*PITCHING)
         avoid = "\n".join(f"- {p}" for p in exclude)
-        recent = ", ".join(post.recent_formats)
+        # A format this author keeps is not one to vary away from (``memes/taste.py``), as in the opening room.
+        liked = set(post.taste.liked) if post.taste else set()
+        names = {f.id: f.name for f in ALL_FORMATS}
+        recent = ", ".join(n for n in post.recent_formats if n not in {names.get(i, i) for i in liked})
         opening = post.position == "opening"
         count = max(MIN_PITCHES, self.settings.image_candidates)
         seed = post.seed if post.seed is not None else random.randrange(1 << 30)
@@ -1018,7 +1017,7 @@ class MemeMaker:
             humor_section=voice_section(post.voice_profile, "Humor") or "(not described: use dry, specific, good-natured humor)",
             # The post (its ending word for word, where callbacks pay off) is in the cached system prompt.
             post=IN_SYSTEM,
-            menu=menu(only, painted=painted),
+            menu=MENU_IN_SYSTEM,
             medium=medium.meme_note(painted),
             kit=KIT_IN_SYSTEM,
             count=count,
@@ -1034,7 +1033,7 @@ class MemeMaker:
             )
             + ("" if only else taste_note(post.taste, {f.id: f.name for f in ALL_FORMATS})),
         )
-        system = with_post(self.system, post.markdown)
+        system = with_post(self._pitch_systems[painted], post.markdown)
         ideas = await self.llm.structured(
             task="meme ideas",
             system=system,
@@ -1299,6 +1298,7 @@ class MemeMaker:
 
 
 KIT_IN_SYSTEM = "(listed in the system prompt under The cast and the scene kit)"
+MENU_IN_SYSTEM = "(listed in the system prompt under The meme formats)"
 
 
 def _paint_only(format_id: str) -> bool:
