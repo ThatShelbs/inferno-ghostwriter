@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ImageOut } from '../api/types.gen'
-import { canMove, canRemove, currentVersion, forPainter, pickCost, roundCost } from './imageRoom'
+import { canMove, canRemove, currentVersion, forPainter, looksLikeNewWords, pickCost, roundCost } from './imageRoom'
 
 const entry = (index: number, current = false) => ({ index, url: '', provider: '', caption: '', created_at: '', current })
 
@@ -36,5 +36,31 @@ describe('forPainter', () => {
     expect(forPainter(formats, []).map((f) => f.id)).toEqual(['nope_yep'])
     expect(forPainter(formats, ['auto', 'claude', 'gemini']).map((f) => f.id)).toEqual(['nope_yep'])
     expect(forPainter(formats, ['auto', 'claude', 'codex']).map((f) => f.label)).toEqual(['Nope / Yep', 'The double-take blink (ChatGPT)'])
+  })
+})
+
+describe('looksLikeNewWords', () => {
+  // Real edit instructions from one author's history (LOOP.md, loop 2 round 5).
+  it('spots an edit that only changes the words', () => {
+    for (const text of [
+      'No left hand circle should say, Bar Charts with Colors, "Just Because"',
+      "Fix the punctuation. It should be Bar Charts not Bar Chart's",
+      'Update distracted boyfriend to have text like this.\n\nMe charting parts-to-whole\nPie chart\nPie chart with hole in center',
+      'Maybe we go with \nMe charting parts-to-whole\nPie Chart\nDonut Chart',
+      'Make the caption shorter',
+    ]) {
+      expect(looksLikeNewWords(text), text).toBe(true)
+    }
+  })
+  it('leaves picture changes alone', () => {
+    for (const text of [
+      'Make the angle and camera position more true to the original meme. Keep the same number of people and couples though.',
+      'Remove the third couple, make everyones height appropriate',
+      'Just take this image but make it a human.',
+      'Make the arrows orange and label the y-axis in percent',
+      '',
+    ]) {
+      expect(looksLikeNewWords(text), text).toBe(false)
+    }
   })
 })

@@ -182,3 +182,17 @@ export function roundSummary(ask: RoundAsk): string {
   ]
   return items.length ? `The room will consider: ${items.join(' · ')}.` : 'Nothing ticked: the room pitches fresh ideas from your post.'
 }
+
+/**
+ * Whether an Edit instruction looks like new words for the picture: quoted text, several short lines, or a request
+ * about its text ("should say", "punctuation"). Then the Edit dialog points to Words, which sets them exactly. In one
+ * author's history about 13 meme edits only changed the words, five in a row on one meme saying "do not alter" (LOOP.md,
+ * loop 2 round 5): an edit asks a model, which can reword what it was given.
+ */
+export function looksLikeNewWords(text: string): boolean {
+  const t = text.trim()
+  if (t.length < 3) return false
+  if (/["“”][^"“”]{2,}["“”]/.test(t)) return true
+  if (t.split('\n').filter((line) => line.trim()).length >= 3) return true
+  return /\b(should say|says?|text|words?|wording|caption|punctuation|spell(?:ing|ed)?|typo|lettering)\b/i.test(t)
+}

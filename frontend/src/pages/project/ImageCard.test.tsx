@@ -155,6 +155,17 @@ describe('ImageCard', () => {
     }
   })
 
+  it('points an edit that only changes the words to Words', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    const box = screen.getByLabelText('What should change?')
+    fireEvent.change(box, { target: { value: 'Make the figures bigger' } })
+    expect(screen.queryByRole('button', { name: 'Open Words' })).not.toBeInTheDocument()
+    fireEvent.change(box, { target: { value: 'The top panel should say "Pie charts"' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Open Words' }))
+    expect(screen.getByRole('dialog', { name: 'Edit the words' })).toBeInTheDocument()
+  })
+
   it('shows why the judge picked it and lets the author pick another finalist', async () => {
     const { sent } = setup()
     expect(screen.getByLabelText('Why the judge picked this one')).toHaveTextContent('Why this one: It reads at a glance.')

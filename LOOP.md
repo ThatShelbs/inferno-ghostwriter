@@ -77,12 +77,15 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 2 | 6 | 7 | 6 | 7 | 7 | 7.5 | 7 | 8.5 | opener learns kept styles; anchored score levels; `image_history.py` measures first attempts |
 | 3 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7 | 8.5 | vetoed body ideas never drawn while others remain; body board shows verdicts; bulk runs measured apart |
 | 4 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7.5 | 8.5 | meme menu cached (fresh prompt -17% per post); memes no longer varied away from kept formats; dead code out |
+| 5 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 8.5 | Edit points word changes to Words (exact, no model for code-drawn); Words says truthfully what happens to a painting |
 
 ## Rejected / parked ideas (loop 2)
 
 - Pairwise / tournament judging (R1): parked; costs extra vision calls and needs a paid eval to justify it. Revisit with a measured judge-agreement number.
 - Gemini/Antigravity as a third painter (R2): blocked, not rejected: `agy` is not installed on this machine, so it can be neither built against a real CLI nor tested. Needs the owner to install it, and evidence its CLI can return a picture.
 - Ask GPT for 16:9 openers instead of 3:2 (R2): parked; the history has painted openers at 1672x941 and 1600x900, so it may work, but proving it needs a real Codex call on the owner's account. Evidence of need: one author edit asking for a wider Medium thumbnail.
+- Promote *Words* to the card's primary row (R5): rejected; a fifth button for every image, when the need shows up at one moment (typing new words into Edit), where the dialog now points to it.
+- Remove features never seen in the labelled history (Source, Freeform, Builds on, Compare, own colours) (R5): not done; the labelled window is short (130 first drafts) and removal is the owner's product call.
 - Spread painted meme candidates across formats (R4): rejected; 16 of 19 painted finalist sets already show three different formats, and the repeats came from format-restricted rounds the author asked for.
 - Move the opener's menus into the cached block too (R4): not worth it; they are about 7.7 kB and depend on the post's eligible styles.
 - Draw one in-body candidate instead of two (R3): rejected on evidence: among body images with two ideas drawn, the judge's winner was the lower-ranked idea in about 31 of 100, and the author overrode the body judge only 2 times in 85.
@@ -261,6 +264,48 @@ Only two changes were warranted; a third was not forced.
 - Guest pitchers (Codex/Gemini CLIs) get the joined system text, which is now longer; they have no prompt cache, so for them the cost is unchanged (same text, different place).
 
 **Next round priorities**: no paid runs and no new posts yet, so the judge changes remain unmeasured. Look at speed (the sequential depth of 6 image calls; where a post waits on images) and the image card's flows for simplification, since UX simplicity has not moved since round 1.
+
+### Round 5: an edit that only changes the words goes to the tool that sets them exactly
+
+**Evidence**
+- Author actions by version label (labelled era, read from a copy of the live database): first drafts 130, Upload/Replace 56, **Edit 21**, Redraw 18, Next idea 9, New round 7, Format 6, Idea 1, Code edit 1 (523 older versions have no label). Edit is the author's most used way to fix a picture.
+- Every distinct edit instruction (66) read by hand: **about 13 meme edits only change the words**: p13's code-drawn Venn took five edits in a row ("Do these exact words in venn diagram do not alter in any way", "Fix the punctuation. It should be Bar Charts not Bar Chart's", "DO NOT ALTER OR CHANGE ANYTHING ELSE!"), p32 four ("Update distracted boyfriend to have text like this. Me charting parts-to-whole / Pie chart / ..."), p20 three, p14 and p11 one each. An Edit asks a model, which can reword what it is given; *Words* sets the words exactly, with no model call for a code-drawn image, but it sits in **More** and the author reached for Edit.
+- Other edit clusters were already addressed: chart label collisions (p21, loop 1 round 8), cast changes (loop 1 round 2), a wider Medium thumbnail (parked R2).
+- *Words* described itself as "the picture stays and Claude is not asked" in the More menu and "Nothing is sent to Claude" in its dialog, which is wrong for a painted meme (ChatGPT repaints it).
+- Speed: the image phase's sequential depth is 6 (pitch, rank, draw, judge, refine, rejudge); every step is a different decision, and merging the rank into the pitch would make the writers grade their own pitches (the bias round 1 removed). No speed change this round.
+
+**Ideas**
+
+| # | idea | I | E | Ef | F | C | R | total | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Edit dialog points a words-only instruction to *Words* (detector + *Open Words*) | 4 | 4 | 4 | 5 | 4 | 5 | 26 | **done** |
+| 2 | *Words* tells the truth about paintings (menu hint and dialog) | 2 | 4 | 5 | 5 | 5 | 5 | 26 | **done** |
+| 3 | Check it in the running app, not only in component tests | 3 | 3 | 4 | 5 | 5 | 5 | 25 | **done** (demo app on its own port and data folder) |
+| 4 | *Words* on the primary row | 3 | 3 | 5 | 5 | 4 | 3 | 23 | rejected (a fifth button everywhere) |
+| 5 | Route word edits to *Words* automatically on submit | 3 | 3 | 3 | 3 | 3 | 2 | 17 | rejected: an instruction can mix words and picture changes; the author decides |
+| 6 | Merge pitch ranking into the pitch call (one fewer round trip) | 3 | 2 | 3 | 4 | 3 | 1 | 16 | rejected (self-grading) |
+| 7 | Remove never-seen features | 2 | 2 | 3 | 3 | 3 | 1 | 14 | not done (owner's call, short window) |
+| 8 | Meme text cut off at the bottom (p14, p16) | 2 | 2 | 3 | 3 | 3 | 3 | 16 | not done (older posts, code-drawn layouts since rewritten) |
+| 9 | Chart palette consistency edits (p13) | 2 | 2 | 3 | 3 | 3 | 3 | 16 | already covered by one scheme per post |
+| 10 | Painted figure artifact edits (p21, p34: arms, heights) | 3 | 3 | 2 | 2 | 2 | 3 | 15 | judge already penalises artifacts; not fixable without paid runs |
+
+**Implemented**
+- `frontend/src/lib/imageRoom.looksLikeNewWords`: quoted text, three or more non-empty lines, or words about the text ("should say", "text", "caption", "punctuation", "spelling", ...).
+- `EditDialog` takes `onWords`; when the image has word slots and the instruction looks like new words, an info notice says "Only changing the words? Words sets them exactly as you type them" (with "ChatGPT repaints the picture with them" for a painting) and an *Open Words* button. `ImageCard` passes it for images with word slots (not Real-data charts).
+- *Words* menu hint and `WordsDialog` intro depend on `painted`: a painting is "painted again by ChatGPT with exactly these words"; a code-drawn image "stays as it is... No model is asked".
+- Docs: `docs/images.md` Words bullet.
+
+**Validation**
+- `lib/imageRoom.test.ts`: the detector on the author's real edit instructions (5 word edits detected, 5 picture edits left alone). `ImageCard.test.tsx`: a picture edit shows no pointer; a quoted-words edit shows it, and *Open Words* opens the Words dialog.
+- Frontend: **41 files, 237 tests passed** (was 234); typecheck, oxlint, prettier clean. No backend change this round (last full backend run: 1878 passed, round 4).
+- In the running demo app (built frontend, `--demo` on port 8741, this worktree's own data folder): typed 'The top panel should say "Pie charts"' into the closing meme's Edit; the notice and *Open Words* appeared; clicking it opened *Edit the words* with the meme's three slots. Screenshots taken in the browser pane.
+
+**Critique / limitations**
+- The detector is English and phrase-based; "text" also matches picture requests like "make the text bigger" (a layout change): the notice then is a harmless suggestion, never a redirect.
+- It cannot help a painted meme's words come out exactly: *Words* repaints, and GPT's lettering can still slip (the judge's `text_ok` and the code-drawn fallback remain the safety net).
+- Usage evidence is one author's history; the labelled window is short.
+
+**Next round priorities**: openers (43% kept first) are the weakest; look at what the opener room asks of painted openers vs drawn ones and at the opener's pitch count; consider the first-try record per style/format (parked R3) once new posts exist; keep checking for anything measurable for free.
 
 ---
 

@@ -249,7 +249,10 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     more.push({
       label: 'Words',
       icon: <Type className="size-4" />,
-      hint: 'Retype the text; the picture stays and Claude is not asked',
+      hint:
+        image.provider === 'gpt-image'
+          ? 'Retype the text exactly; ChatGPT repaints the picture with your words'
+          : 'Retype the text exactly; the picture stays and no model is asked',
       onSelect: () => {
         mutations.words.reset()
         setOpen('words')
@@ -714,6 +717,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           open
           onClose={() => setOpen(null)}
           slots={slots}
+          painted={image.provider === 'gpt-image'}
           saving={mutations.words.isPending}
           error={mutations.words.error ? errorText(mutations.words.error) : null}
           onSave={(words) =>
@@ -783,6 +787,14 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           onJob={(id) => started(upload ? 'Recreating your picture with the change…' : 'Editing…')({ id })}
           online={models}
+          onWords={
+            !handsOn && slots.length > 0
+              ? () => {
+                  mutations.words.reset()
+                  setOpen('words')
+                }
+              : undefined
+          }
         />
       )}
       {open === 'source' && (

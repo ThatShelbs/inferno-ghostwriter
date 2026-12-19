@@ -6,7 +6,7 @@ import type { Maker, useImageMutations } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import { Badge, Button, Dialog, Field, Input, Notice, Select, Textarea } from '../../components/ui'
 import { cx } from '../../lib/cx'
-import { currentVersion, dataBadge, kindLabel } from '../../lib/imageRoom'
+import { currentVersion, dataBadge, kindLabel, looksLikeNewWords } from '../../lib/imageRoom'
 import { ImageModelPicker } from './ImageModelPicker'
 import { FreeformSwitch } from './ImageRules'
 
@@ -35,6 +35,7 @@ export function EditDialog({
   onClose,
   onJob,
   online = [],
+  onWords,
 }: {
   image: ImageOut
   mutations: Mutations
@@ -42,6 +43,8 @@ export function EditDialog({
   onJob: (id: string) => void
   /** `useImageModels()`: the optional models signed in now. */
   online?: readonly string[]
+  /** Opens Words, for an image whose words can be set exactly (a meme or a code-drawn opener). */
+  onWords?: () => void
 }) {
   const [instruction, setInstruction] = useState('')
   const [model, setModel] = useState<Maker>('auto')
@@ -88,6 +91,17 @@ export function EditDialog({
             onChange={(e) => setInstruction(e.target.value)}
           />
         </Field>
+        {onWords && !code && looksLikeNewWords(instruction) && (
+          <Notice tone="info">
+            <span>
+              Only changing the words? <strong>Words</strong> sets them exactly as you type them
+              {painted ? ' (ChatGPT repaints the picture with them).' : ', with no redraw and no model call.'}
+            </span>{' '}
+            <Button size="sm" variant="secondary" type="button" onClick={onWords}>
+              Open Words
+            </Button>
+          </Notice>
+        )}
         {!code && <FreeformSwitch checked={freeform} onChange={setFreeform} />}
         {painted && !code && <p className="text-xs text-muted">ChatGPT painted this picture, so ChatGPT changes it (it sees the picture on show).</p>}
         {!painted && !code && <ImageModelPicker id={`edit-model-${image.id}`} value={model} onChange={setModel} online={online} image={image} />}
