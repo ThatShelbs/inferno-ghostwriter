@@ -47,7 +47,7 @@ describe('looksLikeNewWords', () => {
       "Fix the punctuation. It should be Bar Charts not Bar Chart's",
       'Update distracted boyfriend to have text like this.\n\nMe charting parts-to-whole\nPie chart\nPie chart with hole in center',
       'Maybe we go with \nMe charting parts-to-whole\nPie Chart\nDonut Chart',
-      'Make the caption shorter',
+      'Change the text to: Ship it',
     ]) {
       expect(looksLikeNewWords(text), text).toBe(true)
     }
@@ -58,6 +58,8 @@ describe('looksLikeNewWords', () => {
       'Remove the third couple, make everyones height appropriate',
       'Just take this image but make it a human.',
       'Make the arrows orange and label the y-axis in percent',
+      'Make the text bigger and move the caption left',
+      'In other words, simpler colours',
       '',
     ]) {
       expect(looksLikeNewWords(text), text).toBe(false)
@@ -71,5 +73,9 @@ describe('judgeCannotSee', () => {
     expect(judgeCannotSee('subscription', true, 'claude')).toBe(true)
     expect(judgeCannotSee('subscription', true, 'auto')).toBe(false)
     expect(judgeCannotSee('api', false, 'auto')).toBe(false)
+    // Gemini cannot see pictures; a ChatGPT guest judge can.
+    expect(judgeCannotSee('subscription', true, 'gemini')).toBe(true)
+    expect(judgeCannotSee('subscription', true, 'gemini', ['codex'])).toBe(false)
+    expect(judgeCannotSee('subscription', true, 'claude', ['codex'])).toBe(false)
   })
 })

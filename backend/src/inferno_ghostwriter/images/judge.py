@@ -222,11 +222,16 @@ class Sheet:
 
 
 # Why the last judging call in this task gave no verdict (``skip_note``): the rooms store it, the card shows it.
+# Past tense: the note stays with the picture it describes. Only a new round of ideas runs the judge again (a plain
+# Redraw, a picked idea or the next idea draws one picture with no comparison).
 NO_EYES = (
-    "No signed-in model could look at the pictures (Claude Code cannot be shown them), so the best-ranked idea is "
-    "shown without being compared or fixed. Sign in to ChatGPT in Settings to have the pictures judged."
+    "No signed-in model could look at the pictures (Claude Code cannot be shown them), so the best-ranked idea was "
+    "shown without being compared or fixed. Sign in to ChatGPT in Settings, then pitch new ideas to have them judged."
 )
-NO_ANSWER = "The picture judge did not answer this time, so the best-ranked idea is shown without being compared. Redraw to have it judged."
+NO_ANSWER = (
+    "The picture judge did not answer, so the best-ranked idea was shown without being compared. Pitch new ideas "
+    "(Ideas) to have them judged."
+)
 _skip: ContextVar[str] = ContextVar("judge_skip", default="")
 
 
@@ -277,6 +282,7 @@ async def _review(
 ) -> tuple[T | None, list[T]]:
     model, effort = _model(settings.image_judge)
     system = [*SYSTEM, post] if post is not None else SYSTEM
+    _skip.set("")  # a reason from an earlier image in this task must not describe this one
 
     blind: list[bool] = []
 
@@ -440,6 +446,7 @@ async def judge_sheet(
     ``claim`` is the one thing the picture is there to say: the judge scores ``concept_fit`` against it, which is
     40% of the total for a diagram, illustration or chart candidate."""
     if not pngs or len(pngs) != len(candidates):
+        _skip.set("")
         return None
     order = shown_order(len(pngs), *candidates, *pngs)
     pngs = [pngs[i] for i in order]

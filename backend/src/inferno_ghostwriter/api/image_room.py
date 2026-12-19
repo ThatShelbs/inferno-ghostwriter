@@ -374,7 +374,7 @@ def _unjudged(review: object) -> str:
         return ""
     note = str(review.get("note") or "")
     if not note or note.startswith("Ranked from the pitches"):  # stored before the reason was recorded: it is unknown
-        return "These pictures were not compared by the judge. Redraw to have them judged."
+        return "These pictures were not compared by the judge. Pitch new ideas (Ideas) to have them judged."
     return note
 
 

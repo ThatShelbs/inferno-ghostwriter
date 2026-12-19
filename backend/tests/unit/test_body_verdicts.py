@@ -76,3 +76,28 @@ async def test_the_board_shows_body_scores_notes_and_vetoes(client, services) ->
     assert second.ruled_out and second.note == "Off-topic."
     assert third.score is None and not third.ruled_out
     assert room.ideas_left == 1
+
+
+async def test_a_painted_slot_never_paints_a_vetoed_idea_while_another_remains(monkeypatch: pytest.MonkeyPatch) -> None:
+    room = BodyRoom(FakeLLM(), Settings())
+    ctx = body_context(kind="illustration")
+    painted: list[str] = []
+
+    async def paints(_ctx: Any) -> bool:
+        return True
+
+    async def paint(idea: dict[str, Any], _ctx: Any, _usage: Any) -> None:
+        painted.append(str(idea.get("concept")))
+        return None  # painting failed: the room falls back to drawing
+
+    monkeypatch.setattr(room, "paints", paints)
+    monkeypatch.setattr(room, "_painted", paint)
+    ideas = {
+        "concepts": [
+            {"kind": "illustration", "concept": "usable", "anchored": True, "template": ""},
+            {"kind": "illustration", "concept": "vetoed", "anchored": True, "template": "", "panel": {"vetoed": True}},
+        ],
+        "tried": [],
+    }
+    await room.run(ideas, ctx, None)
+    assert painted == ["usable"]

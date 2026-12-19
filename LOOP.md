@@ -81,6 +81,7 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 6 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 9 | a failed redraw/edit keeps the good picture ready; failures no longer trigger text syncs or vanish from kits |
 | 7 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | unjudged images say why (every room); Settings warns when no model can judge pictures |
 | 8 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | measurement: judged vs unjudged first drafts, a judge-consistency eval, the paid image eval's crash fixed |
+| 9 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | independent review: 7 of 9 findings fixed (compare, painted vetoes, warning cases, stale notes), 2 judged not bugs |
 
 ## Rejected / parked ideas (loop 2)
 
@@ -434,6 +435,30 @@ Only two changes were warranted; a third was not forced.
 - The consistency eval measures order effects only, not whether the judge matches the author; the author's own picks (`image_history.py` judge agreement) remain the human ground truth.
 
 **Next round priorities**: round 9: an independent review of the loop's whole diff (`2c229af..HEAD`) by a reviewer given the code, not my conclusions; round 10: fix what it finds and write the final report.
+
+### Round 9: an independent review of the whole loop, and its fixes
+
+**Evidence**: a separate reviewer agent was given the diff `2c229af..HEAD` and the intent of each change (not my conclusions), with instructions to look for index-mapping errors in the shuffle, leaking state, older data shapes, inconsistent failure fields and wrong frontend conditions. It ran the new tests and read the code. It found **no index-mapping error in the shuffle** (verdicts, notes, vetoes, `punch_for`, guests, fidelity, `text_ok`, `concept_fit` all map back) and reported nine findings. Each was checked against the code before fixing:
+
+| # | finding | checked | outcome |
+|---|---|---|---|
+| 1 | *Compare models* where every model fails still marked the restored picture `error` (`service.py` compare) | read; reproduced by a new API test | **fixed**: `failed_updates(restored, ...)` |
+| 2 | The "not judged" note says "Redraw to have it judged", but a plain Redraw, a picked idea and the next idea never judge | read (body `draw_one`, opener non-fresh path) | **fixed by wording**: past tense, and "Pitch new ideas" (the only path that judges); the note stays with the picture it describes |
+| 3 | A painted in-body slot could still paint a vetoed idea as its second candidate (`first = untried[:count]`) | read; a new test fails on the old code (it painted both) | **fixed**: painted ideas come from the usable ones too |
+| 4 | Settings warning: missed with the judge routed to Gemini (cannot see), false alarm with the route on Claude but ChatGPT as a guest judge | read against `router.image_route` and `_review` guests | **fixed**: `judgeCannotSee(..., guestJudges)` |
+| 5 | Callers that ignore `draw_failed` (Tweak, A/B restyle, *Match dependents*) report success when the picture is kept | read | *Match dependents* now fails when every dependent fails (as *Redraw all*). Tweak and A/B never checked failures before this loop either (a failure used to leave the old picture with a red error); the card's note now covers them. Not a regression |
+| 6 | The opener's stored `taste` outlives a later fixed-style round; the board's "why" may name a pitch the nudge moved down | read | The "why" now speaks for the pitch on top after the nudge (**fixed**). Keeping `taste` is correct: the earlier Auto pitches on the merged board still carry their nudge, which is what the card line says |
+| 7 | `skip_note()` could report a stale reason from an earlier image in the same task | read; new test | **fixed**: reset at the start of every judging call and on an unsendable sheet |
+| 8 | `looksLikeNewWords` fired on layout edits ("make the text bigger", "move the caption left", "in other words") | read | **fixed**: bare text/words/caption no longer count; "change the text to", "should read", "reword" do; tests for both |
+| 9 | `judge_consistency.py` counted a tie in the reversed pass as a disagreement | read | **fixed**: a tie in either pass is set aside |
+
+**Validation**
+- New tests: `test_image_versions.py::test_a_comparison_where_every_model_fails_keeps_the_picture`, `test_body_verdicts.py::test_a_painted_slot_never_paints_a_vetoed_idea_while_another_remains`, `test_judge_blind.py::test_a_stale_reason_is_never_reported_for_another_image`; frontend cases for the Gemini/guest-judge warning and the tightened detector.
+- Full backend suite: **1885 passed, 4 skipped** (16m16s); ruff, ruff format, mypy clean. Frontend: **41 files, 240 tests passed**; typecheck, oxlint, prettier clean.
+
+**Critique**: two findings (5 for Tweak/A-B, 6 for the stored taste) were judged not to be bugs introduced by this loop, with the reasons above; the reviewer's report is model output and each claim was checked before acting. The review confirms the riskiest change (the shuffle) maps correctly, but it cannot confirm that the blind, anchored judge picks better pictures: only real runs can.
+
+**Next round**: round 10, the final report.
 
 ---
 

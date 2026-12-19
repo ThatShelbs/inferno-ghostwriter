@@ -1253,6 +1253,9 @@ async def redraw_dependents(image_id: int, session: SessionDep, services: Servic
                 usage=ctx.add_usage,
             )
             await ctx.emit("image_ready", {"image_id": dependent_id})
+        failed = [img for img in redrawn.values() if draw_failed(img)]
+        if failed and len(failed) == len(redrawn):  # as Redraw all: a job that changed nothing says so
+            raise ImageProviderError(failed[0].error or "Image generation failed.")
         return {"image_ids": ids, **await _sync_text(services, image.project_id, _changes(before, redrawn), ctx)}
 
     job = await services.jobs.start("redraw_images", run, project_id=image.project_id, image_ids=ids)

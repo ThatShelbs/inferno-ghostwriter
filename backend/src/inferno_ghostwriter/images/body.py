@@ -583,8 +583,9 @@ class BodyRoom:
             # GPT paints this slot instead of code drawing it: the same number of candidates, all painted, from the
             # ideas of the slot's own kind (a diagram pitch stays a drawing).
             matching = [i for i in pool if concepts[i].get("kind", ctx.kind) == ctx.kind]
-            first = untried[:count] or pool[:1] or [0]
-            ideas_ok = [i for i in first if i in matching] or [i for i in matching if i in untried][:count]
+            usable = [i for i in untried if not ruled_out(concepts[i])] or untried  # never paint a vetoed idea while another remains
+            first = usable[:count] or pool[:1] or [0]
+            ideas_ok = [i for i in first if i in matching] or [i for i in matching if i in usable][:count]
             made = await gather_with_grace([self._painted(concepts[i], ctx, usage) for i in ideas_ok])
             options = [(i, d) for i, d in zip(ideas_ok, made, strict=True) if d is not None]
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches

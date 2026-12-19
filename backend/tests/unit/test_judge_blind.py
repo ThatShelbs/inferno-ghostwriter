@@ -166,3 +166,23 @@ async def test_a_skipped_judgment_says_why_and_reaches_the_card() -> None:
     # A note stored before the reason was recorded is not repeated as fact.
     old = {"skipped": True, "note": "Ranked from the pitches (this connection cannot show Claude pictures)."}
     assert "not compared by the judge" in _unjudged(old) and "connection" not in _unjudged(old)
+
+
+async def test_a_stale_reason_is_never_reported_for_another_image() -> None:
+    from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError
+
+    class NoEyes(FakeLLM):
+        async def structured(self, **kwargs: Any) -> Any:
+            if kwargs.get("images"):
+                raise LLMImagesUnsupportedError()
+            return await super().structured(**kwargs)
+
+    assert await judge_sheet(NoEyes(), Settings(), context="c", candidates=["a"], pngs=[_png("red")]) is None
+    assert judge.skip_note() == judge.NO_EYES
+    # A later sheet that cannot even be sent (mismatched pictures) is not blamed on the connection.
+    assert await judge_sheet(FakeLLM(), Settings(), context="c", candidates=["a", "b"], pngs=[_png("red")]) is None
+    assert judge.skip_note() == judge.NO_ANSWER
+    # A successful judgment clears it too.
+    assert await judge_sheet(NoEyes(), Settings(), context="c", candidates=["a"], pngs=[_png("red")]) is None
+    assert await judge_sheet(FakeLLM(), Settings(), context="c", candidates=["a"], pngs=[_png("red")]) is not None
+    assert judge.skip_note() == judge.NO_ANSWER

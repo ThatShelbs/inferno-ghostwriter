@@ -194,7 +194,10 @@ export function looksLikeNewWords(text: string): boolean {
   if (t.length < 3) return false
   if (/["“”][^"“”]{2,}["“”]/.test(t)) return true
   if (t.split('\n').filter((line) => line.trim()).length >= 3) return true
-  return /\b(should say|says?|text|words?|wording|caption|punctuation|spell(?:ing|ed)?|typo|lettering)\b/i.test(t)
+  // What the words say, not how they look: "make the text bigger" is a layout change Words cannot make.
+  return /\b(should (?:say|read)|says?|wording|reword|punctuation|spell(?:ing|ed)?|typo|lettering|(?:text|words?|caption|title) (?:to|like this|that reads))\b/i.test(
+    t,
+  )
 }
 
 /**
@@ -203,6 +206,14 @@ export function looksLikeNewWords(text: string): boolean {
  * image ships as the best-ranked idea, never compared or fixed (LOOP.md, loop 2 round 7: 29 opener and meme states in
  * one author's history went unjudged).
  */
-export function judgeCannotSee(connection: string | null | undefined, codexSignedIn: boolean, judgeRoute: string | null | undefined): boolean {
-  return connection === 'subscription' && (!codexSignedIn || judgeRoute === 'claude')
+export function judgeCannotSee(
+  connection: string | null | undefined,
+  codexSignedIn: boolean,
+  judgeRoute: string | null | undefined,
+  guestJudges: readonly string[] = [],
+): boolean {
+  // Gemini cannot be shown pictures either: ChatGPT must lead the judge (Auto or ChatGPT) or vote as a guest judge.
+  const route = judgeRoute ?? 'auto'
+  const codexJudges = codexSignedIn && (route === 'auto' || route === 'codex' || guestJudges.includes('codex'))
+  return connection === 'subscription' && !codexJudges
 }

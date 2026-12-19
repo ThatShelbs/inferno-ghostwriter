@@ -791,8 +791,9 @@ class ImageService:
             else:
                 errors.append(f"{choice_label(model, medium)}: {saved.error or 'failed'}")
         if not results:
-            self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
-            return self._save(image_id, {"status": "error", "error": " ".join(errors) or "No model could draw this image."}, record=False)
+            restored = self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
+            # The picture compared from is back on show: it keeps its status (``failed_updates``), the note says why.
+            return self._save(image_id, failed_updates(restored, " ".join(errors) or "No model could draw this image."), record=False)
         return self._save(image_id, {"finalists": results, "status": "ready", "error": None}, record=False)
 
     async def _hands_on(

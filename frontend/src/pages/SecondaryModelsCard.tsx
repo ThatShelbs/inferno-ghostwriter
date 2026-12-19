@@ -139,6 +139,7 @@ export function SecondaryModelsCard() {
               settings.claude_connection,
               providers.some((status) => status.provider === 'codex' && status.signed_in),
               selected.images?.judge,
+              selected.judges ?? [],
             ) && (
               <div className="sm:col-span-2">
                 <Notice tone="warn" title="Your pictures are not being judged">

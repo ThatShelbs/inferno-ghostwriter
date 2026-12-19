@@ -1023,6 +1023,10 @@ class OpeningRoom:
             for entry in entries:
                 if shift := opening_taste.nudge(taste, str(entry.get("style") or "")):
                     entry.setdefault("panel", {})["taste"] = shift
+            # The board's "why" speaks for the pitch now on top, which the nudge may have changed.
+            top = ranking({"concepts": entries})
+            if top and (entries[top[0]].get("panel") or {}).get("note"):
+                summary = str(entries[top[0]]["panel"]["note"])
         return {
             "_fresh": True,
             "version": STATE_VERSION,

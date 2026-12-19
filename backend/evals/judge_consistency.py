@@ -114,7 +114,8 @@ async def run(args: argparse.Namespace) -> int:
     summary: dict[str, Any] = {"run": str(run_dir), "posts": len(rows), "judged": len(judged)}
     if judged:
         first_reads = [w for r in judged for w in r["first_read_won"]]
-        clear = [r for r in judged if best(r["scores_in_order"]) is not None]
+        # A tie for first in either pass says nothing about agreement.
+        clear = [r for r in judged if best(r["scores_in_order"]) is not None and best(r["scores_reversed"]) is not None]
         summary |= {
             # Sheets with a tie for first say nothing about agreement or position, so they are counted apart.
             "ties_for_first": len(judged) - len(clear),
