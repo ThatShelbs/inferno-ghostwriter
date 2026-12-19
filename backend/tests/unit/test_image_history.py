@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from scripts.image_history import bulk_times, kept_first, report
+from scripts.image_history import bulk_times, judging, kept_first, report
 from sqlmodel import Session
 
 from inferno_ghostwriter.db import Persona, Project, ProjectImage
@@ -75,3 +75,17 @@ def test_the_report_sets_a_bulk_redraw_aside(services, settings) -> None:  # typ
     assert plain["chart"]["kept_first"] == 0 and aside["chart"]["kept_first"] == 3
     assert plain["opening"]["kept_first"] == 0 and aside["opening"]["kept_first"] == 0
     assert report(settings.db_path, 12, since="2999-01-01")["images"] == 0
+
+
+def test_the_report_tells_a_judged_first_draft_from_a_skipped_one() -> None:
+    import json
+
+    def state(**review: object) -> str:
+        return json.dumps({"room": "opening", "review": review})
+
+    assert judging("hero", {"spec": state(why="clear")}, None) == "judged"
+    assert judging("meme", {"spec": state(skipped=True, note="x")}, None) == "unjudged"
+    assert judging("hero", None, state(skipped=True)) == "unjudged"  # still on show: the state on show
+    assert judging("hero", {"spec": "a painting prompt"}, None) == ""  # no room state to read
+    # In-body images keep only their latest room record: only never-replaced ones could be read (survivorship).
+    assert judging("diagram", None, state(skipped=True)) == ""

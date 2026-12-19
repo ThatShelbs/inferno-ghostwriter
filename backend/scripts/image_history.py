@@ -15,6 +15,9 @@ touched) and prints, with no model call and nothing sent anywhere:
   (``BULK_IMAGES`` or more images of the post changed within ``BULK_SECONDS``: *Redraw all*, Image studio). A bulk
   redraw says the author wanted the set redone, not that this picture missed; one post's *Redraw all* once made
   real-data charts look like the weakest kind (LOOP.md, loop 2 round 3).
+- **Kept first, judged or not**: openers and memes split by whether the picture judge compared the
+  first draft's candidates (a skipped review is recorded since loop 2 round 7: no model could see the pictures, or the
+  judge did not answer). The free check of whether judging helps first attempts; it needs a few unjudged posts.
 - **Judge agreement**: in rooms that kept finalists, how often the author ended on a runner-up the judge ranked lower.
 - **Taste**: per persona, the opening styles and meme formats it keeps and passes over (``opening/taste.py``,
   ``memes/taste.py``), the same reading the rooms use.
@@ -111,6 +114,19 @@ def _style(spec: str | None) -> str:
     return str(state.get("style") or "") if isinstance(state, dict) and state.get("room") == "opening" else ""
 
 
+def judging(kind: str, first: dict[str, Any] | None, spec: str | None) -> str:
+    """Whether an opener's or meme's first draft had its candidates compared by the picture judge: "judged",
+    "unjudged", or "" when its state does not say. In-body images are left out: they keep only their latest room
+    record, so only the ones never replaced could be read, and those are kept first by definition (survivorship)."""
+    if kind not in ("hero", "meme"):
+        return ""
+    state = _json((first or {}).get("spec") if first else spec, {})
+    review = state.get("review") if isinstance(state, dict) else None
+    if not isinstance(review, dict):
+        return ""
+    return "unjudged" if review.get("skipped") else "judged"
+
+
 def _format(spec: str | None) -> str:
     state = _json(spec, {})
     return str(state.get("format") or "") if isinstance(state, dict) else ""
@@ -147,6 +163,7 @@ def report(db: Path, recent: int, since: str = "") -> dict[str, Any]:
         "bulk_aside": defaultdict(lambda: [0, 0]),
     }
     makers: dict[str, list[int]] = defaultdict(lambda: [0, 0])
+    judged: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     agreement: dict[str, list[int]] = defaultdict(lambda: [0, 0])
     openers: dict[int, list[tuple[str, list[str]]]] = defaultdict(list)
     memes: dict[int, list[tuple[str, list[str]]]] = defaultdict(list)
@@ -156,6 +173,11 @@ def report(db: Path, recent: int, since: str = "") -> dict[str, Any]:
         name = group(kind)
         kept, first = kept_first(history, file_name)
         n = actions(author_versions(history))
+        # A first draft still on show is described by the room record on show.
+        if seen := judging(kind, None if kept else first, spec):
+            row = judged[f"{name} | {seen}"]
+            row[0] += 1
+            row[1] += kept
         later = [e for e in author_versions(history) if e is not first and e.get("how") != "First draft"]
         alone = [e for e in later if _when(e) not in bulk[post]]
         aside = kinds["bulk_aside"][name]
@@ -214,6 +236,7 @@ def report(db: Path, recent: int, since: str = "") -> dict[str, Any]:
         "kept_first_recent": table(kinds["recent"]),
         "kept_first_bulk_aside": table(kinds["bulk_aside"]),
         "by_first_maker_recent": table(makers),
+        "kept_first_by_judging": table(judged),
         "judge_agreement": [{"kind": k, "rooms_with_finalists": v[0], "ended_on_a_runner_up": v[1]} for k, v in sorted(agreement.items())],
         "taste": tastes,
     }
@@ -242,6 +265,7 @@ def main() -> None:
     _print_table(f"Kept first, last {data['recent_posts']} posts", data["kept_first_recent"])
     _print_table("Kept first, every post, bulk redraws aside", data["kept_first_bulk_aside"])
     _print_table("By first maker, recent posts", data["by_first_maker_recent"])
+    _print_table("Kept first, judged or not (first drafts the judge compared vs skipped)", data["kept_first_by_judging"])
     print("\nJudge agreement (rooms with finalists that ended on a runner-up the judge ranked lower)")
     for r in data["judge_agreement"]:
         print(f"  {r['kind']:<34} {r['ended_on_a_runner_up']:>3} of {r['rooms_with_finalists']}")

@@ -80,12 +80,15 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 5 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 8.5 | Edit points word changes to Words (exact, no model for code-drawn); Words says truthfully what happens to a painting |
 | 6 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 9 | a failed redraw/edit keeps the good picture ready; failures no longer trigger text syncs or vanish from kits |
 | 7 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | unjudged images say why (every room); Settings warns when no model can judge pictures |
+| 8 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | measurement: judged vs unjudged first drafts, a judge-consistency eval, the paid image eval's crash fixed |
 
 ## Rejected / parked ideas (loop 2)
 
 - Pairwise / tournament judging (R1): parked; costs extra vision calls and needs a paid eval to justify it. Revisit with a measured judge-agreement number.
 - Gemini/Antigravity as a third painter (R2): blocked, not rejected: `agy` is not installed on this machine, so it can be neither built against a real CLI nor tested. Needs the owner to install it, and evidence its CLI can return a picture.
 - Ask GPT for 16:9 openers instead of 3:2 (R2): parked; the history has painted openers at 1672x941 and 1600x900, so it may work, but proving it needs a real Codex call on the owner's account. Evidence of need: one author edit asking for a wider Medium thumbnail.
+- Make `scripts/opening_gallery.py --real` work again (R8): not done; it calls `build_services()` without settings and passes a removed `opening_style` argument, and if fixed it would redraw (`rethink=True`) the openers of real posts in the author's own database. Owner's call: fix it against a copy, or remove the path.
+- A maker-label pass in the judge-consistency eval (R8): not done; eval runs do not store which model made each finalist.
 - Promote *Words* to the card's primary row (R5): rejected; a fifth button for every image, when the need shows up at one moment (typing new words into Edit), where the dialog now points to it.
 - Remove features never seen in the labelled history (Source, Freeform, Builds on, Compare, own colours) (R5): not done; the labelled window is short (130 first drafts) and removal is the owner's product call.
 - Spread painted meme candidates across formats (R4): rejected; 16 of 19 painted finalist sets already show three different formats, and the repeats came from format-restricted rounds the author asked for.
@@ -387,6 +390,50 @@ Only two changes were warranted; a third was not forced.
 - This makes a quality loss visible; it does not prevent it. The real fix for this author is signing in to ChatGPT (or using the API connection), which is the owner's choice.
 
 **Next round priorities**: round 8: count unjudged and kept-first per maker in `image_history.py` and prepare the before/after measurement plan (free and paid commands); round 9: an independent review of the loop's diff; round 10: fixes and the final report.
+
+### Round 8: measuring whether judging helps, a judge-consistency eval, and a paid eval that would have crashed
+
+**Evidence**
+- Kept first by whether the judge compared the first draft's candidates (openers and memes; `review` in the first draft's state): openers judged 7 of 24 (29%), unjudged 0 of 1; memes judged 8 of 23 (35%), unjudged 1 of 3 (33%). **Too few unjudged first drafts to say whether judging helps.** In-body images cannot be split honestly: they keep only their latest room record, so only never-replaced ones could be read, and those are kept first by definition (a first attempt at the split printed 100% for every body kind: survivorship, removed).
+- `evals/image_quality.py --demo` (free): 8 posts, 24 images, all judged; the eval's wiring holds after rounds 1-7.
+- **`evals/image_quality.py --yes` would crash before drawing**: it calls `build_services()` with no settings (the function requires them; mypy checks only the app package, not `evals/`). The paid run this loop keeps recommending could not have run. `scripts/opening_gallery.py` has the same call plus a removed argument, and its `--real` path would redraw openers in the author's live database (left as is, see Rejected / parked).
+
+**Ideas**
+
+| # | idea | I | E | Ef | F | C | R | total | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Judged vs unjudged first drafts in `image_history.py` | 3 | 3 | 4 | 5 | 4 | 5 | 24 | **done** (openers and memes only) |
+| 2 | `evals/judge_consistency.py`: the same sheets judged in order and reversed | 4 | 3 | 4 | 5 | 4 | 5 | 25 | **done** (free demo wiring; real run needs the owner's OK) |
+| 3 | Fix the paid image eval's `build_services()` crash | 4 | 5 | 5 | 5 | 5 | 5 | 29 | **done** |
+| 4 | Fix `opening_gallery.py --real` | 2 | 4 | 4 | 3 | 4 | 1 | 18 | not done (would rewrite real posts; owner's call) |
+| 5 | Put `evals/` and `scripts/` under mypy in CI | 3 | 4 | 3 | 3 | 3 | 3 | 19 | not done here: needs a cleanup of existing annotations (e.g. `image_quality.py:87`), outside image scope |
+| 6 | Maker-label pass in the consistency eval | 3 | 2 | 3 | 3 | 3 | 4 | 18 | parked (runs do not store makers) |
+| 7 | Body judged/unjudged split | 2 | 1 | 3 | 3 | 3 | 4 | 16 | rejected (survivorship) |
+| 8 | Before/after plan in LOOP.md | 4 | 3 | 5 | 5 | 5 | 5 | 27 | **done** (below) |
+| 9 | Run the paid evals now | 5 | 4 | 4 | 4 | 5 | 5 | 27 | needs the owner's OK (asked in round 2; no answer yet) |
+| 10 | Remove the demo-only `--mix` eval path | 1 | 1 | 4 | 4 | 4 | 3 | 17 | no (it is the free variety check) |
+
+**Implemented**
+- `scripts/image_history.py`: `judging()` and a "Kept first, judged or not" table (openers and memes; the first draft's own state, or the state on show when it is still the first draft).
+- `evals/judge_consistency.py`: reads the latest (or `--from`) `image_quality.py` run, judges each opener sheet with `judge.shown_order` pinned to the run's order and then reversed, and reports winner agreement, mean score change and first-read wins, with ties for first counted apart; writes `judge-consistency.json` next to the run. `--demo` is free; `--yes` is two vision calls per post.
+- `evals/image_quality.py` and the new eval call `build_services(get_settings())`.
+- Docs: `docs/images.md` eval section.
+
+**Validation**
+- `tests/unit/test_image_history.py` +1 (`judging`: judged, unjudged, a painting prompt, the state on show, in-body excluded). `test_judge_blind.py` still 8 passed. ruff, ruff format, mypy (app) clean.
+- `judge_consistency.py --demo` on the demo run: 8 posts judged, 8 ties for first (the canned judge scores alike), so agreement and first-read wins are reported as null rather than invented.
+- No app code changed this round; the full suite was not rerun (last full run: 1881 passed, round 7).
+
+**Before/after plan (for the owner)**
+1. Free, after the next 5-10 posts: `uv run python scripts/image_history.py --since 2026-12-19` and compare with the baseline: openers 43% and memes 36% kept first (every post, bulk runs aside), opener judge agreement 4 of 19 rooms ending on a runner-up, memes 3 of 23. Also look at "Kept first, judged or not".
+2. Paid, about 16 images per side: check out the base commit `2c229af` in a second worktree; in each, `uv run python evals/image_quality.py --yes --posts 8 --only opening` then `--only meme`; open both `index.html` contact sheets side by side **without knowing which is which** and pick the better opener per post (a blind human comparison; scores from two judge versions are not comparable).
+3. Paid, judge consistency: `uv run python evals/judge_consistency.py --yes --from <the branch's run>`; on the base worktree the same command measures the old judge (the old code always shows the top pitch first, so the reversed pass there shows the position effect the shuffle removes).
+
+**Critique / limitations**
+- The free numbers cannot validate the judge changes yet; the plan above can.
+- The consistency eval measures order effects only, not whether the judge matches the author; the author's own picks (`image_history.py` judge agreement) remain the human ground truth.
+
+**Next round priorities**: round 9: an independent review of the loop's whole diff (`2c229af..HEAD`) by a reviewer given the code, not my conclusions; round 10: fix what it finds and write the final report.
 
 ---
 

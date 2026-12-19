@@ -722,6 +722,13 @@ uv run python evals/image_quality.py --yes    # real openers and memes for eight
 uv run python evals/image_quality.py --yes --posts 4 --only body   # in-body diagrams only
 ```
 
+Is the judge consistent? `evals/judge_consistency.py` re-judges a run's opening-image sheets twice, in order and reversed, and reports how often the winner stays the same, the mean score change and how often the picture read first wins (ties for first are counted apart):
+
+```bash
+uv run python evals/judge_consistency.py --demo   # free wiring check on the latest run (the canned judge ties every picture)
+uv run python evals/judge_consistency.py --yes    # the real judge: two vision calls per post (costs money)
+```
+
 Each run writes a contact sheet with the finalists, the judge's readings, scores and fixes, and seconds per image (for a diagram also what it filled: template, items, notes, highlight, takeaway, edge labels), and saves `results.json`, so two runs can be compared before and after a change.
 
 ### How often the first picture ships
