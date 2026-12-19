@@ -36,6 +36,7 @@ import hashlib
 import logging
 import random
 from collections.abc import Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
@@ -220,6 +221,22 @@ class Sheet:
         return sorted(range(len(self.scores)), key=lambda i: self.scores[i], reverse=True)
 
 
+# Why the last judging call in this task gave no verdict (``skip_note``): the rooms store it, the card shows it.
+NO_EYES = (
+    "No signed-in model could look at the pictures (Claude Code cannot be shown them), so the best-ranked idea is "
+    "shown without being compared or fixed. Sign in to ChatGPT in Settings to have the pictures judged."
+)
+NO_ANSWER = "The picture judge did not answer this time, so the best-ranked idea is shown without being compared. Redraw to have it judged."
+_skip: ContextVar[str] = ContextVar("judge_skip", default="")
+
+
+def skip_note() -> str:
+    """Why the last judging call in this task returned no verdict: no model could see the pictures, or none answered.
+    A room calls it right after ``judge_sheet`` returned None (in-body images had no record of this at all; openers and
+    memes always blamed the connection, LOOP.md, loop 2 round 7)."""
+    return _skip.get() or NO_ANSWER
+
+
 def shown_order(count: int, *keys: str | bytes) -> list[int]:
     """The order candidates are shown to a judge: ``shown[p]`` is the original index of the candidate shown at
     position ``p``. Seeded from the candidates themselves (``keys``), so a sheet is always shown the same way (a rerun
@@ -261,6 +278,8 @@ async def _review(
     model, effort = _model(settings.image_judge)
     system = [*SYSTEM, post] if post is not None else SYSTEM
 
+    blind: list[bool] = []
+
     async def ask(model_id: str | None, reasoning: str) -> T | None:
         try:
             return await llm.structured(
@@ -275,9 +294,11 @@ async def _review(
                 model=model_id,
             )
         except LLMImagesUnsupportedError:
+            blind.append(True)
             return None
         except LLMError as exc:
             log.info("%s failed on %s: %s", task, model_id or "Claude", exc)
+            blind.append(False)
             return None
 
     # When image routing already sends the lead judgment to an optional model, it does not vote twice.
@@ -288,9 +309,13 @@ async def _review(
         if (not images or provider == "codex") and MODEL_IDS[provider] != model and provider != lead
     ]
     if not guests:
-        return await ask(model, effort), []
-    primary, *extra = await asyncio.gather(ask(model, effort), *(ask(model_id, "medium") for model_id in guests))
-    return primary, [verdict for verdict in extra if verdict is not None]
+        primary, extra = await ask(model, effort), []
+    else:
+        primary, *extra = await asyncio.gather(ask(model, effort), *(ask(model_id, "medium") for model_id in guests))
+    answered = [verdict for verdict in extra if verdict is not None]
+    if primary is None and not answered:
+        _skip.set(NO_EYES if blind and all(blind) else NO_ANSWER)
+    return primary, answered
 
 
 def to_refine(scores: Sequence[float], ranked: Sequence[int], settings: Settings, concept_fit: Sequence[int] = ()) -> list[int]:

@@ -46,7 +46,7 @@ from inferno_ghostwriter.images.base import (
 )
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
 from inferno_ghostwriter.images.figures import inject as inject_figures
-from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
+from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, MemeResult
 from inferno_ghostwriter.images.memes.generate import load_state as load_meme_state
@@ -699,7 +699,7 @@ class OpeningRoom:
                     o[1] = fallbacks[o[0]]
         else:
             ranked = list(range(min(keep, len(options))))
-            review = {"skipped": True, "note": "Ranked from the pitches (this connection cannot show Claude pictures)."}
+            review = {"skipped": True, "note": skip_note()}
         state["review"] = review
         finalists: list[Drawn] = []
         for k in ranked:

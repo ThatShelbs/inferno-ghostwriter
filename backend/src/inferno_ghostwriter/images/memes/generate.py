@@ -40,7 +40,7 @@ from typing import Any
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.images import board, casting, likeness, medium, paint_refs, raster
 from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with_retry, gather_with_grace, guest_pitches, thumbnail_png
-from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
+from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.memes import scenes
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
 from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FALLBACK, FAMILIES, MemeFormat, build_spec, get_format, menu, paint_name
@@ -841,7 +841,7 @@ class MemeMaker:
                         cand.fix = ""
         else:
             best = drawn[:keep]
-            state["review"] = {"skipped": True, "note": "Ranked from the pitches (this connection cannot show Claude pictures)."}
+            state["review"] = {"skipped": True, "note": skip_note()}
         for cand in drawn:
             if cand.reads_as:
                 state["concepts"][cand.index]["reads_as"] = cand.reads_as

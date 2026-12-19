@@ -53,7 +53,7 @@ from inferno_ghostwriter.images.diagrams import variants as diagram_layouts
 from inferno_ghostwriter.images.diagrams.origin import VALUE_LISTS
 from inferno_ghostwriter.images.figures import FigureColors, catalog_text
 from inferno_ghostwriter.images.figures import inject as inject_figures
-from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, to_refine
+from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.kinds import BODY_KINDS, KINDS
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
@@ -685,6 +685,9 @@ class BodyRoom:
                 options[best_k] = (i, fixed)
         else:
             order = list(range(min(keep, len(options))))
+            ideas["review"] = {"skipped": True, "note": skip_note()}  # the card says the pictures were not compared
+        if sheet is not None:
+            ideas.pop("review", None)
         if sheet is not None and order:
             swapped = await self.escalate(concepts, ideas, options, order[0], ctx, usage, context=context, post=post, claim=claim)
             if swapped is not None:

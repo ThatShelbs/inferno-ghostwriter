@@ -128,3 +128,41 @@ def test_the_rubric_anchors_every_level_and_no_longer_asks_for_middling_scores()
     assert all(level in system for level in ("9-10:", "7-8:", "5-6:", "3-4:", "1-2:"))
     assert "4 to 7" not in system and "never told who or what made a picture" in system
     assert "Most are 4-7" not in (judge.SheetScore.model_fields["score"].description or "")
+
+
+async def test_a_skipped_judgment_says_why_and_reaches_the_card() -> None:
+    from inferno_ghostwriter.api.image_room import _unjudged
+    from inferno_ghostwriter.images.body import BodyRoom
+    from inferno_ghostwriter.llm import LLMError
+    from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError
+    from tests.unit.test_image_briefs import DETAIL, body_context
+
+    class NoEyes(FakeLLM):
+        async def structured(self, **kwargs: Any) -> Any:
+            if kwargs.get("images"):
+                raise LLMImagesUnsupportedError()
+            return await super().structured(**kwargs)
+
+    class Down(FakeLLM):
+        async def structured(self, **kwargs: Any) -> Any:
+            if kwargs.get("images"):
+                raise LLMError("timed out")
+            return await super().structured(**kwargs)
+
+    assert await judge_sheet(NoEyes(), Settings(), context="c", candidates=["a"], pngs=[_png("red")]) is None
+    assert judge.skip_note() == judge.NO_EYES
+    assert await judge_sheet(Down(), Settings(), context="c", candidates=["a"], pngs=[_png("red")]) is None
+    assert judge.skip_note() == judge.NO_ANSWER
+
+    # The body room records it (it kept nothing before), and the card reads it.
+    room = BodyRoom(NoEyes(), Settings())
+    ctx = body_context(detail=DETAIL)
+    ideas = await room.pitch(ctx, [], None)
+    await room.run(ideas, ctx, None)
+    assert ideas["review"] == {"skipped": True, "note": judge.NO_EYES} and _unjudged(ideas["review"]) == judge.NO_EYES
+    judged = await BodyRoom(FakeLLM(), Settings()).pitch(ctx, [], None)
+    await BodyRoom(FakeLLM(), Settings()).run(judged, ctx, None)
+    assert "review" not in judged and _unjudged(judged.get("review")) == ""
+    # A note stored before the reason was recorded is not repeated as fact.
+    old = {"skipped": True, "note": "Ranked from the pitches (this connection cannot show Claude pictures)."}
+    assert "not compared by the judge" in _unjudged(old) and "connection" not in _unjudged(old)

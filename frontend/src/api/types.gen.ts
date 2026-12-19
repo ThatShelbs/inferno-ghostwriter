@@ -706,6 +706,7 @@ export interface ImageRoomOut {
   sources?: SourceOut[];
   suggested?: string[];
   taste?: string;
+  unjudged?: string;
 }
 
 export interface ImageRouting {

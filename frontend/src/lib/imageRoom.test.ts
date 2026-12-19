@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { ImageOut } from '../api/types.gen'
-import { canMove, canRemove, currentVersion, forPainter, looksLikeNewWords, pickCost, roundCost } from './imageRoom'
+import { canMove, canRemove, currentVersion, forPainter, judgeCannotSee, looksLikeNewWords, pickCost, roundCost } from './imageRoom'
 
 const entry = (index: number, current = false) => ({ index, url: '', provider: '', caption: '', created_at: '', current })
 
@@ -62,5 +62,14 @@ describe('looksLikeNewWords', () => {
     ]) {
       expect(looksLikeNewWords(text), text).toBe(false)
     }
+  })
+})
+
+describe('judgeCannotSee', () => {
+  it('is true only on the Claude subscription without a ChatGPT judge', () => {
+    expect(judgeCannotSee('subscription', false, 'auto')).toBe(true)
+    expect(judgeCannotSee('subscription', true, 'claude')).toBe(true)
+    expect(judgeCannotSee('subscription', true, 'auto')).toBe(false)
+    expect(judgeCannotSee('api', false, 'auto')).toBe(false)
   })
 })

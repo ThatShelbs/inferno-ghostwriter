@@ -309,6 +309,7 @@ def _opening_room(image: ProjectImage, state: dict[str, Any]) -> ImageRoomOut:
         slots=slots,
         sources=[SourceOut(**s) for s in sources_of(state)],
         taste=opening_taste.shown_note(state.get("taste")),
+        unjudged=_unjudged(state.get("review")),
     )
 
 
@@ -363,7 +364,18 @@ def _meme_room(state: dict[str, Any]) -> ImageRoomOut:
         pitches=pitches,
         slots=_meme_slots(state),
         taste=meme_taste.shown_note(state.get("taste")),
+        unjudged=_unjudged(state.get("review")),
     )
+
+
+def _unjudged(review: object) -> str:
+    """The card's line when the pictures on show were not compared by the judge ("" when they were)."""
+    if not isinstance(review, dict) or not review.get("skipped"):
+        return ""
+    note = str(review.get("note") or "")
+    if not note or note.startswith("Ranked from the pitches"):  # stored before the reason was recorded: it is unknown
+        return "These pictures were not compared by the judge. Redraw to have them judged."
+    return note
 
 
 def _body_room(image: ProjectImage) -> ImageRoomOut:
@@ -400,6 +412,7 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
         format_label=SLIDE_LABEL if kind == slides.TEMPLATE else KIND_LABELS.get(kind, kind),
         ideas_left=sum(1 for p in pitches if not p.tried and not p.ruled_out),
         pitches=pitches,
+        unjudged=_unjudged(ideas.get("review")),
     )
 
 

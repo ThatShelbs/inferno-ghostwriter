@@ -196,3 +196,13 @@ export function looksLikeNewWords(text: string): boolean {
   if (t.split('\n').filter((line) => line.trim()).length >= 3) return true
   return /\b(should say|says?|text|words?|wording|caption|punctuation|spell(?:ing|ed)?|typo|lettering)\b/i.test(t)
 }
+
+/**
+ * Whether no model can judge pictures with these settings: the Claude subscription runs Claude Code, which cannot be
+ * shown pictures, so the picture judge needs ChatGPT signed in and the judge not routed to Claude. Without it every
+ * image ships as the best-ranked idea, never compared or fixed (LOOP.md, loop 2 round 7: 29 opener and meme states in
+ * one author's history went unjudged).
+ */
+export function judgeCannotSee(connection: string | null | undefined, codexSignedIn: boolean, judgeRoute: string | null | undefined): boolean {
+  return connection === 'subscription' && (!codexSignedIn || judgeRoute === 'claude')
+}

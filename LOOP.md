@@ -79,6 +79,7 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 4 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7.5 | 8.5 | meme menu cached (fresh prompt -17% per post); memes no longer varied away from kept formats; dead code out |
 | 5 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 8.5 | Edit points word changes to Words (exact, no model for code-drawn); Words says truthfully what happens to a painting |
 | 6 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 9 | a failed redraw/edit keeps the good picture ready; failures no longer trigger text syncs or vanish from kits |
+| 7 | 6.5 | 7 | 6.5 | 8 | 7.5 | 7.5 | 7.5 | 9 | unjudged images say why (every room); Settings warns when no model can judge pictures |
 
 ## Rejected / parked ideas (loop 2)
 
@@ -346,6 +347,46 @@ Only two changes were warranted; a third was not forced.
 - This is reliability and UX, not first-attempt quality; the first-attempt numbers cannot move without new posts.
 
 **Next round priorities**: the remaining rounds should (a) look for other places where a failure or a fallback silently degrades a picture (painting fallbacks, judge errors), (b) revisit parked ideas only with new evidence, and (c) prepare the final measurement: `image_history.py --since 2026-12-19` for the owner's next posts, and a ready-to-run paid eval command list.
+
+### Round 7: images that were never judged now say so, and why
+
+**Evidence**
+- Opener and meme states in the author's history (current plus every version) with `review.skipped`: **19 opener and 10 meme states** of about 480 (6%), in posts 7, 8, 29, 32 and 35; 4 in-body images with drawn ideas and no judge reading. The author's connection is `claude_connection = subscription` (Claude Code), which cannot be shown pictures, so every picture judgment goes through ChatGPT; post 35 is the post where ChatGPT was unavailable (round 6).
+- When the judge gives no verdict the room ships the best-ranked pitch with no comparison, no refine and finalists in pitch order. Openers and memes stored "Ranked from the pitches (this connection cannot show Claude pictures)" whatever the cause (a ChatGPT timeout says the same); in-body rooms stored nothing. **The note never reached the author**: `ImageRoomOut.why` reads `review.why`, and a skipped review has only `note`.
+- Nothing in Settings tells a subscription author without ChatGPT that their pictures are never judged.
+
+**Ideas**
+
+| # | idea | I | E | Ef | F | C | R | total | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | The judge records why it gave no verdict (`skip_note`: no model can see / did not answer); all rooms store it | 4 | 4 | 4 | 5 | 4 | 4 | 25 | **done** |
+| 2 | `ImageRoomOut.unjudged` shown first in *About this image* | 3 | 4 | 5 | 5 | 5 | 5 | 27 | **done** |
+| 3 | Settings warning: subscription without a ChatGPT judge | 4 | 4 | 4 | 5 | 4 | 5 | 26 | **done** |
+| 4 | A louder per-card warning | 2 | 2 | 5 | 5 | 5 | 2 | 21 | rejected: on the subscription without ChatGPT it would be on every card; the Settings warning names the cause once |
+| 5 | Retry the judge once on a non-vision error | 3 | 2 | 4 | 4 | 4 | 3 | 20 | not done: the routing and fallbacks already retry; no evidence of transient-only failures |
+| 6 | Fall back to a text-only judgment of the drawn specs | 2 | 1 | 2 | 3 | 2 | 2 | 12 | rejected: judging a description is what the mission warns against |
+| 7 | Rewrite old stored notes in the database | 1 | 2 | 4 | 4 | 4 | 3 | 18 | not done: the card maps them to a neutral line instead |
+| 8 | Count unjudged images in `image_history.py` | 2 | 3 | 4 | 5 | 4 | 5 | 23 | later (round 9/10 measurement work) |
+| 9 | Ask the author for a pick when unjudged | 2 | 1 | 3 | 3 | 3 | 3 | 15 | rejected: finalists are already one click away |
+| 10 | Gemini vision judge | 3 | 1 | 2 | 2 | 3 | 2 | 13 | blocked (agy not installed; R2) |
+
+**Implemented**
+- `images/judge.py`: `NO_EYES`, `NO_ANSWER`, a per-task `_skip` set by `_review` when no judge answered (all failures `LLMImagesUnsupportedError` = no eyes), `skip_note()`.
+- Opener and meme rooms store `{"skipped": True, "note": skip_note()}`; `BodyRoom.run` now stores `ideas["review"]` the same way (and drops it when judged).
+- `api/image_room._unjudged` fills `ImageRoomOut.unjudged` for all three rooms; notes stored before this round map to "These pictures were not compared by the judge. Redraw to have them judged." (their cause is unknown). Types regenerated.
+- `ImageCard`: the reason is the first line of *About this image*. `lib/imageRoom.judgeCannotSee` + `SecondaryModelsCard`: *Your pictures are not being judged* under Image work when the connection is the subscription and ChatGPT is not signed in or the judge is routed to Claude.
+- Docs: `docs/images.md` (judging paragraph).
+
+**Validation**
+- New: `test_judge_blind.py::test_a_skipped_judgment_says_why_and_reaches_the_card` (no-eyes vs no-answer reasons; the body room records and clears it; old notes map to the neutral line). Frontend: `judgeCannotSee` cases; `SecondaryModelsCard` shows the warning only for subscription without ChatGPT.
+- Full backend suite: **1881 passed, 4 skipped** (16m10s); ruff, ruff format, mypy clean. Frontend: **41 files, 240 tests passed**; typecheck, oxlint, prettier clean.
+
+**Critique / limitations**
+- The warning reads the stored route and sign-in state; a ChatGPT sign-in that has expired but is still cached as signed in (`SIGNED_IN_TTL`) shows no warning until the check refreshes.
+- `skip_note` is per task: a room that calls the judge twice reads the most recent reason, which is the one that matters.
+- This makes a quality loss visible; it does not prevent it. The real fix for this author is signing in to ChatGPT (or using the API connection), which is the owner's choice.
+
+**Next round priorities**: round 8: count unjudged and kept-first per maker in `image_history.py` and prepare the before/after measurement plan (free and paid commands); round 9: an independent review of the loop's diff; round 10: fixes and the final report.
 
 ---
 
