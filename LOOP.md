@@ -78,6 +78,7 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 | 3 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7 | 8.5 | vetoed body ideas never drawn while others remain; body board shows verdicts; bulk runs measured apart |
 | 4 | 6.5 | 7 | 6 | 7.5 | 7 | 7.5 | 7.5 | 8.5 | meme menu cached (fresh prompt -17% per post); memes no longer varied away from kept formats; dead code out |
 | 5 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 8.5 | Edit points word changes to Words (exact, no model for code-drawn); Words says truthfully what happens to a painting |
+| 6 | 6.5 | 7 | 6 | 7.5 | 7.5 | 7.5 | 7.5 | 9 | a failed redraw/edit keeps the good picture ready; failures no longer trigger text syncs or vanish from kits |
 
 ## Rejected / parked ideas (loop 2)
 
@@ -306,6 +307,45 @@ Only two changes were warranted; a third was not forced.
 - Usage evidence is one author's history; the labelled window is short.
 
 **Next round priorities**: openers (43% kept first) are the weakest; look at what the opener room asks of painted openers vs drawn ones and at the opener's pitch count; consider the first-try record per style/format (parked R3) once new posts exist; keep checking for anything measurable for free.
+
+### Round 6: a failed change no longer breaks a good picture
+
+**Evidence**
+- Images not ready in the author's live database (copied read-only): 3 of 290. Post 15's diagram: a Claude usage limit (loop 1 round 3 added the fallback since). Post 32's real-data chart: "`__import__()` is not allowed" (the code was since rewritten and redrawn; nothing left to fix). **Post 35's opener: status `error` with a good picture on show** (`hero-72cc09b3.png`, the painted runner-up the author had picked): a later change asked ChatGPT to paint and it was unavailable ("Sign in to Codex in Settings, or Redraw to let Claude draw it").
+- Code: `ImageService.create` set `status="error"` on any failure, even for an image that already showed a picture. Consequences traced in code: `api/image_room.data_origin` drops the data badge for an errored image; `writer/image_text.describe_image` returns "" for it, so `_changes` saw a failed redraw as "the image changed" and started a text sync; `kit/build.py` leaves non-ready charts out of a GitHub kit; the card shows a red error under the good picture until the next success. The job already reports the failure to the card on its own.
+
+**Ideas**
+
+| # | idea | I | E | Ef | F | C | R | total | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | A failed redraw/edit keeps the picture ready, with the failure as a note (`failed_updates`, `draw_failed`) | 4 | 4 | 4 | 5 | 4 | 4 | 25 | **done** |
+| 2 | Calm card note for a kept picture ("Your last change could not be made") | 3 | 3 | 5 | 5 | 5 | 5 | 26 | **done** |
+| 3 | Clear the note whenever a new picture goes on show (pick, undo, upload, words) | 3 | 3 | 5 | 5 | 5 | 5 | 26 | **done** (in `_save`) |
+| 4 | Real-data charts keep the picture too | 2 | 2 | 5 | 5 | 5 | 1 | 20 | rejected: the picture must match the code above it |
+| 5 | Chart-data switch keeps the old picture on failure | 1 | 2 | 5 | 5 | 5 | 1 | 19 | rejected: the text already changed for the other kind (`keep_on_failure=False`) |
+| 6 | When ChatGPT is unavailable for a painting's Edit, let Claude redraw it from the picture | 3 | 2 | 2 | 3 | 2 | 2 | 14 | not done: an edit of a painting is GPT's by design; the message already offers Redraw |
+| 7 | Repair existing errored-with-picture rows at startup | 2 | 2 | 4 | 4 | 4 | 3 | 19 | not done: the next draw repairs them; no silent migration of the author's data |
+| 8 | Ask before overwriting the author's chosen finalist | 2 | 1 | 3 | 3 | 3 | 3 | 15 | not needed: Versions and Undo keep every picture |
+| 9 | `codecheck` allows `__import__` for known modules | 1 | 1 | 4 | 4 | 4 | 1 | 15 | rejected (safety rule) |
+| 10 | Opener pitch count/quality work | 3 | 1 | 3 | 3 | 3 | 3 | 16 | no free evidence this round |
+
+**Implemented**
+- `images/service.failed_updates(image, message, keep=True)`: an image with a picture on show (a file, not pending, not a placeholder, not a Real-data chart) keeps `status="ready"` and gets `error=message`; otherwise `status="error"` as before. `draw_failed(image)` = error status or an error note. `create(..., keep_on_failure=True)`; the chart-data switch passes `False`.
+- Callers use `draw_failed`: the redraw/edit job and the idea/compare job raise the failure; *Redraw all* counts failures and leaves failed images out of its text sync; *Compare models* no longer records a failed model as a result showing the old picture.
+- `_save` clears `error` whenever a new picture goes on show without one.
+- `ImageCard`: a ready image with an `error` shows a warn notice *Your last change could not be made* + reason + "The picture on show is unchanged" (not the red alert), hidden while busy or when the job error is already on screen.
+- Docs: CLAUDE.md (failed images), `docs/images.md` (card bullet).
+
+**Validation**
+- New: `tests/api/test_flow.py::test_a_failed_redraw_keeps_the_picture_on_show` (a redraw whose design and critique fail: the job fails, the image stays ready with the same URL, data badge and versions, and an error note; the next successful redraw clears it) and `::test_a_failed_draw_with_nothing_on_show_is_an_error` (pending, Real-data chart, placeholder and `keep=False` still become errors); `ImageCard.test.tsx`: the calm note, the picture still shown, no alert.
+- API suite alone: 269 passed. Full backend suite: **1880 passed, 4 skipped** (16m18s); ruff, ruff format, mypy clean. Frontend: **41 files, 238 tests passed**; typecheck, oxlint, prettier clean.
+
+**Critique / limitations**
+- Existing rows like post 35's opener stay `error` until the author's next successful draw (deliberately no migration).
+- An author who never opens the card would not see the note; the job's own failure message still shows at the time of the action, as before.
+- This is reliability and UX, not first-attempt quality; the first-attempt numbers cannot move without new posts.
+
+**Next round priorities**: the remaining rounds should (a) look for other places where a failure or a fallback silently degrades a picture (painting fallbacks, judge errors), (b) revisit parked ideas only with new evidence, and (c) prepare the final measurement: `image_history.py --since 2026-12-19` for the owner's next posts, and a ready-to-run paid eval command list.
 
 ---
 

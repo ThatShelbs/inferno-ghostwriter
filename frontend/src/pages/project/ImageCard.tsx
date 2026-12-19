@@ -526,6 +526,11 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           )}
         </Notice>
       )}
+      {image.status === 'ready' && image.error && !busy && !jobError && (
+        <Notice tone="warn" title="Your last change could not be made">
+          {image.error} The picture on show is unchanged.
+        </Notice>
+      )}
       {handsOn && image.hands_on?.stale && !busy && (
         <div className="mt-2">
           <Notice tone="warn" title="The code above changed since this picture was made">

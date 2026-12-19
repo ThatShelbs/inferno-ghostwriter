@@ -155,6 +155,13 @@ describe('ImageCard', () => {
     }
   })
 
+  it('keeps a good picture calm when its last change failed', () => {
+    setup(meme({ status: 'ready', error: 'GPT image generation is unavailable.' }))
+    expect(screen.getByText('Your last change could not be made')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^View full size/ })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   it('points an edit that only changes the words to Words', () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))

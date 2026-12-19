@@ -561,6 +561,24 @@ def choice_label(model: str, medium: str) -> str:
     return f"{who} · {how}" if how else who
 
 
+def draw_failed(image: ProjectImage) -> bool:
+    """Whether the last draw of ``image`` failed: an error, or a kept picture with a failure note (``failed_updates``)."""
+    return image.status == "error" or bool(image.error)
+
+
+def failed_updates(image: ProjectImage, message: str, *, keep: bool = True) -> dict[str, Any]:
+    """What a failed draw changes. An image that already shows a picture keeps it, and its status: a failed Redraw or Edit
+    must not mark a good picture as broken (that dropped its data badge, its description for the text sync and its
+    place in a GitHub kit, and left a red error under it for good; LOOP.md, loop 2 round 6). ``error`` says what failed
+    until the next draw succeeds. An image with nothing to show, and a Real-data chart (its picture must match the code
+    above it, so a failed run leaves it out of date), become errors as before; so does any draw with ``keep=False``
+    (a chart switched between real and illustrative data, whose text already changed)."""
+    shown = bool(image.file_name) and image.status != "pending" and image.provider not in ("", "placeholder")
+    if keep and shown and image.kind != "hands_on_viz":
+        return {"status": "ready", "error": message}
+    return {"status": "error", "error": message}
+
+
 class ImageService:
     def __init__(
         self, *, engine: Engine, llm: LLM, settings: Settings, storage: Storage, sandbox: Callable[[], Sandbox | None] | None = None
@@ -600,6 +618,7 @@ class ImageService:
         concept_edit: dict[str, Any] | None = None,
         usage: UsageSink | None = None,
         progress: ProgressSink | None = None,
+        keep_on_failure: bool = True,
     ) -> ProjectImage:
         """Design and render one image, then persist the result.
 
@@ -699,13 +718,15 @@ class ImageService:
                     provider=str(updates.get("provider") or image.provider or ""),
                 )
             except (ImageProviderError, LLMError) as exc:
-                updates = {"status": "error", "error": str(exc)}
+                updates = failed_updates(image, str(exc), keep=keep_on_failure)
             except Exception as exc:
                 # One broken image must never take down the post (or leave a spinner running forever).
                 log.exception("Image %s failed", image_id)
                 tb = traceback.extract_tb(exc.__traceback__)
                 where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
-                updates = {"status": "error", "error": f"Could not create this image ({exc!r}{where}). Click Redraw to try again."}
+                updates = failed_updates(
+                    image, f"Could not create this image ({exc!r}{where}). Click Redraw to try again.", keep=keep_on_failure
+                )
             finally:
                 signals.stop_reporting(reporting)
         saved = self._save(image_id, updates)
@@ -762,7 +783,7 @@ class ImageService:
                     usage=usage,
                     progress=progress(n) if progress else None,
                 )
-            if saved.status == "ready" and saved.file_name:
+            if not draw_failed(saved) and saved.file_name:
                 entry = {k: getattr(saved, k) for k in FINALIST_FIELDS}
                 if saved.ideas:
                     entry["ideas"] = saved.ideas
@@ -2424,6 +2445,8 @@ class ImageService:
                 raise KeyError(image_id)
             for key, value in updates.items():
                 setattr(image, key, value)
+            if updates.get("file_name") and "error" not in updates:
+                image.error = None  # a new picture on show (pick, undo, upload, words) clears a failed draw's note
             if record and updates.get("file_name"):
                 image.history = [*image.history, *self._new_versions(image, updates, how)]
             session.add(image)
