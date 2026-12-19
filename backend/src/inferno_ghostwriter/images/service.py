@@ -52,11 +52,13 @@ from inferno_ghostwriter.images.memes import (
     plan_callbacks,
     voice_section,
 )
+from inferno_ghostwriter.images.memes import taste as meme_taste
 from inferno_ghostwriter.images.memes.formats import FALLBACK as MEME_FALLBACK
 from inferno_ghostwriter.images.memes.generate import render_build as render_meme_build
 from inferno_ghostwriter.images.memes.generate import scheme_of as meme_scheme_of
 from inferno_ghostwriter.images.memes.generate import validate as validate_meme_build
 from inferno_ghostwriter.images.memes.specs import MemeBuild
+from inferno_ghostwriter.images.memes.taste import FormatTaste
 from inferno_ghostwriter.images.montage import HEIGHT, MIN_TILES, WIDTH, Tile, make_montage
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom, opening_meme_spec
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
@@ -515,8 +517,10 @@ def version_label(
     rethink: bool = False,
     pitch: bool = False,
     note: str = "",
+    provider: str = "",
 ) -> str:
-    """How a version was made, in the author's words, for Versions ("Edit: bolder arrows · ChatGPT")."""
+    """How a version was made, in the author's words, for Versions ("Edit: bolder arrows · ChatGPT"). ``provider`` is
+    what made the picture: a painting that fell back to code drawing says so instead of "painted by ChatGPT"."""
 
     def clip(text: str) -> str:
         text = " ".join(text.split())
@@ -538,8 +542,13 @@ def version_label(
         what = f"Redraw: {clip(note)}" if note.strip() else "Redraw"
     model, medium = chosen_image_model(), chosen_medium()
     who = [MODEL_LABELS[model]] if model in MODEL_LABELS else []
-    if medium in MEDIUM_LABELS:
+    painted = provider == raster.PROVIDER
+    if medium == "paint" and provider and not painted:
+        who.append("drawn by code (ChatGPT could not paint it)")
+    elif medium in MEDIUM_LABELS:
         who.append(MEDIUM_LABELS[medium])
+    elif painted:
+        who.append(MEDIUM_LABELS["paint"])
     return " · ".join([what, *who])
 
 
@@ -685,6 +694,7 @@ class ImageService:
                     rethink=rethink,
                     pitch=pitch,
                     note=note,
+                    provider=str(updates.get("provider") or image.provider or ""),
                 )
             except (ImageProviderError, LLMError) as exc:
                 updates = {"status": "error", "error": str(exc)}
@@ -1494,6 +1504,7 @@ class ImageService:
             motif=art.motif,
             taste=art.taste,
             cast=art.cast,
+            edits=tuple(art.edits),
             # What the written post needs from this picture, while it still belongs to this brief.
             detail=slot_briefs.detail_for(image.brief_detail, image.prompt),
             # The exact visual it must be when the text names one (a roundup example).
@@ -2066,6 +2077,7 @@ class ImageService:
             callbacks=plan_callbacks(plan),
             humor=int(humor) if humor is not None else persona.default_humor,
             recent_formats=self._recent_meme_formats(persona, image.project_id),
+            taste=self._meme_taste(persona, image.project_id),
             formula=_formula_note(dials, persona, brief),
             position=position,
             opening=self._closing_opening_note(image.project_id) if position == "closing" else "",
@@ -2194,6 +2206,28 @@ class ImageService:
             if fmt and fmt.name not in names:
                 names.append(fmt.name)
         return tuple(names[:limit])
+
+    def _meme_taste(self, persona: Persona, project_id: int) -> FormatTaste:
+        """Which meme formats this author keeps and passes over, from their memes in other posts: the format on show
+        (none when they replaced it with their own picture) and every format their versions showed."""
+        with Session(self.engine) as session:
+            rows = session.exec(
+                select(ProjectImage.spec, ProjectImage.provider, ProjectImage.history)
+                .join(Project, col(Project.id) == col(ProjectImage.project_id))
+                .where(col(Project.persona_id) == persona.id, col(ProjectImage.kind) == "meme", col(Project.id) != project_id)
+                .where(col(Project.variant).is_(None))
+            ).all()
+
+        def fmt_of(spec: str | None) -> str:
+            return str((load_state(spec or "") or {}).get("format") or "")
+
+        memes = []
+        for spec, provider, history in rows:
+            final = "" if provider == "upload" else fmt_of(spec)
+            shown = [f for f in (fmt_of(e.get("spec")) for e in history or [] if isinstance(e, dict)) if f]
+            if final or shown:
+                memes.append((final, shown))
+        return meme_taste.read(memes)
 
     @staticmethod
     def _art_direction(brand_kit: dict[str, Any] | None, persona: Persona, voice_profile: str) -> ArtDirection:

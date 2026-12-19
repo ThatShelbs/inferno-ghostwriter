@@ -46,6 +46,11 @@ FALLBACK_TASKS = {
 
 
 ImageCategory = Literal["pitch", "design", "svg", "judge"]
+# Image work that is plain text but not the author's prose: on a Claude limit it follows the pitch or judge routing.
+# The text sync after a picture change rewrites the post's own sentences, so it stays with Claude like all writing.
+IMAGE_TEXT_TASKS: dict[str, ImageCategory] = {"image briefs": "pitch", "image description": "judge"}
+# Who finishes image work when Claude hits its usage limit, in order (see ``RoutingLLM._image_fallback``).
+LIMIT_FALLBACK: tuple[SecondaryProvider, ...] = ("codex", "gemini")
 # What `auto` tries first for each kind of image work, best fit first; Claude is always the last resort.
 AUTO_IMAGE: dict[ImageCategory, list[SecondaryProvider]] = {
     "pitch": ["codex", "gemini"],
@@ -142,6 +147,23 @@ class RoutingLLM:
             if provider in self.secondary and (not images or provider == "codex") and await self.secondary[provider].signed_in()
         ]
 
+    async def _image_fallback(self, task: str, images: list[bytes] | None) -> list[SecondaryProvider]:
+        """Signed-in models that may finish image work when Claude hits its usage limit: a picture half-made is worth
+        more than an error. Hand-drawn SVG included: ``auto`` keeps it with Claude for fit, but under a limit the choice is
+        another model's SVG (the same sanitizer, lint, palette and judge) or no picture. Never when the author routed that
+        kind of image work to Claude (Settings or this job); a model already tried first is not asked again."""
+        category = image_category(task) or IMAGE_TEXT_TASKS.get(task)
+        if category is None:
+            return []
+        chosen = _image_model.get()
+        if chosen == "claude" or (chosen in (None, "auto") and getattr(self.settings.secondary.images, category) == "claude"):
+            return []
+        return [
+            provider
+            for provider in LIMIT_FALLBACK
+            if provider in self.secondary and (not images or provider == "codex") and await self.secondary[provider].signed_in()
+        ]
+
     def _fallback(self, task: str, images: list[bytes] | None) -> list[SecondaryProvider]:
         if task not in FALLBACK_TASKS and not task.startswith(("ideas ", "passage ")):
             return []
@@ -219,7 +241,7 @@ class RoutingLLM:
                 model=model,
             )
         except LLMLimitError:
-            for provider in self._fallback(task, images):
+            for provider in dict.fromkeys([*self._fallback(task, images), *await self._image_fallback(task, images)]):
                 if provider in first:
                     continue
                 try:

@@ -219,7 +219,7 @@ def run_actions() -> list[dict[str, Any]]:
             llm.calls.clear()
             created = client.post("/api/projects", json={"prompt": "Pie charts", "dials": {"revision_passes": 0}}).json()
             project_id = created["project"]["id"]
-            rows.append({"action": "write the post (all images)", "tasks": [c["task"] for c in llm.calls]})
+            rows.append({"action": "write the post (all images)", "tasks": [c["task"] for c in llm.calls], **_sizes(llm.calls)})
 
             def image(slot: str) -> dict[str, Any]:
                 found = client.get(f"/api/projects/{project_id}").json()["images"]
@@ -229,7 +229,7 @@ def run_actions() -> list[dict[str, Any]]:
                 llm.calls.clear()
                 response = client.request(method, path, **kwargs)
                 status = response.json().get("status", response.status_code) if response.status_code < 400 else response.status_code
-                rows.append({"action": name, "tasks": [c["task"] for c in llm.calls], "status": status})
+                rows.append({"action": name, "tasks": [c["task"] for c in llm.calls], "status": status, **_sizes(llm.calls)})
 
             body = next(i for i in client.get(f"/api/projects/{project_id}").json()["images"] if i["kind"] == "diagram")
             slot = body["slot_id"]
@@ -251,6 +251,17 @@ def run_actions() -> list[dict[str, Any]]:
             act("Ideas: pitch new ideas", "POST", f"/api/images/{body['id']}/redraw", json={"rethink": True, "pitch": True})
             act("Ideas: another format", "POST", f"/api/images/{body['id']}/redraw", json={"format": "illustration"})
             act("Edit", "POST", f"/api/images/{body['id']}/edit", json={"instruction": "Make the arrows orange"})
+            # The opening image and the closing meme are where authors spend most of their actions (see LOOP.md).
+            act("Redraw (opening image)", "POST", f"/api/images/{image('hero')['id']}/redraw", json={})
+            act("Edit (opening image)", "POST", f"/api/images/{image('hero')['id']}/edit", json={"instruction": "Bolder colors"})
+            act("Redraw (meme)", "POST", f"/api/images/{meme['id']}/redraw", json={})
+            act("Edit (meme)", "POST", f"/api/images/{meme['id']}/edit", json={"instruction": "Make the cast look more smug"})
+            act(
+                "Ideas: pitch new ideas (opening)",
+                "POST",
+                f"/api/images/{image('hero')['id']}/redraw",
+                json={"rethink": True, "pitch": True},
+            )
             finalists = image("hero")["finalists"]
             if len(finalists) > 1:
                 act("Finalist pick", "POST", f"/api/images/{image('hero')['id']}/pick", json={"index": 1})
@@ -286,14 +297,28 @@ def run_actions() -> list[dict[str, Any]]:
     return rows
 
 
+def _sizes(calls: list[dict[str, Any]]) -> dict[str, float]:
+    """Kilobytes of prompt (fresh every call) and of system prompt (mostly read from the cache), and pictures sent."""
+
+    def system_chars(call: dict[str, Any]) -> int:
+        return sum(len(getattr(block, "text", "") or "") for block in call.get("system") or [])
+
+    return {
+        "prompt_kb": round(sum(len(str(c.get("prompt") or "")) for c in calls) / 1000, 1),
+        "system_kb": round(sum(system_chars(c) for c in calls) / 1000, 1),
+        "images": sum(int(c.get("images") or 0) for c in calls),
+    }
+
+
 def print_actions(rows: list[dict[str, Any]]) -> None:
-    print(f"{'action':<34} {'calls':>5}  tasks")
+    print(f"{'action':<34} {'calls':>5} {'prompt kB':>9} {'system kB':>9} {'imgs':>4}  tasks")
     for r in rows:
         counts: dict[str, int] = defaultdict(int)
         for task in r["tasks"]:
             counts[task] += 1
         tasks = ", ".join(f"{t} x{n}" if n > 1 else t for t, n in counts.items()) or "(no model call)"
-        print(f"{r['action'][:34]:<34} {len(r['tasks']):>5}  {tasks}")
+        sizes = f"{r.get('prompt_kb', 0):>9} {r.get('system_kb', 0):>9} {r.get('images', 0):>4}"
+        print(f"{r['action'][:34]:<34} {len(r['tasks']):>5} {sizes}  {tasks}")
 
 
 def main() -> None:

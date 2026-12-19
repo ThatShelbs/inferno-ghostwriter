@@ -91,7 +91,6 @@ export function RedrawDialog({
   const [comparing, setComparing] = useState(false)
   const [compare, setCompare] = useState<Maker[]>([])
   const canCompare = readyMakers(online, image).filter((m) => m.id !== 'auto').length >= 2
-  const [experiments, setExperiments] = useState(false)
   const [aspect, setAspect] = useState<ImageAspect>((image.aspect ?? '') as ImageAspect)
   const [freeform, setFreeform] = useState(!!image.freeform)
   const own = image.palette ?? []
@@ -103,6 +102,18 @@ export function RedrawDialog({
   const pinned = Object.fromEntries(Object.entries(picks).filter(([, id]) => id && id !== SURPRISE))
   const upload = image.provider === 'upload'
   const shapes = image.aspects ?? []
+  const [more, setMore] = useState(!!(image.aspect || image.freeform || own.length > 0 || referenceUrl))
+  // What is set under More options, so a closed section never hides a choice in force.
+  const moreSummary = [
+    aspect && `shape ${aspect}`,
+    referenceUrl && 'style reference',
+    freeform && 'Freeform',
+    palette.colors.length > 0 && 'own colors',
+    comparing && 'comparing models',
+    Object.keys(pinned).length > 0 && `${Object.keys(pinned).length} pinned`,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   return (
     <Dialog open={open} onClose={onClose} title="Redraw options">
@@ -137,132 +148,136 @@ export function RedrawDialog({
           </div>
         </Field>
 
-        {shown.length > 0 && !upload && (
-          <div className="rounded-xl border border-line">
-            <button
-              type="button"
-              aria-expanded={experiments}
-              onClick={() => setExperiments(!experiments)}
-              className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-semibold"
-            >
-              Experiment with…
-              <ChevronDown className={cx('size-4 transition-transform', experiments && 'rotate-180')} aria-hidden />
-            </button>
-            {experiments && (
-              <div className="space-y-3 border-t border-line p-3">
-                <p className="text-xs text-muted">Anything left on Surprise me is picked for you, avoiding what the last redraws tried.</p>
-                {shown.map((dimension) => {
-                  const id = `remix-${image.id}-${dimension.id}`
-                  const chosen = dimension.options.find((o) => o.id === picks[dimension.id])
-                  return (
-                    <Field key={dimension.id} label={dimension.label} htmlFor={id}>
-                      <div className="flex items-center gap-3">
-                        <Select id={id} value={picks[dimension.id] ?? SURPRISE} onChange={(e) => setPicks({ ...picks, [dimension.id]: e.target.value })}>
-                          <option value={SURPRISE}>Surprise me</option>
-                          {dimension.options.map((option) => (
-                            <option key={option.id} value={option.id}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </Select>
-                        {chosen && (chosen.swatch ?? []).length > 0 && (
-                          <span aria-hidden className="flex shrink-0">
-                            {(chosen.swatch ?? []).map((color) => (
-                              <span key={color} className="size-4 first:rounded-l-full last:rounded-r-full" style={{ backgroundColor: color }} />
-                            ))}
-                          </span>
-                        )}
-                      </div>
-                    </Field>
-                  )
-                })}
-              </div>
-            )}
-          </div>
-        )}
-
-        {shapes.length > 0 && (
-          <Field
-            label="Shape"
-            htmlFor={`redraw-aspect-${image.id}`}
-            hint="Charts and Claude drawings are made in this shape. A GPT painting takes the closest of its three shapes (3:2, square, 2:3); a code-drawn diagram template is drawn freehand instead in any shape but 16:9."
-          >
-            <Select id={`redraw-aspect-${image.id}`} value={aspect} onChange={(e) => setAspect(e.target.value as ImageAspect)}>
-              <option value="">Its usual shape</option>
-              {shapes.map((id) => (
-                <option key={id} value={id}>
-                  {ASPECT_LABEL[id] ?? id}
-                </option>
-              ))}
-            </Select>
-          </Field>
-        )}
-
-        {onReference && (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3" aria-label="Style reference">
-            {referenceUrl ? <img src={referenceUrl} alt="Your style reference" className="h-12 rounded-md border border-line" /> : null}
-            <p className="min-w-48 flex-1 text-xs text-muted">
-              {referenceUrl
-                ? 'Every draw of this image aims for the look of your reference (never its content).'
-                : 'Make it like this: attach any image whose look you want; the designer and the judge both see it.'}
-            </p>
-            <Button size="sm" variant="secondary" icon={<ImagePlus className="size-4" />} onClick={() => fileInput.current?.click()}>
-              {referenceUrl ? 'Change reference' : 'Add a style reference'}
-            </Button>
-            {referenceUrl && onClearReference && (
-              <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={onClearReference}>
-                Remove
-              </Button>
-            )}
-            <input
-              ref={fileInput}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              aria-label="Upload a style reference"
-              onChange={(e) => {
-                const file = e.target.files?.[0]
-                if (file) onReference(file)
-                e.target.value = ''
-              }}
-            />
-          </div>
-        )}
-
-        {!comparing && (
-          <>
-            <FreeformSwitch checked={freeform} onChange={setFreeform} />
-            <PaletteField id={`redraw-palette-${image.id}`} value={colors} onChange={setColors} />
-          </>
-        )}
-
         {!comparing && <ImageModelPicker id={`remix-model-${image.id}`} value={model} onChange={setModel} online={online} image={image} />}
-        {!upload && (
-          <div className="space-y-2 rounded-xl border border-line p-3">
-            <div className="flex items-center gap-3">
-              <Switch checked={comparing} onChange={setComparing} label="Compare models" />
-              <span className="text-sm">
-                <span className="font-semibold">Compare models:</span> draw this idea once with each model you tick and pick from them side by side.
-              </span>
-            </div>
-            {comparing && (
-              <>
-                <MakerChecklist value={compare} onChange={setCompare} online={online} image={image} />
-                <p className="text-xs text-muted">
-                  {canCompare
-                    ? 'Each result is also kept in Versions. Steers apply to every model; pins and the critique are skipped so only the model changes.'
-                    : 'Only Claude is signed in. Sign in to ChatGPT or Gemini under Settings to compare.'}
-                </p>
-              </>
-            )}
-          </div>
-        )}
         {!upload && !comparing && (
           <div className="flex items-center gap-3">
             <Switch checked={improve} onChange={setImprove} label="Critique first" />
             <span className="text-sm">Let Claude critique the current picture first and fix its weakest point</span>
           </div>
         )}
+        {/* What authors rarely change (Shape, a style reference and own colors were never set in the history this was
+            measured on; Freeform on 6 of 263 images) waits here, open by itself when any of it is already set. */}
+        <div className="rounded-xl border border-line">
+          <button
+            type="button"
+            aria-expanded={more}
+            onClick={() => setMore(!more)}
+            className="flex w-full items-center justify-between px-3 py-2 text-left text-sm font-semibold"
+          >
+            More options
+            <span className="ml-2 flex-1 truncate text-xs font-normal text-muted">{moreSummary}</span>
+            <ChevronDown className={cx('size-4 shrink-0 transition-transform', more && 'rotate-180')} aria-hidden />
+          </button>
+          {more && (
+            <div className="space-y-4 border-t border-line p-3">
+              {shown.length > 0 && !upload && (
+                <div className="space-y-3">
+                  <p className="text-xs text-muted">Experiment with… anything left on Surprise me is picked for you, avoiding what the last redraws tried.</p>
+                  {shown.map((dimension) => {
+                    const id = `remix-${image.id}-${dimension.id}`
+                    const chosen = dimension.options.find((o) => o.id === picks[dimension.id])
+                    return (
+                      <Field key={dimension.id} label={dimension.label} htmlFor={id}>
+                        <div className="flex items-center gap-3">
+                          <Select id={id} value={picks[dimension.id] ?? SURPRISE} onChange={(e) => setPicks({ ...picks, [dimension.id]: e.target.value })}>
+                            <option value={SURPRISE}>Surprise me</option>
+                            {dimension.options.map((option) => (
+                              <option key={option.id} value={option.id}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </Select>
+                          {chosen && (chosen.swatch ?? []).length > 0 && (
+                            <span aria-hidden className="flex shrink-0">
+                              {(chosen.swatch ?? []).map((color) => (
+                                <span key={color} className="size-4 first:rounded-l-full last:rounded-r-full" style={{ backgroundColor: color }} />
+                              ))}
+                            </span>
+                          )}
+                        </div>
+                      </Field>
+                    )
+                  })}
+                </div>
+              )}
+              {shapes.length > 0 && (
+                <Field
+                  label="Shape"
+                  htmlFor={`redraw-aspect-${image.id}`}
+                  hint="Charts and Claude drawings are made in this shape. A GPT painting takes the closest of its three shapes (3:2, square, 2:3); a code-drawn diagram template is drawn freehand instead in any shape but 16:9."
+                >
+                  <Select id={`redraw-aspect-${image.id}`} value={aspect} onChange={(e) => setAspect(e.target.value as ImageAspect)}>
+                    <option value="">Its usual shape</option>
+                    {shapes.map((id) => (
+                      <option key={id} value={id}>
+                        {ASPECT_LABEL[id] ?? id}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
+
+              {onReference && (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3" aria-label="Style reference">
+                  {referenceUrl ? <img src={referenceUrl} alt="Your style reference" className="h-12 rounded-md border border-line" /> : null}
+                  <p className="min-w-48 flex-1 text-xs text-muted">
+                    {referenceUrl
+                      ? 'Every draw of this image aims for the look of your reference (never its content).'
+                      : 'Make it like this: attach any image whose look you want; the designer and the judge both see it.'}
+                  </p>
+                  <Button size="sm" variant="secondary" icon={<ImagePlus className="size-4" />} onClick={() => fileInput.current?.click()}>
+                    {referenceUrl ? 'Change reference' : 'Add a style reference'}
+                  </Button>
+                  {referenceUrl && onClearReference && (
+                    <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={onClearReference}>
+                      Remove
+                    </Button>
+                  )}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    aria-label="Upload a style reference"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0]
+                      if (file) onReference(file)
+                      e.target.value = ''
+                    }}
+                  />
+                </div>
+              )}
+
+              {!comparing && (
+                <>
+                  <FreeformSwitch checked={freeform} onChange={setFreeform} />
+                  <PaletteField id={`redraw-palette-${image.id}`} value={colors} onChange={setColors} />
+                </>
+              )}
+
+              {!upload && (
+                <div className="space-y-2 rounded-xl border border-line p-3">
+                  <div className="flex items-center gap-3">
+                    <Switch checked={comparing} onChange={setComparing} label="Compare models" />
+                    <span className="text-sm">
+                      <span className="font-semibold">Compare models:</span> draw this idea once with each model you tick and pick from them side by side.
+                    </span>
+                  </div>
+                  {comparing && (
+                    <>
+                      <MakerChecklist value={compare} onChange={setCompare} online={online} image={image} />
+                      <p className="text-xs text-muted">
+                        {canCompare
+                          ? 'Each result is also kept in Versions. Steers apply to every model; pins and the critique are skipped so only the model changes.'
+                          : 'Only Claude is signed in. Sign in to ChatGPT or Gemini under Settings to compare.'}
+                      </p>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
         <Button type="submit" icon={<Dices className="size-4" />} disabled={comparing ? compare.length < 2 : !!palette.error}>
           {comparing ? `Draw with ${compare.length} models` : 'Redraw'}
         </Button>

@@ -58,7 +58,9 @@ describe('RedrawDialog', () => {
     const hero = image('hero', 0, { kind: 'hero', remix_dimensions: ['palette', 'cast'] })
     render(<RedrawDialog open onClose={() => {}} image={hero} dimensions={DIMENSIONS} onRedraw={onRemix} />)
 
-    await userEvent.click(screen.getByRole('button', { name: 'Experiment with…' }))
+    // Steer, who makes it and the critique are up front; everything rarer waits under More options.
+    expect(screen.queryByLabelText('Colors')).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^More options/ }))
     expect(screen.getByLabelText('Colors')).toBeInTheDocument()
     expect(screen.queryByLabelText('Staging')).not.toBeInTheDocument()
     await userEvent.selectOptions(screen.getByLabelText('Who is in it'), 'dogs')
@@ -103,6 +105,7 @@ describe('RedrawDialog', () => {
     render(
       <RedrawDialog open onClose={() => {}} image={image('img2', 1, { kind: 'illustration' })} dimensions={DIMENSIONS} onRedraw={onRemix} online={['codex']} />,
     )
+    await userEvent.click(screen.getByRole('button', { name: /^More options/ }))
     await userEvent.click(screen.getByRole('switch', { name: 'Compare models' }))
     const models = screen.getByRole('group', { name: 'Models to compare' })
     await userEvent.click(within(models).getByRole('button', { name: 'Claude designs, code draws' }))
@@ -116,7 +119,11 @@ describe('RedrawDialog', () => {
     const chart = image('img3', 2, { kind: 'chart', aspects: ['16:9', '3:2', '1:1', '4:5'], aspect: '' })
     const { unmount } = render(<RedrawDialog open onClose={() => {}} image={chart} dimensions={DIMENSIONS} onRedraw={onRemix} />)
     expect(screen.getByText(/Keep the idea, steer the redraw/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^More options/ }))
     await userEvent.selectOptions(screen.getByLabelText('Shape'), '1:1')
+    // A closed section still says what is set in it.
+    await userEvent.click(screen.getByRole('button', { name: /^More options/ }))
+    expect(screen.getByRole('button', { name: /^More options/ })).toHaveTextContent('shape 1:1')
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
     expect(onRemix).toHaveBeenLastCalledWith({}, true, '', 'auto', '1:1')
     unmount()
@@ -127,6 +134,7 @@ describe('RedrawDialog', () => {
   it('turns Freeform on or off and sets the image’s own colors, sending them only when changed', async () => {
     const onRemix = vi.fn()
     const { unmount } = render(<RedrawDialog open onClose={() => {}} image={image('img2', 1)} dimensions={DIMENSIONS} onRedraw={onRemix} />)
+    await userEvent.click(screen.getByRole('button', { name: /^More options/ }))
     const freeform = screen.getByRole('switch', { name: 'Freeform' })
     expect(freeform).toHaveAttribute('aria-checked', 'false')
     await userEvent.click(freeform)
@@ -146,6 +154,8 @@ describe('RedrawDialog', () => {
     // An image that already has both: leaving them alone sends nothing; clearing them sends the change.
     const own = image('img2', 1, { freeform: true, palette: ['#0b3954', '#087e8b', '#bfd7ea'] })
     render(<RedrawDialog open onClose={() => {}} image={own} dimensions={DIMENSIONS} onRedraw={onRemix} />)
+    // Opens by itself: an image with Freeform or its own colors never hides them.
+    expect(screen.getByRole('button', { name: /^More options/ })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('switch', { name: 'Freeform' })).toHaveAttribute('aria-checked', 'true')
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
     expect(onRemix).toHaveBeenLastCalledWith({}, true, '', 'auto', undefined)

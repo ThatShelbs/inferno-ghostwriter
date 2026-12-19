@@ -102,3 +102,54 @@ def test_stages_reach_the_sink_and_a_broken_sink_is_ignored() -> None:
 
     run(go())
     assert heard == [("Pitching ideas", 0.2), ("Drawing 3 candidates", 0.4)]
+
+
+async def test_a_slow_candidate_does_not_hold_the_room_once_another_is_drawn() -> None:
+    import time
+
+    from inferno_ghostwriter.images.base import gather_with_grace
+
+    cancelled: list[str] = []
+
+    async def take(name: str, seconds: float, value: str | None) -> str | None:
+        try:
+            await asyncio.sleep(seconds)
+        except asyncio.CancelledError:
+            cancelled.append(name)
+            raise
+        return value
+
+    start = time.monotonic()
+    got = await gather_with_grace([take("quick", 0.01, "a"), take("stuck", 30, "b"), take("next", 0.05, "c")], grace=0.2)
+    assert got == ["a", None, "c"] and cancelled == ["stuck"] and time.monotonic() - start < 5
+    # Nothing drawn yet: no clock runs, every candidate gets its own time (a failed one is just None).
+    assert await gather_with_grace([take("x", 0.01, None), take("y", 0.3, "y")], grace=0.05) == [None, "y"]
+
+
+async def test_the_scheduler_draws_five_images_at_once() -> None:
+    from inferno_ghostwriter.images import schedule
+
+    running = peak = 0
+
+    async def draw(job: ImageJob) -> None:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        await asyncio.sleep(0.02)
+        running -= 1
+
+    await draw_images([ImageJob(i, "diagram", f"img{i}") for i in range(8)], draw, opener_may_be_meme=False)
+    assert schedule.CONCURRENCY == 5 and peak == 5
+
+
+async def test_a_candidate_cancelled_from_inside_counts_as_not_drawn() -> None:
+    from inferno_ghostwriter.images.base import gather_with_grace
+
+    async def gives_up() -> str | None:
+        raise asyncio.CancelledError
+
+    async def draws() -> str | None:
+        await asyncio.sleep(0.01)
+        return "ok"
+
+    assert await gather_with_grace([gives_up(), draws()], grace=0.1) == [None, "ok"]

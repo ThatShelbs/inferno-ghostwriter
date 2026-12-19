@@ -568,6 +568,8 @@ class OpeningRoom:
                     return painted
             return await self._build(concepts[i], scratch[k], ctx, art, sch, redraw=False, usage=usage, art_variants=ART_VARIANTS)
 
+        # No straggler grace here: candidates mix code builds (under a minute) with paintings (minutes), so a grace
+        # clock started by a code build would cut every painting (see ``base.gather_with_grace``).
         results = await asyncio.gather(*(make_one(k, i) for k, i in enumerate(picks)))
         tried.update(picks)
         options = [[i, b, scratch[k]] for k, (i, b) in enumerate(zip(picks, results, strict=True)) if b is not None]
@@ -705,7 +707,10 @@ class OpeningRoom:
             if sheet is not None and sheet.reads_as[k] and concepts[i].style == "data_art":
                 built.alt = art_alt(concepts[i], sheet.reads_as[k])  # what the judge saw, for screen readers
             drawn = self._finish(snapshot, built)
-            drawn.label = labels[k]
+            # The author sees the style and the idea, not the judge's label (tags and spell-check instructions).
+            style = BY_ID[concepts[i].style].label if concepts[i].style in BY_ID else ""
+            idea = concepts[i].hook or concepts[i].concept
+            drawn.label = raster.shown_label(f"{style}: {idea}" if style else idea, drawn.provider)
             drawn.score = round(scores[k], 2) if sheet is not None else None
             drawn.reads_as = reads[k] if sheet is not None else ""
             # The alt text says what the judge saw in the picture (a meme keeps its exact words after it).
@@ -1198,7 +1203,7 @@ class OpeningRoom:
             subject = f"{lead}\nA visual metaphor: {concept.concept}"
             if concept.reader_takeaway:
                 subject += f"\nWhat a reader should get at a glance: {concept.reader_takeaway}"
-        kind = casting.paint_kind(seed, casting.requested_kind(cast=art.cast, note=f"{ctx.note} {art.note}", painted=True))
+        kind = casting.paint_kind(seed, casting.requested_kind(cast=art.cast, note=f"{ctx.note} {art.note}", painted=True, edits=art.edits))
         brief = raster.prompt_for(
             subject,
             shape=raster.aspect(1600, 900),

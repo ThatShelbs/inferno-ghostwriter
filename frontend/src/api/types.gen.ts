@@ -705,6 +705,7 @@ export interface ImageRoomOut {
   slots?: WordSlotOut[];
   sources?: SourceOut[];
   suggested?: string[];
+  taste?: string;
 }
 
 export interface ImageRouting {

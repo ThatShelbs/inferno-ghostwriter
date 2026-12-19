@@ -308,3 +308,52 @@ def test_two_buttons_shows_the_sweating_mans_face_and_a_matching_arm() -> None:
     blue = ROLE_LOOKS["sweater"].shirt
     assert art.count(blue) >= 2  # the man's shirt and the cuff of the arm reaching for the buttons
     assert "fig-line-nervous" in art and "-left" in art  # facing left: the cloth hand is on the far side of his face
+
+
+def test_the_room_learns_which_formats_this_author_keeps() -> None:
+    """From the author's own memes: shown often but rarely kept is passed over; kept in most is liked. A nudge, not a ban."""
+    from inferno_ghostwriter.images.memes import taste
+
+    history = [
+        *[("nope_yep", ["comic_strip_3", "nope_yep"]) for _ in range(3)],
+        ("comic_strip_3", ["comic_strip_3"]),
+        ("", ["comic_strip_3", "classic_caption"]),  # the author uploaded their own picture instead
+    ]
+    record = taste.read(history)
+    assert record.liked == ("nope_yep",) and record.passed == ("comic_strip_3",)
+    assert record.nudge("comic_strip_3") == -taste.PASSED_PENALTY and record.nudge("nope_yep") == taste.LIKED_BONUS
+    assert record.nudge("venn") == 0 and not taste.read([("venn", ["venn"])])  # too little history says nothing
+    line = taste.note(record, {"nope_yep": "Nope / Yep", "comic_strip_3": "Three-panel comic strip"})
+    assert "usually keeps Nope / Yep" in line and "rarely keep Three-panel comic strip" in line
+    assert taste.note(taste.FormatTaste(), {}) == ""
+    # The card says it, so the nudge is never silent.
+    shown = taste.shown_note({"liked": ["nope_yep"], "passed": ["comic_strip_3"]})
+    assert shown.startswith("Its ideas favored formats you usually keep (Nope / Yep") and "rarely keep" in shown
+    assert taste.shown_note(None) == "" and taste.shown_note({"liked": [], "passed": []}) == ""
+
+
+async def test_the_pitch_room_hears_the_authors_taste_and_ranks_with_it() -> None:
+    from inferno_ghostwriter.images.memes import taste
+
+    llm = FakeLLM()
+    maker = MemeMaker(llm, Settings())
+    post = MemeContext(
+        title="Pie charts",
+        markdown=clip_post("# Pie charts\n\nPie charts are hard to read. Bars are easier."),
+        voice_profile="",
+        brief="",
+        taste=taste.FormatTaste(liked=("nope_yep",), passed=("comic_strip_3",)),
+    )
+    state = await maker._ideate(post, None, [], None)
+    prompt = next(c["prompt"] for c in llm.calls if c["task"] == "meme ideas")
+    assert "rarely keep Three-panel comic strip" in prompt
+    # The ranking: the same pitches score lower in a passed-over format and a little higher in a liked one.
+    from inferno_ghostwriter.images.memes.specs import MemeConcept
+
+    entries = state["concepts"]
+    concepts = [MemeConcept.model_validate({k: v for k, v in e.items() if k in MemeConcept.model_fields}) for e in entries]
+    plain = MemeMaker._scores(concepts, entries, None)
+    nudged = MemeMaker._scores(concepts, entries, None, post.taste)
+    for c, a, b in zip(concepts, plain, nudged, strict=True):
+        assert b - a == post.taste.nudge(c.format)
+    assert any(c.format != "comic_strip_3" for c in concepts)

@@ -209,6 +209,8 @@ async def save_text_change(
         profile=author_profile(samples, voice_profile.baseline_stylometrics),
         use_judge=settings.ai_detection,
         usage=usage,
+        # A change that follows a picture touches a sentence or two: the blind test stays true while its passages do.
+        previous=project.authenticity,
     )
     with Session(engine) as session:
         row = session.get(Project, project_id)

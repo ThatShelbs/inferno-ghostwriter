@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -48,6 +49,9 @@ if TYPE_CHECKING:
     from inferno_ghostwriter.sources.service import SourceContext
 
 log = logging.getLogger(__name__)
+
+# Image kinds that read no brief detail or visual mix: they start drawing before the image briefs call returns.
+BRIEFLESS = ("hero", "meme")
 
 
 class WriterError(ValueError):
@@ -832,25 +836,32 @@ async def _generate(
     finished = 0
     # An experiment's charts were already drawn by the code that ran; the side-by-side image waits for all of them.
     charts = {s.slot_id: s for s in experiment.scenarios if s.slot_id} if experiment is not None else {}
-    # The planner briefed each image before the text existed: now that it is written, say what each in-body picture
-    # has to deliver (one short call for all of them; without it the planned briefs stand).
-    await refresh_image_briefs(
-        engine,
-        llm,
-        settings,
-        project.id,
-        title=title or plan.chosen_title,
-        markdown=draft,
-        slots=[s for s in slots if s.slot_id not in charts and not s.asset],
-        usage=ctx.add_usage,
-    )
-    # Suggest a shape for each in-body image so the set varies (no model call; the pitch may ignore it).
-    plan_visual_mix(
-        engine,
-        project.id,
-        markdown=draft,
-        priorities=image_priorities.merge(getattr(persona, "default_image_priorities", None), project.image_priorities),
-    )
+    post_id = project.id
+    assert post_id is not None
+
+    async def prepare_body() -> None:
+        # The planner briefed each image before the text existed: now that it is written, say what each in-body picture
+        # has to deliver (one short call for all of them; without it the planned briefs stand).
+        await refresh_image_briefs(
+            engine,
+            llm,
+            settings,
+            post_id,
+            title=title or plan.chosen_title,
+            markdown=draft,
+            slots=[s for s in slots if s.slot_id not in charts and not s.asset],
+            usage=ctx.add_usage,
+        )
+        # Suggest a shape for each in-body image so the set varies (no model call; the pitch may ignore it).
+        plan_visual_mix(
+            engine,
+            post_id,
+            markdown=draft,
+            priorities=image_priorities.merge(getattr(persona, "default_image_priorities", None), project.image_priorities),
+        )
+
+    # The opening image and the closing meme read no briefs: they start now, while the in-body images wait for them.
+    body_ready = asyncio.create_task(prepare_body())
     assets = {s.slot_id: s.asset for s in slots if s.asset}
     after = {experiment.montage_slot: list(charts)} if experiment is not None else {}
 
@@ -858,6 +869,8 @@ async def _generate(
         if job.slot_id in charts and experiment is not None and charts[job.slot_id].id in pngs:
             images.save_experiment_image(job.image_id, pngs[charts[job.slot_id].id], charts[job.slot_id], persona, experiment.model)
             return
+        if job.kind not in BRIEFLESS:
+            await asyncio.shield(body_ready)
         if job.slot_id in assets and await _place_repo_figure(
             images, sources, project.sources or [], job.image_id, assets[job.slot_id], persona, title or plan.chosen_title, ctx
         ):
@@ -882,7 +895,13 @@ async def _generate(
     jobs = [ImageJob(i, s.kind, s.slot_id, s.builds_on) for i, s in zip(image_ids, slots, strict=True)]
     # The closing meme waits only for the opener's decision (meme or not), and only when the opener could be a meme.
     may_be_meme = any(s.kind == "hero" for s in slots) and images.opening_may_be_meme(project.id, persona)
-    await draw_images(jobs, make, opener_may_be_meme=may_be_meme, on_ready=ready, after=after)
+    try:
+        await draw_images(jobs, make, opener_may_be_meme=may_be_meme, on_ready=ready, after=after)
+    except BaseException:
+        body_ready.cancel()  # a failed or cancelled run does not wait for (or pay for) the briefs call
+        raise
+    finally:
+        await asyncio.gather(body_ready, return_exceptions=True)  # never left running (a post with no body image)
     _save(engine, project.id, status="ready")
     if project.series_id is not None and project.variant is None:
         await _digest_part(engine, llm, settings, project.id, ctx)

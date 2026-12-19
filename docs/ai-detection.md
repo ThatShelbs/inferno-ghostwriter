@@ -25,6 +25,7 @@ Four parts, each compared with **your own posts** (`backend/src/inferno_ghostwri
    - A pair Claude cannot tell apart scores 100.
    - A giveaway is exactly what the humanize pass fixes.
    - Without posts of your own, a Claude judge (`detect_system.md`) reads the post the way a skeptical editor would instead.
+   - When a picture change edits a sentence or two of the text (a redraw, a picked idea, a replaced image), the last blind test is kept as long as every passage it judged is still in the post, whole and word for word (`twin.still_holds`); the Claude judge is kept while the post stays within 3% of its words and its flagged passages are still there. Otherwise both run again.
 3. **The tell scan** (`heuristics.py`). It is free, instant and explainable. Each of these costs points:
    - stock AI vocabulary ("delve", "game-changer");
    - formulaic constructions ("it's not X, it's Y");

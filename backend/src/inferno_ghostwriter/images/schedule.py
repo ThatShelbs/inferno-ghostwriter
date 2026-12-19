@@ -20,7 +20,9 @@ from typing import Any, Protocol
 
 from inferno_ghostwriter.images.signals import OpeningDecision, ProgressSink, opening_decision
 
-CONCURRENCY = 3
+# Images drawn at once. Each backend caps its own calls (Claude Code 3 processes, ChatGPT 3, the API retries 429s), so
+# this only stops a slow painting from holding back the images Claude draws meanwhile (round 6 of LOOP.md: 3 -> 5).
+CONCURRENCY = 5
 # The closing meme's slot id (``writer/pipeline.py`` always names it so).
 CLOSING = "meme"
 

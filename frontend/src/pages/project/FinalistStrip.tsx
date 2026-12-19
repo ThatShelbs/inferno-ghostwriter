@@ -6,10 +6,8 @@ import { scoreLabel } from '../../lib/imageRoom'
  * one shows it instead; no model is asked. */
 export function FinalistStrip({ finalists, disabled, onPick }: { finalists: FinalistOut[]; disabled?: boolean; onPick: (index: number) => void }) {
   if (finalists.length < 2) return null
-  const current = finalists.find((f) => f.current)
   // A model comparison (Redraw options -> Compare models): no scores, each labelled by who made it.
   const compared = finalists.every((f) => f.score == null)
-  const shownLine = current?.reads_as ? `reads as ${current.reads_as}` : ''
   return (
     <div className="mt-3" aria-label="Finalists">
       <p className="mb-2 text-center text-xs text-muted">
@@ -37,7 +35,6 @@ export function FinalistStrip({ finalists, disabled, onPick }: { finalists: Fina
           </button>
         ))}
       </div>
-      {shownLine && <p className="mt-1 text-center text-xs text-muted">On show: {shownLine}</p>}
     </div>
   )
 }

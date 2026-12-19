@@ -26,6 +26,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -386,6 +387,48 @@ def _clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
 
 
+# Words the author quoted in an edit ("left circle says \u201cJust because\u201d"): the painting letters them exactly.
+_QUOTED = re.compile(r'"([^"\n]{2,120})"|\u201c([^\u201d\n]{2,120})\u201d')
+
+
+# Words before a quote that make it an example to riff on, not words to letter ("a tagline like "No pies here."").
+_EXAMPLE = re.compile(r"\b(something\s+like|like\s*[:,]|like\s*$|such\s+as|e\.g\.|for\s+example|for\s+instance)[^.!?]*$", re.I)
+
+
+def quoted_words(note: str) -> list[str]:
+    """The strings an author quoted in an edit to be lettered as they are, in order, without repeats (straight or curly
+    double quotes); a quote offered as an example ("something like "just because."") is left to the painter."""
+    found: list[str] = []
+    for match in _QUOTED.finditer(note or ""):
+        if _EXAMPLE.search(note[max(0, match.start() - 40) : match.start()]):
+            continue
+        words = (match.group(1) or match.group(2) or "").strip()
+        if words and words not in found:
+            found.append(words)
+    return found
+
+
+def lettering_rule(note: str) -> str:
+    """One line that holds a painting to the author's quoted words, or "" when the note quotes none."""
+    words = quoted_words(note)
+    if not words:
+        return ""
+    listed = "; ".join(f'"{w}"' for w in words)
+    return f"\nLettering: where the picture has words, letter these exactly as quoted (spelling, capitals and punctuation): {listed}."
+
+
+PAINTED_LABEL = "painted by ChatGPT"
+
+
+def shown_label(what: str, provider: str, *, limit: int = 140) -> str:
+    """A finalist's or version's label as the author reads it: what it shows, then who made it when ChatGPT painted it.
+    The judge gets its own labels (with spell-check instructions and style tags); these never carry them."""
+    what = " ".join(what.split())
+    if len(what) > limit:
+        what = what[: limit - 1].rsplit(" ", 1)[0] + "\u2026"
+    return f"{what} \u00b7 {PAINTED_LABEL}" if provider == PROVIDER else what
+
+
 def change_request(
     base: str,
     *,
@@ -414,7 +457,7 @@ def change_request(
             f"{base}\nThe attached current picture is the starting point, not the brief above: it already includes these "
             f"changes the author asked for, and every one of them stays: {'; '.join(earlier)}.\n"
             "Redraw note: paint a fresh, more polished take of that picture" + (f". {note}" if note else ".")
-        )
+        ) + lettering_rule(note or next((e for e in reversed(earlier) if quoted_words(e)), ""))
         return text, [Attachment(start, "current", "current picture"), *author][:MAX_ATTACHED]
     if note and current is not None:
         already = (
@@ -424,8 +467,8 @@ def change_request(
             else "\nThe attached current picture is the starting point: where it differs from the brief above, the picture wins."
         )
         text = f"{base}{already}\nChange: change the current picture as follows and keep everything else exactly as it is: {note}"
-        return text, [Attachment(current, "current", "current picture"), *author][:MAX_ATTACHED]
-    text = f"{base}\nRedraw note: {note}" if note else base
+        return text + lettering_rule(note), [Attachment(current, "current", "current picture"), *author][:MAX_ATTACHED]
+    text = f"{base}\nRedraw note: {note}{lettering_rule(note)}" if note else base
     return text, [*author, *library][:MAX_ATTACHED]
 
 

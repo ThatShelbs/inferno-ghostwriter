@@ -35,13 +35,14 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, cards, casting, charts, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import briefs, cards, casting, chart_lint, charts, houserules, medium, paint_refs, raster, slides
 from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
     Drawn,
     ImageProviderError,
     draw_with_retry,
+    gather_with_grace,
     guest_pitches,
     repair_note,
     thumbnail_png,
@@ -58,13 +59,13 @@ from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
 from inferno_ghostwriter.images.pychart import PythonChart
 from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
-from inferno_ghostwriter.images.render import svg_to_png, vega_to_png
+from inferno_ghostwriter.images.render import prepare_vega_spec, svg_to_png, vega_to_png
 from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
 from inferno_ghostwriter.images.slides import archetypes as slide_layouts
 from inferno_ghostwriter.images.specs import ChartSpec, SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, post_block, with_post
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
-from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, UsageSink
+from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, LLMLimitError, LLMNotConfiguredError, UsageSink
 from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
@@ -77,6 +78,8 @@ PAINT_SIZE = {k: KINDS[k].paint_size for k in PAINTABLE}
 RENDER_WIDTH = {k: KINDS[k].render_width for k in BODY_KINDS}
 KIND_OPTIONS = {k: KINDS[k].redraw_as for k in BODY_KINDS}
 PITCHES = 4
+# Ideas tried one by one after every picked candidate failed to draw (with 2 candidates, all 4 pitches get a go).
+RESCUE_TRIES = 2
 DIAGRAM = "claude-diagram"
 SLIDE = slides.PROVIDER
 FIGURES_LINE = "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
@@ -158,6 +161,8 @@ class BodyContext:
     motif: str = ""
     taste: str = ""
     cast: str = ""
+    # The author's edits that still hold for this picture ("make it a human"): a redraw keeps the cast they asked for.
+    edits: tuple[str, ...] = ()
     # What the written text needs from this picture (``images/briefs.py``: claim, parts, relation, anchor); {} for an
     # image made before briefs were read from the post, or once the author rewrote its brief.
     detail: dict[str, Any] = field(default_factory=dict)
@@ -550,6 +555,7 @@ class BodyRoom:
         # Code-drawn candidates differ in kind or template where the pitches allow it (``spread``).
         picks = spread(concepts, untried, count) or pool[:1] or [0]
         options: list[tuple[int, Drawn]] = []
+        blocked: list[LLMError] = []
         await drawing(len(picks))
         if await self.paints(ctx):
             # GPT paints this slot instead of code drawing it: the same number of candidates, all painted, from the
@@ -557,16 +563,20 @@ class BodyRoom:
             matching = [i for i in pool if concepts[i].get("kind", ctx.kind) == ctx.kind]
             first = untried[:count] or pool[:1] or [0]
             ideas_ok = [i for i in first if i in matching] or [i for i in matching if i in untried][:count]
-            made = await asyncio.gather(*(self._painted(concepts[i], ctx, usage) for i in ideas_ok))
+            made = await gather_with_grace([self._painted(concepts[i], ctx, usage) for i in ideas_ok])
             options = [(i, d) for i, d in zip(ideas_ok, made, strict=True) if d is not None]
         if not options:  # drawn slot, or generation failed: Claude draws the same pitches
-            results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage) for i in picks))
+            results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage, blocked) for i in picks))
             options = [(i, d) for i, d in zip(picks, results, strict=True) if d is not None]
             # A diagram may also get one painted infographic of its best idea, judged beside the drawings.
             if options and await self.paints_infographic(ctx, concepts[options[0][0]]):
                 info = await self._infographic(concepts[options[0][0]], ctx, usage)
                 if info is not None:
                     options.append((options[0][0], info))
+        if not options and not blocked:
+            options = await self._next_that_draws(concepts, [i for i in untried if i not in picks], ctx, usage, blocked)
+        if not options and blocked:
+            raise blocked[0]  # the usage limit or sign-in, as it is: no other idea would have drawn either
         if not options:
             raise ImageProviderError("None of the ideas for this image could be drawn. Click Redraw to try again.")
         options = self.with_layouts(options, ctx)
@@ -662,10 +672,8 @@ class BodyRoom:
         finalists = []
         for k in order:
             i, d = options[k]
-            d.label = (
-                (concepts[i].get("hook") or concepts[i].get("concept", ""))
-                + (f" ({d.layout})" if d.layout else "")
-                + (" (generated by GPT)" if d.provider == raster.PROVIDER else "")
+            d.label = raster.shown_label(
+                str(concepts[i].get("hook") or concepts[i].get("concept", "")) + (f" ({d.layout})" if d.layout else ""), d.provider
             )
             finalists.append((i, d))
         ideas["tried"] = sorted({*ideas.get("tried", []), *(i for i, _ in options)})
@@ -797,7 +805,7 @@ class BodyRoom:
         direction = str(idea.get("art_direction") or "")
         characters = idea.get("figures") == "simple" or casting.mentions_character(f"{concept} {direction}")
         look = raster.look_for("icon" if ctx.kind == "icon" else "illustration", characters=characters)
-        ask = casting.requested_kind(cast=ctx.cast, note=ctx.note, painted=True)
+        ask = casting.requested_kind(cast=ctx.cast, note=ctx.note, painted=True, edits=ctx.edits)
         kind = casting.paint_kind(self.paint_seed(ctx), ask)
         what = "An icon" if ctx.kind == "icon" else "An in-body illustration"
         subject = [f"{what} for the blog post '{ctx.title}'. Its job: {ctx.purpose}", f"The picture: {concept}"]
@@ -883,9 +891,30 @@ class BodyRoom:
             f"<instruction>\n{fix}\n</instruction>\nThe current design:\n<current>\n{current.spec[:20000]}\n</current>\n"
         )
 
-    async def _safe_draw(self, idea: dict[str, Any], ctx: BodyContext, extra: str, usage: UsageSink | None) -> Drawn | None:
+    async def _next_that_draws(
+        self, concepts: list[dict[str, Any]], rest: list[int], ctx: BodyContext, usage: UsageSink | None, blocked: list[LLMError]
+    ) -> list[tuple[int, Drawn]]:
+        """When every picked idea failed to draw: the next untried ideas, one at a time (at most ``RESCUE_TRIES``), before
+        the image is given up as an error (the opening and meme rooms fall back to their next pitch the same way)."""
+        for i in rest[:RESCUE_TRIES]:
+            if (drawn := await self._safe_draw(concepts[i], ctx, "", usage, blocked)) is not None:
+                return [(i, drawn)]
+            if blocked:
+                break
+        return []
+
+    async def _safe_draw(
+        self, idea: dict[str, Any], ctx: BodyContext, extra: str, usage: UsageSink | None, blocked: list[LLMError] | None = None
+    ) -> Drawn | None:
+        """One idea drawn, or None when it could not be (the next idea may well draw). A usage limit or a lost sign-in
+        is kept in ``blocked``, so an image that ends with nothing says why instead of "none of the ideas could be drawn"."""
         try:
             return await self.draw(idea, ctx, extra, usage)
+        except (LLMLimitError, LLMNotConfiguredError) as exc:
+            if blocked is not None:
+                blocked.append(exc)
+            log.info("Body idea could not be drawn: %s", exc)
+            return None
         except (ImageProviderError, LLMError) as exc:
             log.info("Body idea could not be drawn: %s", exc)
             return None
@@ -1384,11 +1413,20 @@ class BodyRoom:
 
         if kind == "chart":
 
-            def draw_chart(c: ChartSpec, _last: bool) -> tuple[bytes, int, int]:
+            def draw_chart(c: ChartSpec, last: bool) -> tuple[bytes, int, int]:
                 c.vega_lite_json = shapes.fit_chart(c.vega_lite_json, aspect)
+                if not last:
+                    # A free check of the chart as drawn: a line through one of its own labels earns one targeted repair.
+                    found = chart_lint.problems(prepare_vega_spec(c.vega_lite_json, palette, scheme))
+                    if found:
+                        raise ImageProviderError("\n".join(found))
                 return vega_to_png(c.vega_lite_json, palette=palette, scheme=scheme, illustrative=c.data_is_illustrative)
 
-            chart, (png, w, h) = await design(ChartSpec, draw_chart)
+            chart, (png, w, h) = await design(
+                ChartSpec,
+                draw_chart,
+                lambda made, problems: repair_note(made.vega_lite_json, problems, alt=made.alt, caption=made.caption),
+            )
             caption = clean_chart_caption(chart.caption, chart.data_is_illustrative)
             origin = "illustrative" if chart.data_is_illustrative else "post_numbers"
             return Drawn(png, w, h, "vega-lite", chart.vega_lite_json, chart.alt, caption, data_origin=origin)

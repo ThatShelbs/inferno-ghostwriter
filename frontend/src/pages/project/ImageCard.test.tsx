@@ -143,9 +143,12 @@ describe('ImageCard', () => {
       // The rest wait in More, so the card stays calm.
       expect(screen.queryByRole('button', { name: 'Replace' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      for (const name of ['Replace', 'Caption', 'Download PNG', 'View full size']) {
+      for (const name of ['Replace', 'Caption', 'Download PNG']) {
         expect(screen.getByRole('menuitem', { name: new RegExp(name) })).toBeInTheDocument()
       }
+      // Looking closer is the picture itself, not a menu item.
+      expect(screen.queryByRole('menuitem', { name: /View full size/ })).not.toBeInTheDocument()
+      if (image.url) expect(screen.getByRole('button', { name: /^View full size/ })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'I like this one' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Feed preview' })).not.toBeInTheDocument()
       unmount()
@@ -155,10 +158,23 @@ describe('ImageCard', () => {
   it('shows why the judge picked it and lets the author pick another finalist', async () => {
     const { sent } = setup()
     expect(screen.getByLabelText('Why the judge picked this one')).toHaveTextContent('Why this one: It reads at a glance.')
+    // What the judge saw sits with the quiet notes, not under every picture.
+    expect(screen.queryByText(/^On show:/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText('What the judge saw in it')).toHaveTextContent('Reads as: bars win')
     const strip = screen.getByLabelText('Finalists')
     expect(within(strip).getByRole('button', { name: /Finalist 1/ })).toBeDisabled()
     await userEvent.click(within(strip).getByRole('button', { name: /Finalist 2/ }))
     await waitFor(() => expect(sent('/api/images/7/pick')).toEqual({ index: 1 }))
+  })
+
+  it('says when the author’s earlier memes steered the ideas', () => {
+    const taste = 'Its ideas favored formats you usually keep (Nope / Yep), from your earlier memes.'
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ImageCard projectId={3} image={meme({ room: { ...ROOM, taste } })} images={[]} />
+      </QueryClientProvider>,
+    )
+    expect(screen.getByLabelText('How your earlier memes steered it')).toHaveTextContent(taste)
   })
 
   it('opens the shared ideas room, ranks pitches and sends a steer with new pitches', async () => {

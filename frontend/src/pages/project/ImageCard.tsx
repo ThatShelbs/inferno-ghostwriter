@@ -14,11 +14,9 @@ import {
   ImagePlus,
   Layers,
   Lightbulb,
-  Maximize2,
   MoreHorizontal,
   PencilLine,
   Presentation,
-  SkipForward,
   Trash2,
   Type,
   Undo2,
@@ -247,14 +245,6 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       onSelect: () => redraw(false, {}, 'Running the code…'),
     })
   }
-  if (!handsOn && room && (room.ideas_left ?? 0) > 0) {
-    more.push({
-      label: 'Next idea',
-      icon: <SkipForward className="size-4" />,
-      hint: 'Draw the next idea pitched for it (no new pitching)',
-      onSelect: () => redraw(true, {}, 'Drawing the next idea…'),
-    })
-  }
   if (!handsOn && slots.length > 0) {
     more.push({
       label: 'Words',
@@ -321,10 +311,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   }
   more.push({ label: 'Caption & alt text', icon: <PencilLine className="size-4" />, hint: 'Caption, credit and alt text', onSelect: () => setOpen('caption') })
   if (image.url) {
-    more.push(
-      { label: 'View full size', icon: <Maximize2 className="size-4" />, onSelect: () => setOpen('full') },
-      { label: 'Download PNG', icon: <Download className="size-4" />, href: image.url, download: `${image.slot_id}.png` },
-    )
+    more.push({ label: 'Download PNG', icon: <Download className="size-4" />, href: image.url, download: `${image.slot_id}.png` })
   }
   if (image.has_svg) {
     more.push({
@@ -374,6 +361,10 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
 
   // The quieter notes about the picture, folded under "About this image" so the card stays calm.
   const about: { key: string; node: ReactNode }[] = []
+  // What the judge saw in the picture on show (also its alt text): a check that it reads as meant, kept with the quiet notes.
+  const readsAs = (image.finalists ?? []).find((f) => f.current)?.reads_as
+  if (readsAs) about.push({ key: 'reads', node: <p aria-label="What the judge saw in it">Reads as: {readsAs}</p> })
+  if (room?.taste) about.push({ key: 'taste', node: <p aria-label="How your earlier memes steered it">{room.taste}</p> })
   if (room?.why) {
     about.push({
       key: 'why',
@@ -468,13 +459,22 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       )}
       <div className="relative overflow-hidden rounded-xl border border-line bg-sunken">
         {image.url ? (
-          <img
-            src={image.url}
-            alt={image.alt}
-            width={image.width || undefined}
-            height={image.height || undefined}
-            className={cx('mx-auto h-auto max-h-[75vh] w-full object-contain', busy && 'opacity-40')}
-          />
+          // The picture itself opens it full size: one obvious place to look closer, no menu item needed.
+          <button
+            type="button"
+            className="block w-full cursor-zoom-in"
+            aria-label={image.alt ? `View full size: ${image.alt}` : 'View full size'}
+            title="View full size"
+            onClick={() => setOpen('full')}
+          >
+            <img
+              src={image.url}
+              alt={image.alt}
+              width={image.width || undefined}
+              height={image.height || undefined}
+              className={cx('mx-auto h-auto max-h-[75vh] w-full object-contain', busy && 'opacity-40')}
+            />
+          </button>
         ) : (
           <div className="flex aspect-video items-center justify-center p-6 text-center text-sm text-muted">
             {image.status === 'pending' ? <Spinner label="Creating image…" /> : image.purpose}
@@ -818,7 +818,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
       {open === 'caption' && <CaptionDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
       {open === 'remove' && <RemoveDialog image={image} mutations={mutations} onClose={() => setOpen(null)} />}
       {open === 'full' && image.url && (
-        <Dialog open onClose={() => setOpen(null)} title={fullCaption(image) || kindLabel(image)} huge>
+        <Dialog open onClose={() => setOpen(null)} title={image.caption.trim() || kindLabel(image)} huge>
           <img src={image.url} alt={image.alt} className="mx-auto h-auto max-h-[80vh] w-full object-contain" />
           <p className="mt-2 text-center text-xs text-muted">
             {image.width && image.height ? `${image.width} × ${image.height} px` : ''}

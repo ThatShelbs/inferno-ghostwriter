@@ -116,6 +116,19 @@ def score_pairs(pairs: list[Pair], verdicts: TwinVerdicts) -> dict[str, Any]:
     }
 
 
+def still_holds(twin: Any, markdown: str) -> dict[str, Any] | None:
+    """An earlier twin test that is still true of ``markdown``: every passage it judged is still in the post, word for
+    word and whole. A small edit elsewhere (a sentence that follows a redrawn image) then needs no new blind test."""
+    if not isinstance(twin, dict) or twin.get("score") is None:
+        return None
+    pairs = twin.get("pairs") or []
+    quotes = [str(row.get("quote") or "") for row in pairs if isinstance(row, dict)]
+    paragraphs = {p.text for p, _ in tagged(markdown)}  # whole paragraphs: an added sentence changes the passage
+    if not quotes or len(quotes) != len(pairs) or not all(q in paragraphs for q in quotes):
+        return None
+    return twin
+
+
 async def twin_test(
     *, llm: LLM, settings: Settings, markdown: str, passages: list[Passage], usage: UsageSink | None = None, count: int | None = None
 ) -> dict[str, Any] | None:
