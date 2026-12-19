@@ -119,3 +119,12 @@ def test_nothing_the_judge_reads_names_a_maker() -> None:
     assert "GPT" not in judge.criteria_for(["meme", "painted", "editorial", "cheat_sheet"])
     assert "GPT" not in generate.WORDS_CHECK and "GPT" not in room.SPELL_CHECK
     assert "GPT" not in judge.KIND_CRITERIA["painted"]
+
+
+def test_the_rubric_anchors_every_level_and_no_longer_asks_for_middling_scores() -> None:
+    from inferno_ghostwriter.prompts import raw
+
+    system = raw("image_judge_system")
+    assert all(level in system for level in ("9-10:", "7-8:", "5-6:", "3-4:", "1-2:"))
+    assert "4 to 7" not in system and "never told who or what made a picture" in system
+    assert "Most are 4-7" not in (judge.SheetScore.model_fields["score"].description or "")

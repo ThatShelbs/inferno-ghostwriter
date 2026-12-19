@@ -51,6 +51,7 @@ from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, MemeResult
 from inferno_ghostwriter.images.memes.generate import load_state as load_meme_state
 from inferno_ghostwriter.images.opening import facts, templates
+from inferno_ghostwriter.images.opening import taste as opening_taste
 from inferno_ghostwriter.images.opening.canvas import SAFE_BOTTOM, SAFE_TOP
 from inferno_ghostwriter.images.opening.specs import (
     OpeningBuild,
@@ -175,6 +176,8 @@ class OpeningContext:
     formula: str = ""
     # Styles this author's last opening images used, newest first.
     recent_styles: tuple[str, ...] = ()
+    # Which opening styles this author keeps and passes over (``opening/taste.py``); used in Auto mode only.
+    taste: opening_taste.FormatTaste | None = None
     # Builds the opening meme's context (the image service knows the plan, callbacks and recent formats).
     meme_context: MemeContext | None = None
     # Color schemes ("ramp:surface") the author's latest images used, newest first.
@@ -225,7 +228,8 @@ def load_concepts(state: dict[str, Any]) -> list[OpeningConcept]:
 def total(entry: dict[str, Any]) -> tuple[int, int]:
     panel = entry.get("panel") or {}
     if "total" in panel:  # the seat panel: a weighted mean, 1-10, shown on the 4-40 scale of the old four judges
-        return round(float(panel["total"]) * 4), 0
+        # ``taste`` (Auto only, ``opening/taste.py``) moves the order; the board still shows the judge's own total.
+        return round((float(panel["total"]) + float(panel.get("taste") or 0)) * 4), 0
     return sum(int(panel.get(j, 0)) for j in JUDGES), int(panel.get("scroller", 0))
 
 
@@ -921,7 +925,9 @@ class OpeningRoom:
                 f"use other styles, best fits for this post first: {', '.join(f'`{s}`' for s in suggested) or 'any'}.\n"
             )
         )
-        recent = ", ".join(BY_ID[s].label for s in ctx.recent_styles if s in BY_ID)
+        # A style this author keeps is not one to vary away from (``opening/taste.py``).
+        liked = set(ctx.taste.liked) if ctx.taste else set()
+        recent = ", ".join(BY_ID[s].label for s in ctx.recent_styles if s in BY_ID and s not in liked)
         prompt = render(
             "opening_ideas",
             title=ctx.title,
@@ -948,6 +954,7 @@ class OpeningRoom:
                 if recent and not fixed
                 else ""
             )
+            + ("" if fixed else opening_taste.note(ctx.taste))
             + (
                 ""
                 if fixed
@@ -1011,6 +1018,11 @@ class OpeningRoom:
             entry["anchored"] = anchored(concept.anchor, ctx.markdown)
             entry["art_direction"] = medium.clip(concept.art_direction)
         summary = await self._judge(ctx, concepts, entries, usage)
+        taste = None if fixed else ctx.taste
+        if taste:  # Auto only: nudge the order toward the styles this author keeps, and say so on the card
+            for entry in entries:
+                if shift := opening_taste.nudge(taste, str(entry.get("style") or "")):
+                    entry.setdefault("panel", {})["taste"] = shift
         return {
             "_fresh": True,
             "version": STATE_VERSION,
@@ -1021,6 +1033,7 @@ class OpeningRoom:
             "summary": summary,
             "chosen": None,
             "tried": [],
+            **({"taste": {"liked": list(taste.liked), "passed": list(taste.passed)}} if taste else {}),
         }
 
     async def _pitch_more(self, state: dict[str, Any], ctx: OpeningContext, style: str | None, usage: UsageSink | None) -> dict[str, Any]:
@@ -1029,6 +1042,8 @@ class OpeningRoom:
         fresh = await self._pitch(ctx, style, [str(c.get("concept") or "") for c in old], usage)
         entries, mapping, new = board.merge(old, fresh["concepts"], keep=_kept(state))
         merged = _remapped({**state, "mode": fresh["mode"], "summary": fresh["summary"], "_fresh": True}, entries, mapping)
+        if "taste" in fresh:
+            merged["taste"] = fresh["taste"]
         merged["_new"] = new
         return merged
 

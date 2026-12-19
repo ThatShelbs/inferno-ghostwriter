@@ -74,10 +74,14 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 |---|---|---|---|---|---|---|---|---|---|
 | 0 (baseline) | 5 | 7 | 6 | 5 | 7 | 7.5 | 7 | 8.5 | openers 36%, memes 50% kept first; judge reads maker labels |
 | 1 | 5.5 | 7 | 6 | 6.5 | 7 | 7.5 | 7 | 8.5 | blind, shuffled judge; blind refine check (no paid validation yet) |
+| 2 | 6 | 7 | 6 | 7 | 7 | 7.5 | 7 | 8.5 | opener learns kept styles; anchored score levels; `image_history.py` measures first attempts |
 
 ## Rejected / parked ideas (loop 2)
 
 - Pairwise / tournament judging (R1): parked; costs extra vision calls and needs a paid eval to justify it. Revisit with a measured judge-agreement number.
+- Gemini/Antigravity as a third painter (R2): blocked, not rejected: `agy` is not installed on this machine, so it can be neither built against a real CLI nor tested. Needs the owner to install it, and evidence its CLI can return a picture.
+- Ask GPT for 16:9 openers instead of 3:2 (R2): parked; the history has painted openers at 1672x941 and 1600x900, so it may work, but proving it needs a real Codex call on the owner's account. Evidence of need: one author edit asking for a wider Medium thumbnail.
+- Learn from "Pitch only in these formats" requests (R2): rejected for now; the kept/passed counts already see the outcome of those requests.
 - Fewer Claude SVG opener builds while GPT paints (R1): parked; loop 1 rejected cutting opener candidates, and the blind judge should be given a chance first. Revisit with kept-first rates after R1.
 
 ## Rounds
@@ -122,7 +126,51 @@ Scores 1-10, my judgement after each round, grounded in that round's evidence.
 - The opener's `SPELL_CHECK` still appears only on painted cheat sheets (code-typed words cannot be misspelled), a weak hint at the medium. Accepted: the judge must check those words.
 - The demo's tied pitch scores changed which meme pitches the demo draws (the room's own nudges now decide); harmless, but demo screenshots may differ.
 
-**Next round priorities**: a repo script for first-attempt/judge-agreement rates (idea 4) so every later round measures the headline number the same way; check whether Gemini/Antigravity can paint (idea 5); anchored rubric and standard candidate format (ideas 7-8).
+**Next round priorities** (done in R2 unless noted): a repo script for first-attempt/judge-agreement rates (idea 4) so every later round measures the headline number the same way; check whether Gemini/Antigravity can paint (idea 5); anchored rubric and standard candidate format (ideas 7-8).
+
+### Round 2: the opener learns what this author keeps; a judge rubric with anchored levels; first attempts measured in the repo
+
+**Evidence**
+- Opener styles, persona 1, counted the way the rooms count (shown in any version vs kept on show; 26 openers with a readable state): framework shown 9 / kept 0, data chart 5 / 0, versus 3 / 0, big number 10 / 1, receipt 7 / 1, opening meme 9 / 2, cheat sheet 8 / 2, visual metaphor 23 / 8, data art 17 / 8. The meme room has had this record since loop 1 (R7); the opener had none, though CLAUDE.md asks for parity between rooms. (A first scratch count said data art 10 of 17; it mixed two personas. The repo script's per-persona count is the one recorded.)
+- Judge scores (finalists in the history, 278 scores): 241 (87%) between 5 and 8, only 5 nines; in 46 of 113 rooms (41%) the top two finalists are within 1 point. The system prompt said "most candidates are a 4 to 7" and the score field "Most are 4-7": an instruction to compress.
+- Gemini painting: `agy` is not installed here (`%LOCALAPPDATA%\agy\bin\agy.exe` absent, not on PATH). Nothing to build against or test.
+- Painting shapes in the history: 1536x1024 x190, 1254x1254 x74, 1600x900 x41, 1672x941 x9, 1500x560 x5, so the "GPT paints only 3:2, 1:1, 2:3" assumption is shaky; parked (needs a real call).
+- Real-data charts are the weakest body kind (64% kept first, recent) but their later versions are plain reruns (Redraw 9, Next idea 6): no actionable signal yet.
+
+**Ideas**
+
+| # | idea | I | E | Ef | F | C | R | total | decision |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | Opener style taste (parity with the meme room): pitch note + nudge on Auto pitch totals | 4 | 4 | 4 | 5 | 4 | 4 | 25 | **done** |
+| 2 | `scripts/image_history.py`: kept-first per kind and maker, judge agreement, taste per persona | 4 | 4 | 4 | 5 | 4 | 5 | 26 | **done** |
+| 3 | Anchored score levels in the judge system block; drop "most are 4-7" | 3 | 3 | 5 | 5 | 5 | 3 | 24 | **done** (unvalidated on real pictures) |
+| 4 | Gemini painter through `agy` | 4 | 1 | 2 | 1 | 2 | 2 | 12 | blocked (not installed) |
+| 5 | Ask GPT for 16:9 openers | 3 | 2 | 4 | 3 | 4 | 3 | 19 | parked (needs a paid probe) |
+| 6 | Learn from "Pitch only in these formats" requests | 2 | 2 | 3 | 4 | 4 | 4 | 19 | rejected (outcomes already counted) |
+| 7 | Close-call rule: when the top two are within 0.5, keep pitch order | 2 | 2 | 5 | 5 | 5 | 3 | 22 | not done: ties already fall to pitch order; anchors should widen gaps first |
+| 8 | Standard candidate format across rooms (verbosity bias) | 3 | 2 | 3 | 4 | 3 | 4 | 19 | partly covered: the rubric says a longer description earns nothing |
+| 9 | Remove the "vary the look" pull away from styles the author keeps | 3 | 3 | 5 | 5 | 5 | 4 | 25 | **done as part of 1** |
+| 10 | Real-data chart first-attempt investigation | 3 | 2 | 3 | 3 | 3 | 4 | 18 | later round |
+
+**Implemented**
+- `images/opening/taste.py`: reuses `memes/taste.read` (same thresholds), `nudge` (-1.0 for a passed style, +0.4 for a liked one, on the 1-10 pitch total), `note` for the pitch room, `shown_note` for the card. `ImageService._opening_taste` reads the persona's openers in other posts (upload = nothing kept). `OpeningRoom`: Auto only; the nudge is stored as `panel["taste"]` and used by `total()` for order (the board still shows the judge's own score); state `taste` drives the card line; a liked style is dropped from the "vary the look" reminder; a fixed style is never nudged. API `_opening_room` fills `ImageRoomOut.taste`; the card label is now "How your earlier images steered it".
+- `scripts/image_history.py`: copies the DB (+WAL) to a temp folder and reports kept-first (all and recent), by first maker, judge agreement (ended on a runner-up) and taste per persona. Documented in `docs/images.md` ("How often the first picture ships").
+- `image_judge_system.md`: five anchored levels, "decide the level first", "two pictures whose quality visibly differs never get the same score", "a longer description earns nothing", and "you are never told who or what made a picture". `SheetScore.score` description matches.
+- Test hygiene: two more position-keyed test judges found by a flaky full run (`test_data_art_is_drawn_in_three_takes...` failed once, `_WeakJudge` latent) now use `judge_in_order`.
+
+**Validation**
+- New tests: `tests/unit/test_opening_taste.py` (5: counting/nudge/notes; Auto reorders and notes while a fixed style never does; a liked style is not "varied away from"; the service reads the database with uploads and the current post left out), `test_judge_blind.py` +1 (rubric levels present, compression gone).
+- Full backend suite: 1869 passed, 1 failed, 4 skipped (20m08s): the one failure was a position-keyed test judge exposed by the shuffle (round 1), fixed; the image test files (161 tests) were then run twice, all passing. ruff, ruff format, mypy clean.
+- Frontend: `ImageCard.test.tsx` 27 passed; typecheck and oxlint clean (after `npm ci` in this worktree).
+- `usage_report.py`: image calls 20 -> 20, depth 6 -> 6, prompt kB 123.7 -> 123.7; judge system block 15.9 -> 19.2 kB per call (cached 1h).
+- `image_history.py` on the author's database: the numbers in Evidence; no new posts yet, so no after-measurement of first attempts is possible.
+
+**Critique / limitations**
+- The opener taste for this author is all "passes over" (nothing reached the 50% liked bar); it narrows choices, which could reduce variety. Mitigated: a passed style is down 1 point, not removed; a fixed style ignores taste; Studio priorities still win in the menu.
+- The anchored rubric is the riskiest change: it may shift the score distribution and therefore how often `image_refine_below` (8) refines and `escalate_below` (6.5) swaps. Not measurable without real judge calls. If scores drop, refines and escalations (calls) go up. Watch `usage.by_model` on the next real posts.
+- The full suite was not rerun after the two test-only fixes (the affected files were, twice).
+
+**Next round priorities**: the meme first attempt (50% kept) with the history script; whether body rooms waste candidates (two drawn when one usually wins by a wide margin); real-data chart first attempts; offer the owner a paid before/after judge check (blind + anchored) on a few posts.
 
 ---
 

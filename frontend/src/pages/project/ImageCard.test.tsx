@@ -174,7 +174,7 @@ describe('ImageCard', () => {
         <ImageCard projectId={3} image={meme({ room: { ...ROOM, taste } })} images={[]} />
       </QueryClientProvider>,
     )
-    expect(screen.getByLabelText('How your earlier memes steered it')).toHaveTextContent(taste)
+    expect(screen.getByLabelText('How your earlier images steered it')).toHaveTextContent(taste)
   })
 
   it('opens the shared ideas room, ranks pitches and sends a steer with new pitches', async () => {

@@ -240,6 +240,7 @@ async def test_a_fresh_opener_builds_candidates_judges_them_and_keeps_finalists(
     assert "Angle cards" in llm.calls[0]["prompt"] and "Pitch exactly 6" in llm.calls[0]["prompt"]
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_data_art_is_drawn_in_three_takes_from_one_call_and_the_judge_picks() -> None:
     from inferno_ghostwriter.images.opening.room import ART_VARIANTS
 

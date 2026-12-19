@@ -27,6 +27,7 @@ from inferno_ghostwriter.images.diagrams.origin import origin as diagram_origin
 from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
 from inferno_ghostwriter.images.memes import taste as meme_taste
 from inferno_ghostwriter.images.memes.generate import panel_scores
+from inferno_ghostwriter.images.opening import taste as opening_taste
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.room import ruled_out as opening_ruled_out
 from inferno_ghostwriter.images.opening.room import sources_of
@@ -306,6 +307,7 @@ def _opening_room(image: ProjectImage, state: dict[str, Any]) -> ImageRoomOut:
         pitches=pitches,
         slots=slots,
         sources=[SourceOut(**s) for s in sources_of(state)],
+        taste=opening_taste.shown_note(state.get("taste")),
     )
 
 

@@ -60,6 +60,7 @@ from inferno_ghostwriter.images.memes.generate import validate as validate_meme_
 from inferno_ghostwriter.images.memes.specs import MemeBuild
 from inferno_ghostwriter.images.memes.taste import FormatTaste
 from inferno_ghostwriter.images.montage import HEIGHT, MIN_TILES, WIDTH, Tile, make_montage
+from inferno_ghostwriter.images.opening import taste as opening_taste
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom, opening_meme_spec
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.room import scheme_of as opening_scheme_of
@@ -2120,6 +2121,7 @@ class ImageService:
             eligible=tuple(priorities_.order_styles(resolved.opening_eligible, priorities)) if resolved is not None else (),
             formula=formula,
             recent_styles=self._recent_opening_styles(persona, image.project_id),
+            taste=self._opening_taste(persona, image.project_id),
             meme_context=self._meme_context(
                 image, persona, title, markdown, voice_profile, position="opening", note=note, seed=seed, priorities=priorities
             ),
@@ -2172,6 +2174,28 @@ class ImageService:
             if ":" in found:
                 schemes.append(found)
         return tuple(schemes[:limit])
+
+    def _opening_taste(self, persona: Persona, project_id: int) -> FormatTaste:
+        """Which opening styles this author keeps and passes over, from their openers in other posts: the style on show
+        (none when they replaced it with their own picture) and every style their versions showed."""
+        with Session(self.engine) as session:
+            rows = session.exec(
+                select(ProjectImage.spec, ProjectImage.provider, ProjectImage.history)
+                .join(Project, col(Project.id) == col(ProjectImage.project_id))
+                .where(col(Project.persona_id) == persona.id, col(ProjectImage.kind) == "hero", col(Project.id) != project_id)
+                .where(col(Project.variant).is_(None))
+            ).all()
+
+        def style_of(spec: str | None) -> str:
+            return str((load_opening_state(spec or "") or {}).get("style") or "")
+
+        openers = []
+        for spec, provider, history in rows:
+            final = "" if provider == "upload" else style_of(spec)
+            shown = [s for s in (style_of(e.get("spec")) for e in history or [] if isinstance(e, dict)) if s]
+            if final or shown:
+                openers.append((final, shown))
+        return opening_taste.read(openers)
 
     def _recent_opening_styles(self, persona: Persona, project_id: int, limit: int = 3) -> tuple[str, ...]:
         """The styles of this author's latest opening images in other posts, newest first."""

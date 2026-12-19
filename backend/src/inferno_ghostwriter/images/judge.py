@@ -152,7 +152,10 @@ class PitchRanking(BaseModel):
 class SheetScore(BaseModel):
     candidate: int = Field(description="Index of the candidate picture, from 0.")
     reads_as: str = Field(description="One sentence: what this picture says to a stranger scrolling past.")
-    score: int = Field(description="1-10 overall: makes the point at a glance, polished, would be shared. Most are 4-7.")
+    score: int = Field(
+        description="1-10 by the levels in your instructions: 9-10 send it to a friend, 7-8 lands with one small fix, 5-6 the "
+        "point must be worked out or one visible flaw, 3-4 misses the point or a clear fault, 1-2 broken or off-topic."
+    )
     fidelity: int = Field(0, description="1-10 how faithfully it reads as the reference/original format; 0 when there is none.")
     concept_fit: int = Field(
         0,

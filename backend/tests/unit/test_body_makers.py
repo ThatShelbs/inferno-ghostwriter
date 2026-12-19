@@ -7,6 +7,8 @@ import asyncio
 import json
 from typing import Any
 
+import pytest
+
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import FakeLLM
 from inferno_ghostwriter.images import cards, charts
@@ -150,6 +152,7 @@ class _WeakJudge(FakeLLM):
         return made
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_a_weak_winner_is_swapped_for_a_different_kind_of_picture_once() -> None:
     from tests.unit.test_image_briefs import DETAIL
 
