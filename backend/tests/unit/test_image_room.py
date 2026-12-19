@@ -88,6 +88,7 @@ def _png(color: str, size: tuple[int, int] = (160, 90)) -> bytes:
     return out.getvalue()
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_a_refined_picture_is_judged_against_the_one_before_its_fix() -> None:
     class Worse(FakeLLM):
         async def structured(self, *, task: str, schema: type[BaseModel], **kwargs: Any) -> Any:
@@ -106,7 +107,8 @@ async def test_a_refined_picture_is_judged_against_the_one_before_its_fix() -> N
     verdict = await rejudge(llm, Settings(), context="c", candidate="A loop", fix="More labels", before=_png("red"), after=_png("blue"))
     assert verdict is not None and not verdict.keep_after and verdict.score == 7 and verdict.reads_as == "a clean loop"
     assert llm.calls[-1]["task"] == "image refine judge" and llm.calls[-1]["images"] == 2
-    assert "More labels" in llm.calls[-1]["prompt"]
+    # Blind: the judge is not told what changed or which picture carries its own fix.
+    assert "More labels" not in llm.calls[-1]["prompt"] and "after the change" not in llm.calls[-1]["prompt"]
     # A tie keeps the refined picture: the judge asked for that change.
     tie = await rejudge(FixingLLM(), Settings(), context="c", candidate="A loop", fix="x", before=_png("red"), after=_png("blue"))
     assert tie is not None and tie.keep_after
@@ -125,6 +127,7 @@ def test_alt_text_comes_from_what_the_judge_saw() -> None:
     assert alt_from("A man waves off pie charts.", meme_alt, words=True) == "A man waves off pie charts. Text: pie / bars."
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_the_sheet_judge_sees_references_first_and_blends_fidelity() -> None:
     llm = FixingLLM()
     sheet = await judge_sheet(
@@ -157,11 +160,13 @@ async def test_a_fresh_meme_draws_six_candidates_and_keeps_three_finalists() -> 
     assert len(set(chosen)) == 3 and meme.finalists[0].spec == meme.spec and meme.finalists[0].reads_as
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_the_judges_favourite_wins_and_its_fix_is_applied_by_restaging() -> None:
     llm = FixingLLM()
     meme = await MemeMaker(llm, Settings()).make("", POST, ART)
     state = load_state(meme.spec)
-    assert state and state["chosen"] == 2 and meme.score == 9
+    # The judge's favourite is the third picture drawn, whichever pitch that was.
+    assert state and state["chosen"] == state["review"]["candidates"][2] and meme.score == 9
     # A winner that already scores 9 is shown as drawn: no restage call.
     assert not any(c["task"].startswith("meme edit") for c in llm.calls)
     llm = FixingLLM()

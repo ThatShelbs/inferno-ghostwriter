@@ -13,6 +13,7 @@ from inferno_ghostwriter import demo
 from inferno_ghostwriter import demo_showcase as showcase
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import FakeLLM
+from inferno_ghostwriter.images import judge
 from inferno_ghostwriter.llm.auth import ClaudeAuth
 from inferno_ghostwriter.main import create_app
 from inferno_ghostwriter.secrets import MemorySecretStore
@@ -27,6 +28,13 @@ def fresh_meme_cycle(monkeypatch: pytest.MonkeyPatch) -> None:
     posts earlier tests in the same worker wrote (and on how xdist deals them out). Start every test at the same place."""
     monkeypatch.setattr(demo, "_DEMO_MEME_CYCLE", itertools.cycle(demo.DEMO_MEME_TEXTS))
     monkeypatch.setattr(demo, "_SHOWCASE_MEME_CYCLE", itertools.cycle(showcase.MEME_FORMATS))
+
+
+@pytest.fixture
+def judge_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Show judges their candidates in the room's own order. For tests whose hand-written judge picks a candidate by
+    position ("the third one wins"); the real judges see a shuffled order (``judge.shown_order``, tested on its own)."""
+    monkeypatch.setattr(judge, "shown_order", lambda count, *keys: list(range(count)))
 
 
 @pytest.fixture

@@ -136,6 +136,7 @@ async def test_optional_judges_keep_claude_in_charge_and_ignore_failed_guests(se
     gemini.complete.assert_awaited_once()
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_codex_can_review_when_claude_cannot_see_images(settings: Settings) -> None:
     settings.secondary.judges = ["codex", "gemini"]
     claude = FakeLLM()
