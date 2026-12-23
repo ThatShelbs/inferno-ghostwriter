@@ -18,6 +18,7 @@ from inferno_ghostwriter.db import Persona, Project, ProjectReference, Sample, u
 from inferno_ghostwriter.experiments.compose import broken_by
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.llm import LLM, ResearchResult, SystemBlock
+from inferno_ghostwriter.llm.prose import write_prose
 from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons, record_feedback
@@ -179,7 +180,8 @@ async def rewrite_passage(
         format_lessons(persona.edit_lessons if persona else None),
         format_playbook(persona.playbook if persona else None),
     )
-    replacement = await llm.text(
+    replacement = await write_prose(
+        llm,
         task="passage rewrite" if action == "custom" else f"passage {action}",
         system=system,
         prompt=render(
@@ -192,6 +194,7 @@ async def rewrite_passage(
         ),
         effort=settings.effort_critique,
         max_tokens=16000,
+        source=selection,
     )
     replacement = replacement.strip()
     if not replacement:

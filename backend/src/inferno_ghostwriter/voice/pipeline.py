@@ -19,6 +19,7 @@ from inferno_ghostwriter.db import Persona, Sample, VoiceProfile
 from inferno_ghostwriter.ingest.stylometrics import aggregate
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLM, SystemBlock
+from inferno_ghostwriter.llm.prose import write_prose
 from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.storage import Storage
 from inferno_ghostwriter.voice.insights import try_build_insights
@@ -240,7 +241,8 @@ async def generate_voice_profile(
     async def on_delta(text: str) -> None:
         await ctx.emit("voice_delta", {"text": text})
 
-    markdown = await llm.text(
+    markdown = await write_prose(
+        llm,
         task="voice profile synthesis",
         system=[SystemBlock(raw("voice_system"))],
         prompt=render(

@@ -56,6 +56,7 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Fixed
 
+- **A post no longer collapses into tool-call text.** Claude sometimes typed out a tool call (`<invoke name="Bash">`) instead of the revised post, and those few lines replaced the whole article. Such a reply is now asked for once more and never saved, and a revision with less than half of the draft's words is dropped in favour of the draft.
 - **Edits stick.** An edit keeps the image's colour scheme; a colour you ask for is no longer snapped back to the palette by the next redraw; picking another finalist no longer forgets what you asked for; a redraw of an edited painting starts from the edited picture.
 - Meme cast expressions and poses no longer collapse into a handful of drawings, and a cast accessory or prop is now always drawn.
 - **Editing an edited image no longer goes back to the original.** A second edit starts from the picture on show and keeps the first edit, also for pictures ChatGPT painted, and a Redraw steer ("bolder") now sticks so the next redraw or edit builds on it.

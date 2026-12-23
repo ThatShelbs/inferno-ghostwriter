@@ -31,6 +31,7 @@ from inferno_ghostwriter.ingest.stylometrics import compute, fidelity
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import UsageSink
+from inferno_ghostwriter.llm.prose import write_prose
 from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.sandbox import Sandbox
 from inferno_ghostwriter.sources.format import format_figure_menu, format_source_material, repo_figures, source_material_check
@@ -56,6 +57,10 @@ BRIEFLESS = ("hero", "meme")
 
 class WriterError(ValueError):
     pass
+
+
+# A revision edits the draft. One much shorter than it lost sections, so the draft is kept.
+MIN_REVISION_SHARE = 0.5
 
 
 @dataclass
@@ -506,7 +511,8 @@ async def write_post(
         await reporter.emit("draft_reset", {})
 
     placeholders = ", ".join(_placeholder_note(s, figures) for s in slots)
-    draft = await llm.text(
+    draft = await write_prose(
+        llm,
         task="draft",
         system=system,
         prompt=render(
@@ -571,7 +577,8 @@ async def write_post(
                 break
             await reporter.progress(0.5 + 0.1 * round_number, "Revising to sound more like you")
             await reporter.emit("draft_reset", {})
-            draft = await llm.text(
+            revised = await write_prose(
+                llm,
                 task="revision",
                 system=system,
                 prompt=render("revise", draft=draft, critique=json.dumps(critique.model_dump(), indent=1)),
@@ -580,7 +587,9 @@ async def write_post(
                 on_reset=reset_preview,
                 usage=reporter.add_usage,
             )
-            draft, slots = add_example_slots(draft, slots, fill_dangling=False)
+            if (kept := len(revised.split()) / max(1, len(draft.split()))) < MIN_REVISION_SHARE:
+                raise LLMError(f"the revision came back with only {kept:.0%} of the draft's words")
+            draft, slots = add_example_slots(revised, slots, fill_dangling=False)
             draft, slots = handson_slots.settle_slots(draft, slots, dials.hands_on_charts, extra=extra)
             draft = ensure_placeholders(draft, slots)
             measured = measure(draft, voice_profile.baseline_stylometrics)
