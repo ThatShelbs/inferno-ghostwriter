@@ -1391,13 +1391,14 @@ def _candidate_count(prompt: str) -> int:
 
 
 def pitch_ranking_payload(prompt: str) -> dict[str, Any]:
-    """The pitch judge: likes the first pitch best, the rest a little less."""
+    """The pitch judge: every pitch scores the same, so the room's own order decides. The real judges see pitches
+    shuffled (``judge.shown_order``); a fake that liked whatever it read first would be a position-biased judge."""
     return {
         "scores": [
             {
                 "candidate": i,
-                "story_fit": max(5, 9 - i),
-                "clarity": max(5, 8 - i),
+                "story_fit": 8,
+                "clarity": 8,
                 "surprise": 7,
                 "veto": False,
                 "note": "Clear at a glance; the risk is that it is familiar.",
@@ -1410,13 +1411,14 @@ def pitch_ranking_payload(prompt: str) -> dict[str, Any]:
 
 
 def sheet_verdict_payload(prompt: str) -> dict[str, Any]:
-    """The picture judge: the first candidate wins, every one reads as its idea, and none needs a fix."""
+    """The picture judge: every candidate scores the same (ties fall back to the room's order, so its first candidate
+    wins whatever order the sheet was shown in), every one reads as its idea, and none needs a fix."""
     return {
         "scores": [
             {
                 "candidate": i,
                 "reads_as": "A clear, friendly picture of the post's point.",
-                "score": max(5, 8 - i),
+                "score": 8,
                 "fidelity": 0,
                 # Asked only when the sheet has a claim; the same for every candidate, so the order stays by score.
                 "concept_fit": 8 if "`concept_fit` 1-10" in prompt else 0,

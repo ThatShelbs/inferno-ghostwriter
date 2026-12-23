@@ -2,6 +2,7 @@ import { errorText } from '../api/client'
 import { useSecondaryAuth, useSecondaryStatus, useSettings, useUpdateSettings } from '../api/hooks'
 import type { SecondarySettings, SecondaryStatusOut } from '../api/types.gen'
 import { Button, Card, Field, Notice, Select } from '../components/ui'
+import { judgeCannotSee } from '../lib/imageRoom'
 
 type Provider = SecondaryStatusOut['provider']
 const NAMES: Record<Provider, string> = { codex: 'ChatGPT via Codex', gemini: 'Google Gemini via Antigravity' }
@@ -134,6 +135,19 @@ export function SecondaryModelsCard() {
               Auto sends each kind of image work to the signed-in model that suits it and falls back to Claude: ideas and charts to ChatGPT or Gemini, the
               picture judge to ChatGPT, hand-drawn SVG to Claude. This saves most of a post&apos;s Claude usage.
             </p>
+            {judgeCannotSee(
+              settings.claude_connection,
+              providers.some((status) => status.provider === 'codex' && status.signed_in),
+              selected.images?.judge,
+              selected.judges ?? [],
+            ) && (
+              <div className="sm:col-span-2">
+                <Notice tone="warn" title="Your pictures are not being judged">
+                  With the Claude subscription, Claude Code cannot be shown pictures, so the judge that compares each image&apos;s candidates and fixes the
+                  winner needs ChatGPT. Sign in with ChatGPT above and keep the picture judge on Auto or ChatGPT.
+                </Notice>
+              </div>
+            )}
             {IMAGE_WORK.map(([work, label]) => (
               <Field key={work} label={label} htmlFor={`image-${work}`}>
                 <Select

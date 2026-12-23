@@ -38,6 +38,7 @@ from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.art import DataArtSpec, render_art
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
 from inferno_ghostwriter.images.body import CARD_PROVIDER, RENDER_WIDTH, BodyContext, BodyRoom
+from inferno_ghostwriter.images.body import usable_first as body_ruled_last
 from inferno_ghostwriter.images.body import way_to_draw as body_way
 from inferno_ghostwriter.images.codeblocks import code_before, replace_code
 from inferno_ghostwriter.images.diagrams import parse_diagram, render_diagram, render_diagram_png
@@ -60,6 +61,7 @@ from inferno_ghostwriter.images.memes.generate import validate as validate_meme_
 from inferno_ghostwriter.images.memes.specs import MemeBuild
 from inferno_ghostwriter.images.memes.taste import FormatTaste
 from inferno_ghostwriter.images.montage import HEIGHT, MIN_TILES, WIDTH, Tile, make_montage
+from inferno_ghostwriter.images.opening import taste as opening_taste
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom, opening_meme_spec
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.room import scheme_of as opening_scheme_of
@@ -559,6 +561,24 @@ def choice_label(model: str, medium: str) -> str:
     return f"{who} · {how}" if how else who
 
 
+def draw_failed(image: ProjectImage) -> bool:
+    """Whether the last draw of ``image`` failed: an error, or a kept picture with a failure note (``failed_updates``)."""
+    return image.status == "error" or bool(image.error)
+
+
+def failed_updates(image: ProjectImage, message: str, *, keep: bool = True) -> dict[str, Any]:
+    """What a failed draw changes. An image that already shows a picture keeps it, and its status: a failed Redraw or Edit
+    must not mark a good picture as broken (that dropped its data badge, its description for the text sync and its
+    place in a GitHub kit, and left a red error under it for good; LOOP.md, loop 2 round 6). ``error`` says what failed
+    until the next draw succeeds. An image with nothing to show, and a Real-data chart (its picture must match the code
+    above it, so a failed run leaves it out of date), become errors as before; so does any draw with ``keep=False``
+    (a chart switched between real and illustrative data, whose text already changed)."""
+    shown = bool(image.file_name) and image.status != "pending" and image.provider not in ("", "placeholder")
+    if keep and shown and image.kind != "hands_on_viz":
+        return {"status": "ready", "error": message}
+    return {"status": "error", "error": message}
+
+
 class ImageService:
     def __init__(
         self, *, engine: Engine, llm: LLM, settings: Settings, storage: Storage, sandbox: Callable[[], Sandbox | None] | None = None
@@ -598,6 +618,7 @@ class ImageService:
         concept_edit: dict[str, Any] | None = None,
         usage: UsageSink | None = None,
         progress: ProgressSink | None = None,
+        keep_on_failure: bool = True,
     ) -> ProjectImage:
         """Design and render one image, then persist the result.
 
@@ -697,13 +718,15 @@ class ImageService:
                     provider=str(updates.get("provider") or image.provider or ""),
                 )
             except (ImageProviderError, LLMError) as exc:
-                updates = {"status": "error", "error": str(exc)}
+                updates = failed_updates(image, str(exc), keep=keep_on_failure)
             except Exception as exc:
                 # One broken image must never take down the post (or leave a spinner running forever).
                 log.exception("Image %s failed", image_id)
                 tb = traceback.extract_tb(exc.__traceback__)
                 where = f" at {Path(tb[-1].filename).name}:{tb[-1].lineno}" if tb else ""
-                updates = {"status": "error", "error": f"Could not create this image ({exc!r}{where}). Click Redraw to try again."}
+                updates = failed_updates(
+                    image, f"Could not create this image ({exc!r}{where}). Click Redraw to try again.", keep=keep_on_failure
+                )
             finally:
                 signals.stop_reporting(reporting)
         saved = self._save(image_id, updates)
@@ -760,7 +783,7 @@ class ImageService:
                     usage=usage,
                     progress=progress(n) if progress else None,
                 )
-            if saved.status == "ready" and saved.file_name:
+            if not draw_failed(saved) and saved.file_name:
                 entry = {k: getattr(saved, k) for k in FINALIST_FIELDS}
                 if saved.ideas:
                     entry["ideas"] = saved.ideas
@@ -768,8 +791,9 @@ class ImageService:
             else:
                 errors.append(f"{choice_label(model, medium)}: {saved.error or 'failed'}")
         if not results:
-            self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
-            return self._save(image_id, {"status": "error", "error": " ".join(errors) or "No model could draw this image."}, record=False)
+            restored = self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
+            # The picture compared from is back on show: it keeps its status (``failed_updates``), the note says why.
+            return self._save(image_id, failed_updates(restored, " ".join(errors) or "No model could draw this image."), record=False)
         return self._save(image_id, {"finalists": results, "status": "ready", "error": None}, record=False)
 
     async def _hands_on(
@@ -1376,7 +1400,7 @@ class ImageService:
             drawn = await self.body.draw_one(concepts[stored["chosen"]], ctx, variation, usage)
             return (await self.body.score(drawn, ctx, usage) if image.builds_on else drawn), {}
         if rethink and stored and not pitch:
-            untried = [i for i in range(len(concepts)) if i not in set(stored.get("tried", []))]
+            untried = body_ruled_last(concepts, [i for i in range(len(concepts)) if i not in set(stored.get("tried", []))])
             if untried:
                 i = untried[0]
                 stored["chosen"], stored["tried"] = i, sorted({*stored.get("tried", []), i})
@@ -2120,6 +2144,7 @@ class ImageService:
             eligible=tuple(priorities_.order_styles(resolved.opening_eligible, priorities)) if resolved is not None else (),
             formula=formula,
             recent_styles=self._recent_opening_styles(persona, image.project_id),
+            taste=self._opening_taste(persona, image.project_id),
             meme_context=self._meme_context(
                 image, persona, title, markdown, voice_profile, position="opening", note=note, seed=seed, priorities=priorities
             ),
@@ -2172,6 +2197,28 @@ class ImageService:
             if ":" in found:
                 schemes.append(found)
         return tuple(schemes[:limit])
+
+    def _opening_taste(self, persona: Persona, project_id: int) -> FormatTaste:
+        """Which opening styles this author keeps and passes over, from their openers in other posts: the style on show
+        (none when they replaced it with their own picture) and every style their versions showed."""
+        with Session(self.engine) as session:
+            rows = session.exec(
+                select(ProjectImage.spec, ProjectImage.provider, ProjectImage.history)
+                .join(Project, col(Project.id) == col(ProjectImage.project_id))
+                .where(col(Project.persona_id) == persona.id, col(ProjectImage.kind) == "hero", col(Project.id) != project_id)
+                .where(col(Project.variant).is_(None))
+            ).all()
+
+        def style_of(spec: str | None) -> str:
+            return str((load_opening_state(spec or "") or {}).get("style") or "")
+
+        openers = []
+        for spec, provider, history in rows:
+            final = "" if provider == "upload" else style_of(spec)
+            shown = [s for s in (style_of(e.get("spec")) for e in history or [] if isinstance(e, dict)) if s]
+            if final or shown:
+                openers.append((final, shown))
+        return opening_taste.read(openers)
 
     def _recent_opening_styles(self, persona: Persona, project_id: int, limit: int = 3) -> tuple[str, ...]:
         """The styles of this author's latest opening images in other posts, newest first."""
@@ -2399,6 +2446,8 @@ class ImageService:
                 raise KeyError(image_id)
             for key, value in updates.items():
                 setattr(image, key, value)
+            if updates.get("file_name") and "error" not in updates:
+                image.error = None  # a new picture on show (pick, undo, upload, words) clears a failed draw's note
             if record and updates.get("file_name"):
                 image.history = [*image.history, *self._new_versions(image, updates, how)]
             session.add(image)

@@ -116,7 +116,9 @@ async def test_the_room_pitches_with_the_scene_bible_and_shows_the_remix_to_the_
     maker = MemeMaker(llm, Settings())
     await maker.make("", POST, ART, meme_format="nope_yep")
     ideas = next(c for c in llm.calls if c["task"] == "meme ideas")
-    assert "Why it works:" in ideas["prompt"] and "give `remix`" in ideas["prompt"]
+    # The format menu (with each original's "Why it works") rides in the cached system block, not in every prompt.
+    system = "".join(block.text for block in ideas["system"])
+    assert "Why it works:" in system and "Why it works:" not in ideas["prompt"] and "give `remix`" in ideas["prompt"]
     assert "One remix, or none." in maker.system[0].text and casting.HOMAGE in maker.system[0].text
     pitches = next(c for c in llm.calls if c["task"] == "image pitch judge")
     assert "Remix of the original: A tiny bar chart is stitched on the jacket." in pitches["prompt"]

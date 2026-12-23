@@ -115,3 +115,27 @@ def test_compare_models_draws_one_idea_once_per_model(client: TestClient, sample
         f"/api/images/{diagram['id']}/redraw", json={"compare": [{"model": "claude"}, {"model": "codex", "medium": "paint"}]}
     )
     assert paint.status_code == 422 and "ChatGPT" in paint.json()["detail"]
+
+
+def test_a_comparison_where_every_model_fails_keeps_the_picture(
+    client: TestClient, sample_docx: bytes, fake_llm: FakeLLM, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    from inferno_ghostwriter.llm import LLMError
+
+    project = ready_post(client, sample_docx)
+    diagram = _image(client, project["id"], "diagram")
+    original = fake_llm.structured
+
+    async def down(**kwargs):  # type: ignore[no-untyped-def]
+        if kwargs["task"] in ("diagram design", "diagram image design"):
+            raise LLMError("The model is down.")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(fake_llm, "structured", down)
+    job = client.post(
+        f"/api/images/{diagram['id']}/redraw",
+        json={"compare": [{"model": "claude", "medium": "draw"}, {"model": "auto", "medium": "auto"}]},
+    ).json()
+    assert job["status"] == "failed"
+    after = _image(client, project["id"], "diagram")
+    assert after["status"] == "ready" and after["url"] == diagram["url"] and after["error"]

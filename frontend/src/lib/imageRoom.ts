@@ -182,3 +182,38 @@ export function roundSummary(ask: RoundAsk): string {
   ]
   return items.length ? `The room will consider: ${items.join(' · ')}.` : 'Nothing ticked: the room pitches fresh ideas from your post.'
 }
+
+/**
+ * Whether an Edit instruction looks like new words for the picture: quoted text, several short lines, or a request
+ * about its text ("should say", "punctuation"). Then the Edit dialog points to Words, which sets them exactly. In one
+ * author's history about 13 meme edits only changed the words, five in a row on one meme saying "do not alter" (LOOP.md,
+ * loop 2 round 5): an edit asks a model, which can reword what it was given.
+ */
+export function looksLikeNewWords(text: string): boolean {
+  const t = text.trim()
+  if (t.length < 3) return false
+  if (/["“”][^"“”]{2,}["“”]/.test(t)) return true
+  if (t.split('\n').filter((line) => line.trim()).length >= 3) return true
+  // What the words say, not how they look: "make the text bigger" is a layout change Words cannot make.
+  return /\b(should (?:say|read)|says?|wording|reword|punctuation|spell(?:ing|ed)?|typo|lettering|(?:text|words?|caption|title) (?:to|like this|that reads))\b/i.test(
+    t,
+  )
+}
+
+/**
+ * Whether no model can judge pictures with these settings: the Claude subscription runs Claude Code, which cannot be
+ * shown pictures, so the picture judge needs ChatGPT signed in and the judge not routed to Claude. Without it every
+ * image ships as the best-ranked idea, never compared or fixed (LOOP.md, loop 2 round 7: 29 opener and meme states in
+ * one author's history went unjudged).
+ */
+export function judgeCannotSee(
+  connection: string | null | undefined,
+  codexSignedIn: boolean,
+  judgeRoute: string | null | undefined,
+  guestJudges: readonly string[] = [],
+): boolean {
+  // Gemini cannot be shown pictures either: ChatGPT must lead the judge (Auto or ChatGPT) or vote as a guest judge.
+  const route = judgeRoute ?? 'auto'
+  const codexJudges = codexSignedIn && (route === 'auto' || route === 'codex' || guestJudges.includes('codex'))
+  return connection === 'subscription' && !codexJudges
+}

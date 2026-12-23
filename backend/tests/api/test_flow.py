@@ -386,6 +386,49 @@ def test_a_broken_image_does_not_fail_the_post(client: TestClient, sample_docx: 
     assert "Redraw" in diagram["error"]
 
 
+def test_a_failed_redraw_keeps_the_picture_on_show(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM, monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    """A redraw or edit that fails leaves a good picture ready and on show; the job fails and the image says why until the
+    next draw succeeds (LOOP.md, loop 2 round 6)."""
+    project = ready_post(client, sample_docx)
+    diagram = next(img for img in project["images"] if img["kind"] == "diagram")
+    from inferno_ghostwriter.llm import LLMError
+
+    original = fake_llm.structured
+
+    async def down(**kwargs):  # type: ignore[no-untyped-def]
+        if kwargs["task"] in ("diagram design", "diagram image design", "image improvement plan"):
+            raise LLMError("The model is down.")
+        return await original(**kwargs)
+
+    monkeypatch.setattr(fake_llm, "structured", down)
+    job = client.post(f"/api/images/{diagram['id']}/redraw", json={}).json()
+    assert job["status"] == "failed"
+    after = next(img for img in client.get(f"/api/projects/{project['id']}").json()["images"] if img["id"] == diagram["id"])
+    assert after["status"] == "ready" and after["url"] == diagram["url"] and after["error"]
+    assert after["data_origin"] == diagram["data_origin"] and len(after["history"]) == len(diagram["history"])
+
+    monkeypatch.setattr(fake_llm, "structured", original)
+    assert client.post(f"/api/images/{diagram['id']}/redraw", json={}).json()["status"] == "succeeded"
+    again = next(img for img in client.get(f"/api/projects/{project['id']}").json()["images"] if img["id"] == diagram["id"])
+    assert again["status"] == "ready" and not again["error"]
+
+
+def test_a_failed_draw_with_nothing_on_show_is_an_error() -> None:
+    from inferno_ghostwriter.db import ProjectImage
+    from inferno_ghostwriter.images.service import draw_failed, failed_updates
+
+    shown = ProjectImage(project_id=1, slot_id="img2", kind="diagram", provider="claude-diagram", status="ready", file_name="a.png")
+    assert failed_updates(shown, "x") == {"status": "ready", "error": "x"}
+    assert failed_updates(shown, "x", keep=False)["status"] == "error"
+    for empty in (
+        ProjectImage(project_id=1, slot_id="img3", kind="diagram", status="pending"),
+        ProjectImage(project_id=1, slot_id="img4", kind="hands_on_viz", provider="hands-on-code", status="ready", file_name="b.png"),
+        ProjectImage(project_id=1, slot_id="img5", kind="chart", provider="placeholder", status="ready", file_name="c.png"),
+    ):
+        assert failed_updates(empty, "x")["status"] == "error"
+    assert draw_failed(shown.model_copy(update={"error": "x"})) and not draw_failed(shown)
+
+
 def test_orphaned_pending_images_are_failed(client: TestClient, sample_docx: bytes, services) -> None:  # type: ignore[no-untyped-def]
     from sqlmodel import Session
 

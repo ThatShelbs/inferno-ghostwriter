@@ -4,7 +4,8 @@ import { useState } from 'react'
 import type { WordSlotOut } from '../../api/types.gen'
 import { Button, Dialog, Field, Input, Notice, Textarea } from '../../components/ui'
 
-/** Retype the words in an image (a meme or a code-drawn opening image). Saving redraws it at once; Claude is not asked. */
+/** Retype the words in an image (a meme or a code-drawn opening image). Saving redraws it at once with no model call; a
+ * painted one (``painted``) is painted again by ChatGPT with exactly these words. */
 export function WordsDialog({
   open,
   onClose,
@@ -12,6 +13,7 @@ export function WordsDialog({
   saving,
   error,
   onSave,
+  painted = false,
 }: {
   open: boolean
   onClose: () => void
@@ -19,6 +21,8 @@ export function WordsDialog({
   saving: boolean
   error?: string | null
   onSave: (words: Record<string, string>) => void
+  /** ChatGPT painted the picture: it is painted again with these words. */
+  painted?: boolean
 }) {
   const [words, setWords] = useState<Record<string, string>>({})
   const value = (slot: WordSlotOut) => words[slot.name] ?? slot.text
@@ -35,7 +39,9 @@ export function WordsDialog({
         }}
       >
         <p className="text-sm text-muted">
-          The picture stays as it is and the text is refitted. Numbers and sources stay as researched. Nothing is sent to Claude.
+          {painted
+            ? 'ChatGPT paints the picture again with exactly these words (it sees the picture on show). Numbers and sources stay as researched.'
+            : 'The picture stays as it is and the text is refitted. Numbers and sources stay as researched. No model is asked.'}
         </p>
         {slots.map((slot) => {
           const id = `word-${slot.name.replaceAll('.', '-')}`

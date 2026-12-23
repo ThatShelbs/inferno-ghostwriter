@@ -37,7 +37,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from inferno_ghostwriter.config import Settings
+from inferno_ghostwriter.config import Settings, get_settings
 from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker
@@ -208,7 +208,7 @@ async def run(args: argparse.Namespace) -> int:
     else:
         from inferno_ghostwriter.services import build_services
 
-        services = build_services()
+        services = build_services(get_settings())
         settings, llm = services.settings, services.llm
 
     out = ROOT / "data" / "image-eval" / datetime.now().strftime("%Y%m%d-%H%M%S")

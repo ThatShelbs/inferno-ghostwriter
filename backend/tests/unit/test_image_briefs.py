@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
 from pydantic import BaseModel
 
 from inferno_ghostwriter.config import Settings, image_quality
@@ -266,6 +267,7 @@ class MissesThePoint(FakeLLM):
         return await super().structured(task=task, schema=schema, **kwargs)
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_a_polished_winner_that_misses_its_claim_is_rebuilt_with_the_fix() -> None:
     llm = MissesThePoint()
     room = BodyRoom(llm, Settings())
@@ -306,6 +308,7 @@ class Fixed(FakeLLM):
         return await super().structured(task=task, schema=schema, **kwargs)
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_concept_fit_is_forty_percent_for_pictures_that_teach() -> None:
     pngs = [_png("red"), _png("blue"), _png("green")]
     llm = Fixed(_verdict((9, 4), (7, 9), (9, 4)))
@@ -365,6 +368,7 @@ def test_diagram_and_chart_pitches_are_ranked_on_fit_and_clarity() -> None:
     assert round(_pitch_total(fresh, "meme"), 2) == 7.0
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_the_pitch_judge_weights_each_pitch_by_its_kind() -> None:
     class Split(FakeLLM):
         async def structured(self, *, task: str, schema: type[BaseModel], **kwargs: Any) -> Any:
@@ -386,6 +390,7 @@ async def test_the_pitch_judge_weights_each_pitch_by_its_kind() -> None:
     assert "A point." in llm.calls[0]["prompt"] and "claim this picture must deliver" not in llm.calls[1]["prompt"]
 
 
+@pytest.mark.usefixtures("judge_in_order")
 async def test_the_second_look_scores_the_claim_too() -> None:
     llm = Fixed(_verdict((8, 5), (8, 9)))
     second = await rejudge(

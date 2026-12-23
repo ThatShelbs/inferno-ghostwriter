@@ -44,3 +44,27 @@ it('starts with Claude and saves only the stage or fallback the author changes',
     fetchMock.mockRestore()
   }
 })
+
+it('warns when no model can judge the pictures', async () => {
+  const providers = (codex: boolean) => [{ provider: 'codex', model: 'GPT-6.2 Sol (Medium)', installed: true, signed_in: codex, login_in_progress: false }]
+  for (const [connection, codex, shown] of [
+    ['subscription', false, true],
+    ['subscription', true, false],
+    ['api', false, false],
+  ] as const) {
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async (input) =>
+        String(input) === '/api/settings' ? Response.json({ demo: false, claude_connection: connection, secondary: {} }) : Response.json(providers(codex)),
+      )
+    const { unmount } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SecondaryModelsCard />
+      </QueryClientProvider>,
+    )
+    await screen.findByRole('combobox', { name: 'First draft' })
+    expect(screen.queryByText('Your pictures are not being judged') !== null).toBe(shown)
+    unmount()
+    fetchMock.mockRestore()
+  }
+})

@@ -22,11 +22,13 @@ from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import charts, handson, kinds, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
+from inferno_ghostwriter.images.body import ruled_out as body_ruled_out
 from inferno_ghostwriter.images.diagrams import TEMPLATES
 from inferno_ghostwriter.images.diagrams.origin import origin as diagram_origin
 from inferno_ghostwriter.images.memes import ALL_FORMATS, FAMILIES, get_format, load_state
 from inferno_ghostwriter.images.memes import taste as meme_taste
 from inferno_ghostwriter.images.memes.generate import panel_scores
+from inferno_ghostwriter.images.opening import taste as opening_taste
 from inferno_ghostwriter.images.opening.room import load_state as load_opening_state
 from inferno_ghostwriter.images.opening.room import ruled_out as opening_ruled_out
 from inferno_ghostwriter.images.opening.room import sources_of
@@ -306,6 +308,8 @@ def _opening_room(image: ProjectImage, state: dict[str, Any]) -> ImageRoomOut:
         pitches=pitches,
         slots=slots,
         sources=[SourceOut(**s) for s in sources_of(state)],
+        taste=opening_taste.shown_note(state.get("taste")),
+        unjudged=_unjudged(state.get("review")),
     )
 
 
@@ -360,7 +364,18 @@ def _meme_room(state: dict[str, Any]) -> ImageRoomOut:
         pitches=pitches,
         slots=_meme_slots(state),
         taste=meme_taste.shown_note(state.get("taste")),
+        unjudged=_unjudged(state.get("review")),
     )
+
+
+def _unjudged(review: object) -> str:
+    """The card's line when the pictures on show were not compared by the judge ("" when they were)."""
+    if not isinstance(review, dict) or not review.get("skipped"):
+        return ""
+    note = str(review.get("note") or "")
+    if not note or note.startswith("Ranked from the pitches"):  # stored before the reason was recorded: it is unknown
+        return "These pictures were not compared by the judge. Pitch new ideas (Ideas) to have them judged."
+    return note
 
 
 def _body_room(image: ProjectImage) -> ImageRoomOut:
@@ -377,6 +392,10 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
             anchor=str(c.get("anchor") or ""),
             anchored=bool(c.get("anchored", True)),
             reads_as=str(c.get("reads_as") or ""),
+            # The pitch judge's verdict (stored since loop 2 round 3; older ideas have none).
+            score=_score((c.get("panel") or {}).get("total")) if "total" in (c.get("panel") or {}) else None,
+            note=str((c.get("panel") or {}).get("note") or ""),
+            ruled_out=body_ruled_out(c),
             tried=i in tried,
             current=i == chosen,
             batch=int(c.get("batch") or 0),
@@ -391,8 +410,9 @@ def _body_room(image: ProjectImage) -> ImageRoomOut:
         room="body",
         format=kind,
         format_label=SLIDE_LABEL if kind == slides.TEMPLATE else KIND_LABELS.get(kind, kind),
-        ideas_left=sum(1 for p in pitches if not p.tried),
+        ideas_left=sum(1 for p in pitches if not p.tried and not p.ruled_out),
         pitches=pitches,
+        unjudged=_unjudged(ideas.get("review")),
     )
 
 

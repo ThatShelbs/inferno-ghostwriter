@@ -75,7 +75,7 @@ from inferno_ghostwriter.images.memes import get_format
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
 from inferno_ghostwriter.images.render import looks_like_svg, sanitize_svg, upload_to_png
 from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
-from inferno_ghostwriter.images.service import EDITED_SOURCE, judged, source_of
+from inferno_ghostwriter.images.service import EDITED_SOURCE, draw_failed, judged, source_of
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
 from inferno_ghostwriter.llm.router import can_paint, image_model
@@ -744,7 +744,7 @@ async def _image_job(
                 # Each room stage ("Judging") moves the card's bar between the first step and the text check.
                 progress=lambda message, fraction: ctx.progress(0.1 + 0.7 * fraction, message),
             )
-        if result.status == "error":
+        if draw_failed(result):
             raise ImageProviderError(result.error or "Image generation failed.")
         # The text around the image is checked only when what the image is changed (another idea, format or words),
         # or an edit changed its caption: a plain redraw of the same idea rewords its alt text, which the post never quotes.
@@ -831,7 +831,7 @@ async def _compare_job(services: Services, session: Session, image_id: int, body
             usage=ctx.add_usage,
             progress=progress,
         )
-        if result.status == "error":
+        if draw_failed(result):
             raise ImageProviderError(result.error or "No model could draw this image.")
         return {"image_id": image_id, "dependents": dependent_slots(services, image.project_id, image.slot_id)}
 
@@ -1253,6 +1253,9 @@ async def redraw_dependents(image_id: int, session: SessionDep, services: Servic
                 usage=ctx.add_usage,
             )
             await ctx.emit("image_ready", {"image_id": dependent_id})
+        failed = [img for img in redrawn.values() if draw_failed(img)]
+        if failed and len(failed) == len(redrawn):  # as Redraw all: a job that changed nothing says so
+            raise ImageProviderError(failed[0].error or "Image generation failed.")
         return {"image_ids": ids, **await _sync_text(services, image.project_id, _changes(before, redrawn), ctx)}
 
     job = await services.jobs.start("redraw_images", run, project_id=image.project_id, image_ids=ids)
@@ -1432,7 +1435,7 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
 
         await ctx.progress(0.05, f"Redrawing {len(image_ids)} images")
         await draw_images(jobs, one, opener_may_be_meme=may_be_meme, on_ready=ready)
-        failed = [img for img in redrawn.values() if img.status == "error"]
+        failed = [img for img in redrawn.values() if draw_failed(img)]
         if failed and len(failed) == len(redrawn):
             raise ImageProviderError(failed[0].error or "Image generation failed.")
         # Only images that show something else count (a plain redraw rewords alt text the post never quotes); a slot
@@ -1441,7 +1444,7 @@ async def redraw_all_images(project_id: int, session: SessionDep, services: Serv
         changes = [
             _change(before[i], img)
             for i, img in redrawn.items()
-            if i in before and img.status != "error" and (i in reformatted or shows_something_else(before[i], img))
+            if i in before and not draw_failed(img) and (i in reformatted or shows_something_else(before[i], img))
         ]
         return {"image_ids": image_ids, **await _sync_text(services, project_id, changes, ctx)}
 

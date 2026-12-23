@@ -813,6 +813,9 @@ class ImageRoomOut(BaseModel):
     suggested: list[str] = []
     # A meme: which formats its pitches were nudged toward, from the author's earlier memes ("" = none).
     taste: str = ""
+    # Why the pictures on show were not compared by the judge ("" when they were): no signed-in model could see them,
+    # or the judge did not answer (``judge.skip_note``).
+    unjudged: str = ""
 
 
 class FinalistOut(BaseModel):

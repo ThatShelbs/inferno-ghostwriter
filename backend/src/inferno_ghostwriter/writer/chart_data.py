@@ -318,6 +318,8 @@ async def switch_chart_data(
         voice_profile=voice_profile.markdown,
         brand_kit=project.brand_kit,
         usage=ctx.add_usage,
+        # The text already changed for the other kind of chart: a failure must not leave the old picture looking right.
+        keep_on_failure=False,
     )
     await ctx.emit("image_ready", {"image_id": image_id})
     synced: dict[str, Any] = {"text_edits": 0, "text_summary": ""}
