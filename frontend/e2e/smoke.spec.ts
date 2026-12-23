@@ -171,15 +171,19 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await page.keyboard.press('Escape')
   await expect(redrawOptions).toHaveCount(0)
 
-  // References: five sources, quotes and resources worked into the post, each one redrawable
+  // References: every planned source, quote and resource is worked into the post, each one redrawable. How many follows
+  // the post's length and its closing list (rolled from the text), so the test asks for all of them, not for a number
   await expect(page.getByRole('heading', { name: 'References' })).toBeVisible()
-  await expect(page.getByText('5 of 5 in the post')).toBeVisible()
-  await expect(page.getByRole('button', { name: /Show actions/ })).toHaveCount(5)
-  const source = page.getByRole('listitem', { name: /^Source: / })
+  const allPlaced = page.getByText(/^(\d+) of \1 in the post$/)
+  await expect(allPlaced).toBeVisible()
+  const placed = Number.parseInt((await allPlaced.textContent()) ?? '', 10)
+  expect(placed).toBeGreaterThanOrEqual(5)
+  await expect(page.getByRole('button', { name: /Show actions/ })).toHaveCount(placed)
+  const source = page.getByRole('listitem', { name: /^Source: / }).first()
   const before = (await source.getByRole('link').textContent()) ?? ''
   await source.getByRole('button', { name: 'Redraw' }).click()
   await expect(source.getByRole('link')).not.toHaveText(before, { timeout: 60_000 })
-  await expect(page.getByText('5 of 5 in the post')).toBeVisible()
+  await expect(page.getByText(`${placed} of ${placed} in the post`)).toBeVisible()
 
   // Pick another title
   await page.getByRole('button', { name: 'Your Model Is a Promise, Not a Prototype', exact: true }).click()
