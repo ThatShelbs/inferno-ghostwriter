@@ -35,7 +35,7 @@ def test_a_scenario_sends_the_prompt_plus_its_one_line_and_pins_the_model(tmp_pa
     assert scenario is not None
     outcome = run(run_scenario(llm=llm, settings=settings(tmp_path), sandbox=sandbox, experiment=exp, scenario=scenario))
     call = llm.calls[0]
-    assert call["task"] == "experiment seaborn" and call["model"] == "claude-opus-5-5"
+    assert call["task"] == "experiment seaborn" and call["model"] == "claude-opus-5-6"
     assert call["prompt"] == "Make a stacked bar chart of movies.\n\nUse the Python library Seaborn."
     assert outcome.scenario.status == "ready" and outcome.png and outcome.scenario.code == experiment_code("seaborn")
     assert (outcome.scenario.lines, outcome.scenario.chars) == measure(experiment_code("seaborn"))

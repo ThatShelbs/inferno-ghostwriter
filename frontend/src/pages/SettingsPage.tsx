@@ -9,9 +9,11 @@ import { useTheme, type ThemeMode } from '../theme/useTheme'
 import { SecondaryModelsCard } from './SecondaryModelsCard'
 
 const MODELS = [
-  ['claude-opus-5-5', 'Claude Opus 5.5 (default: best writing)'],
+  ['claude-opus-5-6', 'Claude Opus 5.6 (default: best writing)'],
   ['claude-fable-5-1', 'Claude Fable 5.1 (most capable, higher cost)'],
-  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (faster, lower cost)'],
+  ['claude-sonnet-5-6', 'Claude Sonnet 5.6 (faster, lower cost)'],
+  ['claude-opus-5-5', 'Claude Opus 5.5 (previous version)'],
+  ['claude-sonnet-5-5', 'Claude Sonnet 5.5 (previous version)'],
 ] as const
 
 function AppearanceCard() {

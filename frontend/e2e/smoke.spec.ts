@@ -88,7 +88,7 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(page.getByText(/Pasted text · I am reacting to it/)).toBeVisible()
   await expect(page.getByRole('button', { name: /New options/ })).toBeVisible()
   await expect(postImages(page)).toHaveCount(4)
-  await expect(page.getByText(/Author: E2E Writer; Made with Claude Opus 5\.5/).first()).toBeVisible()
+  await expect(page.getByText(/Author: E2E Writer; Made with Claude Opus 5\.6/).first()).toBeVisible()
   await shot(page, 'editor-day')
   await shot(page, 'getting-started/10-editor')
 
