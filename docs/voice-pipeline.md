@@ -101,7 +101,7 @@ Tweaks, section regenerations, manual saves and restores keep the previous text 
 
 Judge accuracy near **50%** means the generated posts are indistinguishable; near 100% means they are easy to spot. Results are written to `data/evals/`.
 
-It uses the real Claude API and costs roughly $1-2 per held-out post with Claude Opus 5.5:
+It uses the real Claude API and costs roughly $1-2 per held-out post (measured with Claude Opus 5.5; Opus 5.6 has the same prices):
 
 ```bash
 cd backend

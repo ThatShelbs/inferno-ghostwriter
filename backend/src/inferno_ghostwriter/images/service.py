@@ -142,7 +142,7 @@ _makers: ContextVar[dict[str, str] | None] = ContextVar("image_makers", default=
 
 
 def model_label(model: str) -> str:
-    """'claude-opus-5-5' -> 'Claude Opus 5.5', an optional model's id -> its name (others are returned unchanged)."""
+    """'claude-opus-5-6' -> 'Claude Opus 5.6', an optional model's id -> its name (others are returned unchanged)."""
     if model in OPTIONAL_LABELS:
         return OPTIONAL_LABELS[model]
     match = re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)(?:-\d{8})?", model)
@@ -162,7 +162,7 @@ def tool_label(provider: str, model: str) -> str:
     }.get(provider, claude)
 
 
-def credit_line(persona: Persona, provider: str, model: str = "claude-opus-5-5") -> str:
+def credit_line(persona: Persona, provider: str, model: str = "claude-opus-5-6") -> str:
     name = persona.display_name or persona.name
     if provider == "upload":
         return f"Image by {name}"

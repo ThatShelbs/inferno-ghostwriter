@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-DEFAULT_MODEL = "claude-opus-5-5"
+DEFAULT_MODEL = "claude-opus-5-6"
 MAX_SCENARIOS = 8
 # The closing image that shows every chart side by side (a code-made montage), and the slot ids of the scenarios' charts.
 MONTAGE_SLOT = "expmontage"

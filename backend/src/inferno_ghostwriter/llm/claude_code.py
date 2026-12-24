@@ -88,6 +88,31 @@ def find_claude() -> list[str] | None:
     return None
 
 
+def cli_schema(schema: type[BaseModel]) -> str:
+    """``schema`` as the ``--json-schema`` argument: compact, and only keywords Claude Code accepts.
+
+    Claude Code refuses pydantic's ``discriminator`` (an OpenAPI keyword; the union itself stays). The generated
+    ``title`` of every field says nothing its name does not, and a Windows command line holds only 32,767 characters.
+    """
+
+    def clean(node: Any) -> Any:
+        if isinstance(node, list):
+            return [clean(item) for item in node]
+        if not isinstance(node, dict):
+            return node
+        out: dict[str, Any] = {}
+        for key, value in node.items():
+            if key in ("properties", "$defs"):  # these keys are names, and a field may be called "title"
+                out[key] = {name: clean(child) for name, child in value.items()}
+            elif key in ("default", "enum", "const", "examples"):
+                out[key] = value
+            elif key not in ("discriminator", "title"):
+                out[key] = clean(value)
+        return out
+
+    return json.dumps(clean(schema.model_json_schema()), separators=(",", ":"))
+
+
 def child_env() -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if k not in API_CREDENTIAL_VARS}
     env["CLAUDE_CODE_SKIP_PROMPT_HISTORY"] = "1"
@@ -221,7 +246,7 @@ class ClaudeCodeLLM:
             system,
             prompt,
             effort,
-            ["--tools", "", "--json-schema", json.dumps(schema.model_json_schema()), "--max-turns", "3"],
+            ["--tools", "", "--json-schema", cli_schema(schema), "--max-turns", "3"],
             model=model,
         )
         _record(result, usage)
@@ -269,7 +294,7 @@ class ClaudeCodeLLM:
                 "--allowedTools",
                 tools,
                 "--json-schema",
-                json.dumps(_ResearchPayload.model_json_schema()),
+                cli_schema(_ResearchPayload),
                 "--max-turns",
                 str(max_searches * 3 + 5),
             ],

@@ -95,8 +95,8 @@ def test_full_post_flow(client: TestClient, sample_docx: bytes, fake_llm: FakeLL
     assert kinds == ["hero", "diagram", "chart", "meme"]
     assert all(img["status"] == "ready" and img["url"] for img in project["images"])
     assert all(img["credit"].startswith("Author: Shelby Temple") for img in project["images"])
-    assert project["images"][0]["credit"] == "Author: Shelby Temple; Made with Claude Opus 5.5"
-    assert project["images"][2]["credit"].endswith("Claude Opus 5.5")
+    assert project["images"][0]["credit"] == "Author: Shelby Temple; Made with Claude Opus 5.6"
+    assert project["images"][2]["credit"].endswith("Claude Opus 5.6")
     assert [img["provider"] for img in project["images"][:3]] == ["claude-svg", "claude-diagram", "vega-lite"]
     # The meme came from its room: six pitches, three drawn finalists to choose from, and three ideas left.
     meme = project["images"][3]
@@ -311,9 +311,9 @@ def test_settings_and_auth(client: TestClient) -> None:
 
     assert client.post("/api/auth/login").status_code == 409  # no ant CLI in tests
 
-    out = client.put("/api/settings", json={"ai_detection": False, "revision_passes": 2, "model": "claude-sonnet-5-5"}).json()
-    assert out["ai_detection"] is False and out["revision_passes"] == 2 and out["model"] == "claude-sonnet-5-5"
-    assert out["image_tool_label"].startswith("Claude Sonnet 5.5")
+    out = client.put("/api/settings", json={"ai_detection": False, "revision_passes": 2, "model": "claude-sonnet-5-6"}).json()
+    assert out["ai_detection"] is False and out["revision_passes"] == 2 and out["model"] == "claude-sonnet-5-6"
+    assert out["image_tool_label"].startswith("Claude Sonnet 5.6")
     assert client.get("/api/settings").json()["revision_passes"] == 2
 
 

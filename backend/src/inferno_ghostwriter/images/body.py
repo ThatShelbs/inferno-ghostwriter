@@ -23,15 +23,16 @@ The pitches live in ``ProjectImage.ideas`` so the ideas board, Redraw and pickin
 from __future__ import annotations
 
 import asyncio
+import functools
 import json
 import logging
 import random
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, create_model
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
@@ -111,6 +112,16 @@ class DiagramDesign(BaseModel):
 
     diagram: DiagramSpec
     caption: str = Field(description="Caption in the author's style, without the credit.")
+
+
+@functools.cache
+def diagram_design(template: str) -> type[DiagramDesign]:
+    """:class:`DiagramDesign` for one template. The template is always chosen before the call, and the schema of all of
+    them together is longer than a Windows command line, which is how Claude Code takes it."""
+    for spec in get_args(get_args(DiagramSpec)[0]):
+        if spec.model_fields["template"].default == template:
+            return create_model("DiagramDesign", __base__=DiagramDesign, diagram=(spec, ...))
+    return DiagramDesign
 
 
 # The canvas a slide of each kind is designed on when the author chose no shape.
@@ -1207,7 +1218,7 @@ class BodyRoom:
                 "task": "diagram design",
                 "system": system or self.system,
                 "prompt": prompt + note,
-                "schema": DiagramDesign,
+                "schema": diagram_design(template),
                 "effort": self.settings.effort_images,
                 "max_tokens": 8000,
                 "usage": usage,

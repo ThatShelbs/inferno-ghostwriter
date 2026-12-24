@@ -47,7 +47,7 @@ def test_every_scenario_is_asked_run_and_composed_into_the_post(
 
     # One pinned-model answer per scenario; the first sends the prompt exactly as written, the rest add one line.
     asked = [c for c in fake_llm.calls if c["task"].startswith("experiment ")]
-    assert len(asked) == 6 and {c["model"] for c in asked} == {"claude-opus-5-5"}
+    assert len(asked) == 6 and {c["model"] for c in asked} == {"claude-opus-5-6"}
     assert asked[0]["prompt"] == PROMPT
     assert all(c["prompt"].startswith(PROMPT + "\n\nUse the Python library") for c in asked[1:])
 

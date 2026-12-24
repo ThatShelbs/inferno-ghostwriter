@@ -526,7 +526,7 @@ The post and the static menus are sent once per post, not once per call. Each ro
 
 Each image gets a credit from the persona's template (default `Author: {name}; Made with {tool}`), where `{tool}` names the Claude model that designed it:
 
-> The saddest pie; Author: Shelby Temple; Made with Claude Opus 5.5
+> The saddest pie; Author: Shelby Temple; Made with Claude Opus 5.6
 
 Exports add where a chart's numbers come from between the caption and the credit ("Drawn from real data by the code above" or "Illustrative data", `export/render.with_data_note`), unless the caption already says so.
 

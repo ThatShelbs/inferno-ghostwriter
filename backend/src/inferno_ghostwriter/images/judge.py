@@ -52,7 +52,7 @@ from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
 
-MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+MODELS = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
 
 # What a strong picture of each kind does, beyond the general bar; ``judge_sheet`` adds the lines for the kinds it is
 # shown (opening style ids and in-body kinds share this table).

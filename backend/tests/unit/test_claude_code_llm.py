@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -13,7 +14,7 @@ from pydantic import BaseModel
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import FakeLLM
 from inferno_ghostwriter.llm import LLMError, SystemBlock
-from inferno_ghostwriter.llm.claude_code import ClaudeCodeCLI, ClaudeCodeLLM
+from inferno_ghostwriter.llm.claude_code import ClaudeCodeCLI, ClaudeCodeLLM, cli_schema
 from inferno_ghostwriter.llm.router import RoutingLLM
 
 FAKE = Path(__file__).parents[1] / "fixtures" / "fake_claude.py"
@@ -63,7 +64,7 @@ async def test_text_streams_deltas_and_isolates_the_call(llm: ClaudeCodeLLM, rec
     assert call["api_key_seen"] is False  # would bill the API instead of the plan
     args = call["args"]
     assert args[0] == "-p"
-    assert args[args.index("--model") + 1] == "claude-opus-5-5"
+    assert args[args.index("--model") + 1] == "claude-opus-5-6"
     assert args[args.index("--effort") + 1] == "high"
     assert args[args.index("--tools") + 1] == ""
     assert args[args.index("--setting-sources") + 1] == ""
@@ -80,6 +81,28 @@ async def test_structured_output_is_validated(llm: ClaudeCodeLLM, record: Path, 
     assert plan == Plan(title="No Single Truth", points=["a", "b"])
     args = recorded(record)["args"]
     assert json.loads(args[args.index("--json-schema") + 1])["required"] == ["title", "points"]
+
+
+def test_schemas_are_ones_claude_code_accepts_and_fit_a_windows_command_line() -> None:
+    from inferno_ghostwriter.images.body import diagram_design
+    from inferno_ghostwriter.images.diagrams.samples import SAMPLES
+    from inferno_ghostwriter.images.slides.archetypes import SlideFillDesign
+
+    assert json.loads(cli_schema(Plan))["properties"]["title"] == {"type": "string"}  # a field named title survives
+    for schema in (SlideFillDesign, *(diagram_design(template) for template in SAMPLES)):
+        text = cli_schema(schema)
+        assert '"discriminator"' not in text  # "strict mode: unknown keyword"
+        assert len(subprocess.list2cmdline([text])) < 20_000
+
+
+def test_a_diagram_call_asks_only_for_its_own_template() -> None:
+    from inferno_ghostwriter.images.body import DiagramDesign, diagram_design
+    from inferno_ghostwriter.images.diagrams.samples import SAMPLES
+
+    for template, spec in SAMPLES.items():
+        design = diagram_design(template)
+        assert design is not DiagramDesign and issubclass(design, DiagramDesign)
+        assert design.model_validate({"diagram": spec, "caption": "c"}).diagram.template == template
 
 
 async def test_structured_output_with_the_wrong_shape_fails_cleanly(llm: ClaudeCodeLLM, monkeypatch: pytest.MonkeyPatch) -> None:
