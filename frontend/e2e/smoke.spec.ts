@@ -273,9 +273,17 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(page.getByRole('button', { name: 'Try another formula' })).toBeVisible()
   await expect(page.getByText('Opinion / thought leadership · Joke: the confession · Build the argument · One-line kicker')).toBeVisible()
 
-  // Export dialog offers platform bundles
+  // Export dialog offers the article as one file, and platform bundles
   await page.getByRole('button', { name: 'Export' }).click()
   await shot(page, 'getting-started/11-export')
+  for (const [name, ext] of [
+    [/^PDF/, 'pdf'],
+    [/^Word/, 'docx'],
+    [/^HTML/, 'html'],
+  ] as const) {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('link', { name }).click()])
+    expect(file.suggestedFilename()).toBe(`your-model-is-a-promise-not-a-prototype.${ext}`)
+  }
   await page.getByRole('radio', { name: 'Gumroad' }).click()
   const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Download bundle/ }).click()])
   expect(download.suggestedFilename()).toBe('your-model-is-a-promise-not-a-prototype-gumroad.zip')

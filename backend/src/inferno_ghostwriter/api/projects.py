@@ -66,7 +66,17 @@ from inferno_ghostwriter.db import Idea, Persona, PersonaEvolution, Project, Pro
 from inferno_ghostwriter.evolution import change_stage, edit_rate, start_analysis
 from inferno_ghostwriter.experiments.models import Experiment, Scenario, default_scenarios
 from inferno_ghostwriter.experiments.service import rerun as rerun_experiment
-from inferno_ghostwriter.export import PLATFORMS, Platform, build_bundle, copy_html, linkedin_post, missing_alt
+from inferno_ghostwriter.export import (
+    MEDIA_TYPES,
+    PLATFORMS,
+    DocumentFormat,
+    Platform,
+    build_bundle,
+    build_document,
+    copy_html,
+    linkedin_post,
+    missing_alt,
+)
 from inferno_ghostwriter.export.paste import paste_png, paste_steps
 from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, houserules, kinds, priorities, raster
 from inferno_ghostwriter.images import aspect as shapes
@@ -1671,6 +1681,23 @@ def export_bundle(project_id: int, platform: str, session: SessionDep, services:
         log.warning("Exporting project %s with %d image(s) without alt text: %s", project_id, len(missing), ", ".join(missing))
         headers["X-Missing-Alt"] = ",".join(missing)
     return Response(data, media_type="application/zip", headers=headers)
+
+
+@router.get("/projects/{project_id}/download/{fmt}")
+def download_document(project_id: int, fmt: DocumentFormat, session: SessionDep, services: ServicesDep) -> Response:
+    """The whole article as one file: PDF, Word (also for Google Docs) or a self-contained web page."""
+    project = project_or_404(session, project_id)
+    if not project.markdown:
+        raise HTTPException(409, "Generate the post before exporting it.")
+    persona = session.get(Persona, project.persona_id)
+    name, data = build_document(
+        project,
+        project_images(session, project_id),
+        services.storage.image_dir(project_id),
+        fmt,
+        author=(persona.display_name or persona.name) if persona else "",
+    )
+    return Response(data, media_type=MEDIA_TYPES[fmt], headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.get("/projects/{project_id}/copy/{platform}", response_model=CopyHtmlOut)

@@ -11,6 +11,7 @@ from typing import Literal
 from PIL import Image, ImageStat
 
 from inferno_ghostwriter.db import Project, ProjectImage
+from inferno_ghostwriter.export.documents import article_docx, article_pdf
 from inferno_ghostwriter.export.linkedin import carousel_pdf, carousel_pptx, carousel_slides, template_post
 from inferno_ghostwriter.export.render import (
     Figure,
@@ -185,11 +186,11 @@ def build_bundle(
         md = markdown_with_images(project.markdown, figures)
         if platform == "markdown":
             md = _front_matter(title, subtitle, (project.plan or {}).get("tags", []), figures) + strip_title(md)
-            zf.writestr("post.docx", _docx(project.markdown, figures, title, subtitle))
+            zf.writestr("post.docx", article_docx(project.markdown, figures, title, subtitle, author=author))
         zf.writestr("post.md", md)
 
         if platform == "gumroad":
-            zf.writestr("post.pdf", _pdf(title, body_html(project.markdown, figures, src=lambda f: f.file_name or ""), image_dir))
+            zf.writestr("post.pdf", article_pdf(project.markdown, figures, title, author=author))
 
         if platform == "linkedin":
             zf.writestr("feed-post.txt", linkedin_post(project)[0] + "\n")
@@ -284,95 +285,3 @@ def _front_matter(title: str, subtitle: str, tags: list[str], figures: dict[str,
         lines.append(f"cover_image: images/{hero.file_name}")
     lines += ["published: false", "---", "", f"*{subtitle}*" if subtitle else "", ""]
     return "\n".join(lines)
-
-
-def _pdf(title: str, body: str, image_dir: Path) -> bytes:
-    import pymupdf
-
-    css = """
-    body { font-family: serif; font-size: 11pt; line-height: 1.5; color: #1b0c41; }
-    h1 { font-family: sans-serif; font-size: 24pt; color: #000004; }
-    h2 { font-family: sans-serif; font-size: 16pt; color: #4a0c6b; }
-    h3 { font-family: sans-serif; font-size: 13pt; color: #4a0c6b; }
-    .subtitle { color: #781c6d; font-size: 13pt; }
-    figcaption { font-family: sans-serif; font-size: 9pt; color: #5b4a6b; text-align: center; }
-    pre { font-family: monospace; font-size: 9pt; background-color: #f4effa; padding: 6pt; }
-    blockquote { color: #4a0c6b; }
-    """
-    # Images: scale to the text width.
-    body = re.sub(r'width="\d+" height="\d+"', 'width="468"', body)
-    out = io.BytesIO()
-    story = pymupdf.Story(html=f"<body>{body}</body>", user_css=css, archive=pymupdf.Archive(str(image_dir)))
-    writer = pymupdf.DocumentWriter(out)
-    mediabox = pymupdf.paper_rect("letter")
-    where = mediabox + (72, 72, -72, -72)  # noqa: RUF005 - pymupdf Rect arithmetic (margins), not tuple concat
-    more = True
-    while more:
-        device = writer.begin_page(mediabox)
-        more, _ = story.place(where)
-        story.draw(device)
-        writer.end_page()
-    writer.close()
-    data = out.getvalue()
-    with pymupdf.open(stream=data, filetype="pdf") as doc:
-        doc.set_metadata({"title": title, "creator": "Inferno Ghostwriter"})
-        return doc.tobytes()
-
-
-def _docx(markdown: str, figures: dict[str, Figure], title: str, subtitle: str) -> bytes:
-    from docx import Document
-    from docx.shared import Inches, Pt
-    from markdown_it import MarkdownIt
-
-    from inferno_ghostwriter.images import PLACEHOLDER_RE
-
-    document = Document()
-    document.add_heading(title, level=0)
-    if subtitle:
-        document.add_paragraph().add_run(subtitle).italic = True
-
-    tokens = MarkdownIt("commonmark").parse(strip_title(markdown))
-    list_stack: list[str] = []
-    quote_depth = 0
-    for i, tok in enumerate(tokens):
-        if tok.type == "blockquote_open":
-            quote_depth += 1
-        elif tok.type == "blockquote_close":
-            quote_depth -= 1
-        elif tok.type in ("bullet_list_open", "ordered_list_open"):
-            list_stack.append("List Number" if tok.type == "ordered_list_open" else "List Bullet")
-        elif tok.type in ("bullet_list_close", "ordered_list_close"):
-            list_stack.pop()
-        elif tok.type == "heading_open":
-            document.add_heading(tokens[i + 1].content, level=min(3, max(1, int(tok.tag[1]) - 1)))
-        elif tok.type == "inline" and tokens[i - 1].type == "paragraph_open":
-            content = tok.content.strip()
-            placeholder = PLACEHOLDER_RE.fullmatch(content)
-            if placeholder:
-                fig = figures.get(placeholder.group(1))
-                if fig is not None and fig.path is not None and fig.path.exists():
-                    document.add_picture(str(fig.path), width=Inches(6))
-                    if fig.full_caption:
-                        cap = document.add_paragraph()
-                        run = cap.add_run(fig.full_caption)
-                        run.italic = True
-                        run.font.size = Pt(9)
-                continue
-            style = list_stack[-1] if list_stack else ("Quote" if quote_depth else None)
-            document.add_paragraph(_plain(content), style=style)
-        elif tok.type in ("fence", "code_block"):
-            para = document.add_paragraph()
-            run = para.add_run(tok.content.rstrip("\n"))
-            run.font.name = "Consolas"
-            run.font.size = Pt(9)
-    out = io.BytesIO()
-    document.save(out)
-    return out.getvalue()
-
-
-def _plain(markdown_inline: str) -> str:
-    text = re.sub(r"\*\*(.+?)\*\*|__(.+?)__", lambda m: m.group(1) or m.group(2), markdown_inline)
-    text = re.sub(r"(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)|_(.+?)_", lambda m: m.group(1) or m.group(2), text)
-    text = re.sub(r"`([^`]+)`", r"\1", text)
-    # Word has no Markdown links; keep the URL so sources and references survive the export.
-    return re.sub(r"\[([^\]]+)\]\(([^)\s]+)\)", r"\1 (\2)", text)

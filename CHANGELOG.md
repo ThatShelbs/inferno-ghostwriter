@@ -19,6 +19,7 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Added
 
+- **Download the article as PDF, Word or HTML.** The export dialog now starts with three one-click files that work whatever the platform: a PDF with page numbers, bookmarks and links, a Word document (which Google Docs opens) and a self-contained web page. The platform copy-and-paste options and bundles are unchanged. See `docs/exporting.md#one-file-pdf-word-or-html`.
 - **Body images with far more range.** In-body images are now the picture each passage actually needs:
   - **Roundup posts** ("Top 10 data visualizations", "7 bar chart types") are spotted from the brief and get one image per example, each the exact chart or diagram the text names, plus the opening and closing images. They are Real-data charts with code when *Run example code* is on, Illustrative charts otherwise. The post says how many images it gets and why.
   - **The exact form wins.** When the text names a visual ("a lollipop chart", "a Sankey diagram"), every idea for that image is that form, and the judge checks it.
