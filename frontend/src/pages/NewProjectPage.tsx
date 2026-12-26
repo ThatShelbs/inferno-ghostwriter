@@ -170,7 +170,7 @@ export function NewProjectPage() {
                 </Button>
               </div>
               <p className="text-sm text-muted">
-                The prompt above is sent as written, once per scenario, to Claude Opus 5.5 with one added line naming the library. The post prints each prompt
+                The prompt above is sent as written, once per scenario, to Claude Opus 5.6 with one added line naming the library. The post prints each prompt
                 and the full code that came back, with its measured line and character counts, and the chart that code draws.
               </p>
               <div className="flex flex-wrap gap-3">

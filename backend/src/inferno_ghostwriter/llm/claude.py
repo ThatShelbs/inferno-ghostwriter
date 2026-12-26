@@ -13,7 +13,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 import anthropic
-from anthropic import AsyncAnthropic
+from anthropic import AsyncAnthropic, transform_schema
+from pydantic import ValidationError
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.llm.base import (
@@ -34,6 +35,8 @@ log = logging.getLogger(__name__)
 # Server-side refusal fallbacks ("default" routing by refusal category).
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
 WEB_SEARCH_TOOL = "web_search_20260209"
+# Claude 5.6 ends a reply this way (HTTP 200) when it never matched the schema; the reply must be thrown away.
+SCHEMA_FAILED = "schema_enforcement_failed"
 
 
 class ClaudeLLM:
@@ -82,27 +85,32 @@ class ClaudeLLM:
                 {"type": "text", "text": prompt},
             ]
 
+        # The schema goes in as plain JSON Schema and the reply is parsed below, not by the SDK's stream helper: the helper
+        # parses before the stop reason arrives, so a reply that was cut short would surface as a bare JSON error.
+        request = self._common(system, effort, max_tokens, model)
+        request["output_config"]["format"] = {"type": "json_schema", "schema": transform_schema(schema)}
+
         async with self._warm(system, model) as warm:
 
             async def attempt() -> Any:
                 # Streamed even though nothing reads the deltas: the SDK refuses non-streaming
                 # requests whose max_tokens could take longer than 10 minutes.
                 async with client.beta.messages.stream(
-                    **self._common(system, effort, max_tokens, model),
+                    **request,
                     messages=[{"role": "user", "content": content}],
-                    output_format=schema,
                 ) as stream:
                     async for _ in stream:
                         warm.started()
                     return await stream.get_final_message()
 
             response = await _with_retries(task, attempt)
-        self._check(response, task)
+            if response.stop_reason == SCHEMA_FAILED:
+                self._record(response, usage)  # it is billed too
+                log.warning("%s did not match its schema; asking once more", task)
+                response = await _with_retries(task, attempt)
         self._record(response, usage)
-        parsed = response.parsed_output
-        if parsed is None:
-            raise LLMError(f"Claude returned no structured result for {task}.")
-        return parsed  # type: ignore[return-value]
+        self._check(response, task)
+        return _parse_structured(response, schema, task)
 
     async def text(
         self,
@@ -240,6 +248,19 @@ class ClaudeLLM:
                 "requests": 1,
             }
         )
+
+
+def _parse_structured(response: Any, schema: type[T], task: str) -> T:
+    """The reply's JSON as ``schema``, or an :class:`LLMError` that says why there is none."""
+    texts = [block.text for block in response.content if block.type == "text"]
+    if response.stop_reason == SCHEMA_FAILED or not texts:
+        raise LLMError(f"Claude returned no structured result for {task}. Try again.")
+    try:
+        return schema.model_validate_json(texts[-1])
+    except ValidationError as exc:
+        if response.stop_reason == "max_tokens":
+            raise LLMError(f"Claude's {task} result was cut off at the length limit. Try again.") from exc
+        raise LLMError(f"Claude's {task} result did not match the expected shape: {exc.errors()[0]['msg']}") from exc
 
 
 _RETRY_DELAYS = (2.0, 6.0, 15.0)

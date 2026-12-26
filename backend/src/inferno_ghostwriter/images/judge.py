@@ -52,7 +52,7 @@ from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
 
-MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+MODELS = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
 
 CRUDE_FIGURES = (
     "A crude or stiff person or animal (a circle head on a blob body, stick limbs, dot eyes, a mannequin pose) makes any "

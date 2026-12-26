@@ -13,7 +13,7 @@ For each held-out post the author really wrote:
 A judge accuracy near 50% means the generated posts are indistinguishable.
 
 This calls the real Claude API and costs money (roughly $1-2 per held-out post with
-Claude Opus 5.5). Run from backend/:
+Claude Opus 5.6). Run from backend/:
 
     uv run python evals/voice_fidelity.py --persona "Shelby" --holdout 3 --yes
     uv run python evals/voice_fidelity.py --demo --yes      # wiring check, no API calls

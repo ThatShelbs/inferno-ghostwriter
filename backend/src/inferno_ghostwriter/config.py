@@ -174,7 +174,7 @@ class Settings(BaseSettings):
 
     # Claude
     claude_connection: Connection = "api"
-    model: str = "claude-opus-5-5"
+    model: str = "claude-opus-5-6"
     use_fallbacks: bool = True
     secondary: SecondarySettings = Field(default_factory=SecondarySettings)
     effort_analyze: Effort = "low"

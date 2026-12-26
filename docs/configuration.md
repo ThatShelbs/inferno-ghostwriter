@@ -9,7 +9,7 @@ Inferno Ghostwriter works with zero configuration. Most settings live in the app
 | Claude connection: Anthropic API or your Claude subscription | Settings → Claude | Anthropic API |
 | Claude sign-in or API key | Settings → Claude | none |
 | Optional subscription connections and routing | Settings → Optional models | Claude for every stage, additional uses off |
-| Model | Settings → Advanced | `claude-opus-5-5` |
+| Model | Settings → Advanced | `claude-opus-5-6` |
 | Voice editing passes | Settings → Advanced | 1 |
 | Refusal fallback | Settings → Advanced | on |
 | Run example code (draw Real-data charts by running the Python example above them) | Settings → Advanced | off |
@@ -34,7 +34,7 @@ Inferno Ghostwriter works with zero configuration. Most settings live in the app
 | `INFERNO_GHOSTWRITER_PORT` | Port for the local app | `8732` |
 | `INFERNO_GHOSTWRITER_SEED_SAMPLES_DIR` | Folder offered for one-click import of your writing | `./my_writing_examples` |
 | `INFERNO_GHOSTWRITER_CLAUDE_CONNECTION` | `api` (Console credits) or `subscription` (your Pro/Max plan through Claude Code) | `api` |
-| `INFERNO_GHOSTWRITER_MODEL` | Claude model | `claude-opus-5-5` |
+| `INFERNO_GHOSTWRITER_MODEL` | Claude model | `claude-opus-5-6` |
 | `INFERNO_GHOSTWRITER_USE_FALLBACKS` | Server-side refusal fallback | `true` |
 | `INFERNO_GHOSTWRITER_REVISION_PASSES` | Editing passes per post | `1` |
 | `INFERNO_GHOSTWRITER_EFFORT_*` | Effort per task: `ANALYZE`, `RESEARCH`, `SYNTHESIZE`, `PLAN`, `DRAFT`, `CRITIQUE`, `IMAGES`, `MEME_IDEAS`, `OPENING_IDEAS`, `IMAGE_IMPROVE`, `DETECT`, `INSIGHTS`, `REFERENCES`, `EVOLVE`, `IDEA_RESEARCH`, `IDEA_IDEAS`, `IDEA_RANK` | see `config.py` |
@@ -84,7 +84,7 @@ How it works: Anthropic does not let third-party apps sign in with a Claude.ai a
 
 Setup:
 
-1. [Install Claude Code](https://code.claude.com/docs/en/setup) and keep it current (`claude update`). New models need recent versions; for example, Claude Opus 5.5 needs Claude Code 2.1.280 or newer.
+1. [Install Claude Code](https://code.claude.com/docs/en/setup) and keep it current (`claude update`). New models need recent versions; for example, Anthropic asks for Claude Code 2.1.354 or newer with Claude Opus 5.6 and Sonnet 5.6.
 2. In Settings, choose **Claude subscription**, then **Sign in with Claude** if you are not signed in. This runs Claude Code's own `claude auth login` in your browser. Pick your Claude account, not Console.
 3. Click **Test connection**. It shows your plan (for example "Claude Pro plan") without using any of your limits.
 

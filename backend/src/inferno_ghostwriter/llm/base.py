@@ -106,7 +106,7 @@ class LLM(Protocol):
         on_reset: OnReset | None = None,
         model: str | None = None,
     ) -> str:
-        """``model`` runs this one call on a named Claude model (an experiment pins Opus 5.5); None uses the configured one."""
+        """``model`` runs this one call on a named Claude model (an experiment pins Opus 5.6); None uses the configured one."""
         ...
 
     async def research(
