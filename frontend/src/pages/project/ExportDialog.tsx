@@ -1,4 +1,4 @@
-import { Check, ClipboardCopy, Download, Images, RefreshCw, Sparkles } from 'lucide-react'
+import { Check, ClipboardCopy, Download, FileCode, FileText, FileType, Images, RefreshCw, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 
@@ -37,6 +37,13 @@ const PLATFORMS = [
   { id: 'gumroad', name: 'Gumroad', tip: 'The zip includes a print-ready PDF plus an HTML version and a cover image.' },
   { id: 'markdown', name: 'Markdown', tip: 'Front matter for dev.to, Hashnode, Ghost or a static site, plus a Word version.' },
   { id: 'kit', name: 'GitHub kit', tip: '' },
+] as const
+
+/** The whole article as one file, whatever the platform (`GET /api/projects/{id}/download/{fmt}`). */
+const FILES = [
+  { id: 'pdf', name: 'PDF', hint: 'Ready to print or send', Icon: FileText },
+  { id: 'docx', name: 'Word', hint: 'Opens in Google Docs too', Icon: FileType },
+  { id: 'html', name: 'HTML', hint: 'One web page, images inside', Icon: FileCode },
 ] as const
 
 const COPYABLE = new Set(['medium', 'substack', 'linkedin', 'x'])
@@ -157,6 +164,28 @@ export function ExportDialog({
     <>
       <Dialog open={open} onClose={onClose} title="Export your post" wide={platform === 'linkedin' || platform === 'kit'}>
         <div className="space-y-5">
+          <section aria-labelledby="export-files" className="space-y-2">
+            <h3 id="export-files" className="text-sm font-semibold">
+              Download the article
+            </h3>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {FILES.map(({ id, name, hint, Icon }) => (
+                <a
+                  key={id}
+                  href={`/api/projects/${projectId}/download/${id}`}
+                  download
+                  className="flex items-start gap-2 rounded-xl border border-line px-4 py-3 hover:bg-surface-2"
+                >
+                  <Icon className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+                  <span>
+                    <span className="block font-semibold">{name}</span>
+                    <span className="block text-xs text-muted">{hint}</span>
+                  </span>
+                </a>
+              ))}
+            </div>
+          </section>
+          <h3 className="text-sm font-semibold">Publish on a platform</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Platform">
             {PLATFORMS.map((p) => (
               <button

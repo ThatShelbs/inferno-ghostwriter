@@ -188,6 +188,13 @@ def test_full_post_flow(client: TestClient, sample_docx: bytes, fake_llm: FakeLL
         assert expected <= names, (platform, names)
         assert sum(n.startswith("images/") for n in names) == 4
 
+    # The article as one file, whatever the platform.
+    for fmt, magic in {"pdf": b"%PDF", "docx": b"PK", "html": b"<!doctype html>"}.items():
+        response = client.get(f"/api/projects/{project_id}/download/{fmt}")
+        assert response.status_code == 200 and response.content.startswith(magic), fmt
+        assert response.headers["content-disposition"] == f'attachment; filename="stop-baking-pies.{fmt}"'
+    assert client.get(f"/api/projects/{project_id}/download/exe").status_code == 422
+
     # Medium: title then the subtitle as a small heading (Medium's subtitle), and a marker line for each picture (Medium
     # drops pasted pictures and leaves their captions as body text); the paste helper hands out pictures and captions.
     medium = client.get(f"/api/projects/{project_id}/copy/medium").json()["html"]

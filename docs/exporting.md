@@ -1,6 +1,6 @@
 # Exporting
 
-Open a post and click **Export**. Each platform gives you a zip bundle; Medium, Substack, LinkedIn and X also offer **Copy**, which puts the post on your clipboard as rich HTML, ready to paste into the platform's editor. Substack, LinkedIn and X get the images embedded; Medium gets a marker line where each image goes, and the [paste helper](#medium-copy-then-paste-the-images) hands you the images one by one.
+Open a post and click **Export**. **Download the article** gives you the whole post as [one file](#one-file-pdf-word-or-html) (PDF, Word or HTML); **Publish on a platform** shapes it for where it is going. Each platform gives you a zip bundle; Medium, Substack, LinkedIn and X also offer **Copy**, which puts the post on your clipboard as rich HTML, ready to paste into the platform's editor. Substack, LinkedIn and X get the images embedded; Medium gets a marker line where each image goes, and the [paste helper](#medium-copy-then-paste-the-images) hands you the images one by one.
 
 `thumbnail.png` is cut from the post's opening image at each platform's size: a centre crop, which every opening style is laid out to survive (everything that matters sits in the middle 5:2 band). An opening meme is padded instead of cropped, with the meme's own edge colour, so no caption is cut off. See [Opening images](images.md#opening-images).
 
@@ -16,6 +16,18 @@ Open a post and click **Export**. Each platform gives you a zip bundle; Medium, 
 Captions follow the "caption; credit" style under every image in all formats.
 
 Images in the clipboard copy are shrunk to at most 1400 px wide (PNG or JPEG, whichever is smaller), because editors re-upload every pasted image and fail on large ones. The zip keeps the full-size originals. If a pasted image still does not come through, use **Images one by one** (the paste helper) or drag it in from the bundle's `images/` folder.
+
+## One file: PDF, Word or HTML
+
+The three buttons at the top of the export dialog work for every post, whatever its platform. Each file has the title, subtitle, every image with its caption and credit, and working links.
+
+| File | What you get |
+| --- | --- |
+| **PDF** | US Letter pages with page numbers, bookmarks for the sections and clickable links. Headings stay with the text they introduce, and images are never cut by a page break. |
+| **Word** (`.docx`) | Real Word headings, lists, tables, quotes, captions and links, so the navigation pane and styles work, and images carry their alt text. For **Google Docs**, upload it to Drive and open it with Docs. |
+| **HTML** | One self-contained web page with the images inside it, which opens in any browser and prints cleanly. |
+
+Images are shrunk to at most 1400 px wide to keep the files easy to send; a platform bundle has the full-size originals. The code is in `export/documents.py` (`GET /api/projects/{id}/download/{pdf|docx|html}`), and the Gumroad PDF and the Markdown bundle's Word file come from the same writers.
 
 ## Medium: copy, then paste the images
 

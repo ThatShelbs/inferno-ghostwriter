@@ -53,7 +53,7 @@ flowchart TB
 | `idealab/` | Idea Lab: the source catalog (`catalog.json`, `sources.py`), feed collectors (`collect.py`), web search scouts and the trend digest (`research.py`), the portfolio snapshot (`portfolio.py`), idea writing, duplicate removal and ranking (`ideate.py`), and the jobs (`service.py`; see [Idea Lab](idea-lab.md)). |
 | `authenticity/` | AI-generation detection: a scan calibrated to the author's own samples plus a Claude judge, combined into a 0-100 "reads as human" score. |
 | `images/` | Image design by Claude (SVG and Vega-Lite), Real-data charts made by running the post's own example code (`images/handson.py`, `sandbox.py`; opt-in), sanitizing renderers, placeholders, credits, redraw history. Every image runs one room (pitch, draw candidates, judge, refine, keep finalists): `images/opening/`, `images/memes/` (formats, the scene bible, the composer that lays out code-drawn jokes, bundled fonts), `images/body.py`; shared pieces in `images/judge.py`, `images/story.py`, `images/diagrams/`, `images/art/`, `images/references.py`. See [images.md](images.md). |
-| `export/` | HTML/Markdown rendering and platform bundles, including the LinkedIn carousel (PDF + PPTX) and the X Article teaser post. |
+| `export/` | HTML/Markdown rendering and platform bundles, including the LinkedIn carousel (PDF + PPTX) and the X Article teaser post, and the article as one PDF, Word or HTML file (`documents.py`). |
 | `prompts/` | All prompts as Markdown templates. |
 | `demo.py` | Fake Claude used by tests and `--demo`. |
 | `example.py`, `sample_content/` | The offline "Sample Author" example persona and the bundled sample posts that let a first run work with no files (see below). |
