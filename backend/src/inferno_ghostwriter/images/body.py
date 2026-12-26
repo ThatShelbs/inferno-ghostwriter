@@ -14,7 +14,7 @@ are spread across kinds and templates (``spread``), a code-drawn diagram is also
 draw from the same fill (``BodyRoom.with_layouts``, no model call), and the judge scores every candidate on whether
 it delivers the claim.
 
-Every call sends the room's system prompt with the static menus (diagram templates, figure library) and the post's
+Every call sends the room's system prompt with the static menus (diagram templates, chart recipes, slide icons) and the post's
 cached block (``story.post_block``); only the slot's own text goes in the prompt.
 
 The pitches live in ``ProjectImage.ideas`` so the ideas board, Redraw and picking an idea need no new pitching call.
@@ -52,8 +52,6 @@ from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, layout_n
 from inferno_ghostwriter.images.diagrams import menu as diagram_menu
 from inferno_ghostwriter.images.diagrams import variants as diagram_layouts
 from inferno_ghostwriter.images.diagrams.origin import VALUE_LISTS
-from inferno_ghostwriter.images.figures import FigureColors, catalog_text
-from inferno_ghostwriter.images.figures import inject as inject_figures
 from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.kinds import BODY_KINDS, KINDS
 from inferno_ghostwriter.images.lint import lint
@@ -83,7 +81,6 @@ PITCHES = 4
 RESCUE_TRIES = 2
 DIAGRAM = "claude-diagram"
 SLIDE = slides.PROVIDER
-FIGURES_LINE = "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
 
 
 class BodyIdea(BaseModel):
@@ -92,7 +89,6 @@ class BodyIdea(BaseModel):
     concept: str = Field(description="What the picture shows, concretely enough to draw: layout, elements, labels, data.")
     reader_takeaway: str = Field(description="At a glance a reader sees ___ and understands ___.")
     anchor: str = Field("", description="5-15 words copied exactly from the post that this image serves.")
-    figures: str = Field("none", description="'none', or 'simple' for a few simple flat figures where a person helps the idea.")
     template: str = Field(
         "",
         description="For a diagram: a template id from the list (code draws it cleanly). For a diagram, icon or chart: "
@@ -317,8 +313,6 @@ def concept_text(idea: dict[str, Any]) -> str:
     parts = [f"Draw it as: {idea.get('kind')}", f"Idea: {idea.get('concept')}", f"Reader takeaway: {idea.get('reader_takeaway')}"]
     if is_slide(str(idea.get("template") or "")):
         parts.append("Built as: one presentation slide (few words, one focus, lots of air)")
-    if idea.get("figures") == "simple":
-        parts.append("Use a few simple flat figures (round heads, soft rounded bodies, dot eyes, no real likenesses).")
     return "\n".join(p for p in parts if not p.endswith(": None"))
 
 
@@ -413,8 +407,6 @@ class BodyRoom:
                 + diagram_menu()
                 + "\n\n## Chart recipes (code builds these polished from your rows; any other chart is designed freely)\n"
                 + charts.menu()
-                + "\n\n## Figure library\n"
-                + catalog_text()
                 + "\n\n"
                 + render("image_slide_system", icons=slides.icon_menu()),
                 cache=True,
@@ -842,9 +834,9 @@ class BodyRoom:
         idea = idea or {}
         concept = str(idea.get("concept") or ctx.brief)
         direction = str(idea.get("art_direction") or "")
-        characters = idea.get("figures") == "simple" or casting.mentions_character(f"{concept} {direction}")
+        characters = casting.mentions_character(f"{concept} {direction}")
         look = raster.look_for("icon" if ctx.kind == "icon" else "illustration", characters=characters)
-        ask = casting.requested_kind(cast=ctx.cast, note=ctx.note, painted=True, edits=ctx.edits)
+        ask = casting.requested_kind(cast=ctx.cast, note=ctx.note, edits=ctx.edits)
         kind = casting.paint_kind(self.paint_seed(ctx), ask)
         what = "An icon" if ctx.kind == "icon" else "An in-body illustration"
         subject = [f"{what} for the blog post '{ctx.title}'. Its job: {ctx.purpose}", f"The picture: {concept}"]
@@ -916,7 +908,7 @@ class BodyRoom:
         text, shown = raster.change_request(base, note=instruction, current=current, library=library, kept=kept)
         painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
         if painted is None:
-            raise ImageProviderError("GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let Claude draw it.")
+            raise ImageProviderError(raster.failed("ChatGPT paints this picture", "Try again, or Redraw to let code draw the idea."))
         png, width, height = painted
         # The stored brief stays the original: an edit changes the picture, not what it is of.
         keep = {k: stored[k] for k in ("look", "cast", "seed") if k in stored}
@@ -998,8 +990,6 @@ class BodyRoom:
             builds_on=ctx.builds_on,
             context=ctx.context,
         )
-        if ((idea or {}).get("figures") == "simple" or kind == "illustration") and not houserules.freeform():
-            prompt += FIGURES_LINE
         if ctx.reference is not None:
             prompt += (
                 "\nThe author attached the image shown as a style reference: match its look (layout style, color use, "
@@ -1482,7 +1472,6 @@ class BodyRoom:
                 if report.problems and not last:
                     raise ImageProviderError("\n".join(report.problems))
                 made.svg = report.svg
-            made.svg = inject_figures(made.svg, FigureColors.from_scheme(scheme) if scheme is not None else None)
             return svg_to_png(made.svg, width=RENDER_WIDTH.get(kind, 1600))
 
         svg, (png, w, h) = await design(

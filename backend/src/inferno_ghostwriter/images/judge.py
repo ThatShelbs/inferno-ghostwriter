@@ -54,6 +54,10 @@ log = logging.getLogger(__name__)
 
 MODELS = {"opus": "claude-opus-5-6", "sonnet": "claude-sonnet-5-6", "haiku": "claude-haiku-5-5"}
 
+CRUDE_FIGURES = (
+    "A crude or stiff person or animal (a circle head on a blob body, stick limbs, dot eyes, a mannequin pose) makes any "
+    "picture look amateur: score it 3 or lower and ask in `fix` for the scene without it."
+)
 # What a strong picture of each kind does, beyond the general bar; ``judge_sheet`` adds the lines for the kinds it is
 # shown (opening style ids and in-body kinds share this table).
 KIND_CRITERIA: dict[str, str] = {
@@ -72,10 +76,11 @@ KIND_CRITERIA: dict[str, str] = {
         "strength. A pretty texture with no focus scores low; so does a drawn object, a character, an icon or clip art."
     ),
     "chart": "Charts: one message readable in three seconds, the key series or bar emphasized, honest axes, no chartjunk.",
-    "editorial": "Visual metaphors: one physical scene that acts out the post's mechanism, one focal point, no headline text.",
+    "editorial": "Visual metaphors: one physical scene that acts out the post's mechanism, one focal point, no headline text. "
+    + CRUDE_FIGURES,
     "illustration": (
         "Illustrations: one clear subject that adds to the paragraph, not decoration; no clutter around it. Up to four "
-        "short callouts that name what the reader is looking at help; a paragraph of text in the picture does not."
+        "short callouts that name what the reader is looking at help; a paragraph of text in the picture does not. " + CRUDE_FIGURES
     ),
     "meme": "Memes: reads instantly as its format, the punchline legible at a glance, about this post, actually funny.",
     "icon": "Icons: one bold subject readable at 64 px, a consistent stroke and fill, no tiny detail, no letters.",

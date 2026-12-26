@@ -6,6 +6,13 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Changed
 
+- **No more code-drawn characters.** People and creatures are now painted by ChatGPT or not shown at all. The figure library, the code stagings of famous memes and their drawn cast are gone.
+  - Famous memes, comics and caption memes are always painted. Code still draws the jokes it does well: charts, chats, terminal sessions, labels and maps. Without ChatGPT the meme room pitches only those.
+  - Opening and in-body pictures drawn by code show objects, systems and data. Asking one for a person or an animal has ChatGPT paint it from the picture on show.
+  - Memes drawn by earlier versions keep their words; Redraw, Edit and *Words* have them painted.
+- **ChatGPT paints first, every time.** The painting shares default to 100% (a saved earlier default moves; a share you chose stays), painted opening styles are built right after the best idea, a quick painting failure is tried again, a ChatGPT usage limit is noticed so the next pictures are pitched for code instead of failing, and a misspelled meme is always lettered again.
+- **A painting that fails says so.** The card shows why code drew the picture instead, with a **Paint it now** button. A meme you asked for by name, a redraw or an edit that cannot be painted keeps the picture on show and gives the reason.
+- **A redraw never recasts a picture at random.** The cast changes only when you pin it or ask for it.
 - **Claude Opus 5.6 is the default model**, for writing, the image judge and library bake-offs, and Settings → Advanced offers Claude Sonnet 5.6. Prices are the same as 5.5. A model you saved in Settings is kept, and Opus 5.5 and Sonnet 5.5 stay in the menu. On the Claude API, Opus 5.6 requires 30-day data retention: accounts under zero data retention should pick Opus 5.5 or Sonnet 5.6. On a Claude subscription, keep Claude Code current with `claude update`.
 - **Clearer errors when a structured answer is unusable.** With an API connection, an answer that never matched its format is discarded and asked for once more, and one that was cut short or declined says so instead of showing a JSON error.
 - **Template diagrams and slide layouts work on a Claude subscription.** Their answer formats were refused by Claude Code (a keyword it does not know) or too long for a Windows command line, so those pictures could not be designed over that connection.

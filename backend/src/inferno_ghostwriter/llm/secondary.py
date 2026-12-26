@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import platform
 import shutil
@@ -22,10 +23,19 @@ from pydantic import BaseModel, ValidationError
 from inferno_ghostwriter.config import SecondaryProvider
 from inferno_ghostwriter.llm.base import LLMError, LLMImagesUnsupportedError, LLMRefusalError, SystemBlock, T, UsageSink
 
+log = logging.getLogger(__name__)
+
 MODEL_IDS: dict[SecondaryProvider, str] = {"codex": "gpt-6.2-sol", "gemini": "gemini-4-argon-medium"}
 LABELS: dict[SecondaryProvider, str] = {"codex": "GPT-6.2 Sol (Medium)", "gemini": "Gemini 4 Argon (Medium)"}
 # How long a "signed in" answer from `codex login status` is trusted before asking again.
 SIGNED_IN_TTL = 600.0
+# How long painting rests after a usage limit: the pictures made meanwhile are pitched for code from the start, instead
+# of being pitched as paintings that cannot be made. Short, because nobody says when the limit clears.
+QUOTA_PAUSE = 300.0
+# How long one sign-in check may take, and how often it is tried when the CLI gives no clear answer (it is slow to
+# start on a busy machine). Too short a wait here once read as "signed out", and code drew what GPT should have painted.
+STATUS_TIMEOUT = 20.0
+STATUS_TRIES = 2
 INSTALL_URLS: dict[SecondaryProvider, str] = {
     "codex": "https://developers.openai.com/codex/cli",
     "gemini": "https://antigravity.google/docs/cli-getting-started",
@@ -54,6 +64,18 @@ _ENV = {
 }
 _AGENT = "inferno-ghostwriter-text"
 _CODEX_CHATGPT = 'forced_login_method="chatgpt"'
+
+
+class LLMSignInError(LLMError):
+    """An optional model is not signed in."""
+
+
+class LLMQuotaError(LLMError):
+    """An optional model reached its own usage limit (not Claude's: nothing falls back because of it)."""
+
+
+class LLMTimeoutError(LLMError):
+    """An optional model took longer than it was given."""
 
 
 class _Probe(BaseModel):
@@ -166,10 +188,19 @@ class SecondaryCLI:
         self._slots = asyncio.Semaphore(3)
         # When `codex login status` last said yes (a check spawns a process; one per call added up).
         self._signed_in_at = 0.0
+        # The last clear answer, kept when a later check gets none.
+        self._last_answer = False
+        self._checking = asyncio.Lock()
+        self._paused_until = 0.0
 
     @property
     def command(self) -> list[str] | None:
         return self._command or (_cli(self.provider) if self._discover else None)
+
+    @property
+    def paint_paused(self) -> bool:
+        """Whether a painting hit this model's usage limit in the last ``QUOTA_PAUSE`` seconds."""
+        return time.monotonic() < self._paused_until
 
     @property
     def signing_in(self) -> bool:
@@ -182,7 +213,7 @@ class SecondaryCLI:
         if self.signing_in:
             return
         self.verified = False
-        self._signed_in_at = 0.0
+        self._signed_in_at, self._last_answer = 0.0, False
         args = ["login", "-c", _CODEX_CHATGPT] if self.provider == "codex" else ["acp", "--login"]
         terminal = self.provider == "gemini"
         if terminal and os.name != "nt":
@@ -201,7 +232,11 @@ class SecondaryCLI:
             raise LLMError(f"Could not start {self.label} sign-in.") from exc
 
     async def signed_in(self, *, fresh: bool = False) -> bool:
-        """Whether this model can be used now. A yes from Codex is trusted for ``SIGNED_IN_TTL`` seconds."""
+        """Whether this model can be used now. A yes from Codex is trusted for ``SIGNED_IN_TTL`` seconds.
+
+        Only a clear answer changes it: a check that times out or fails to start is tried again, and when there is
+        still no answer the last clear one stands (a slow process is not a sign-out). Callers that ask at the same
+        time share one check."""
         if self.provider == "gemini":
             return self.verified
         command = self.command
@@ -209,13 +244,30 @@ class SecondaryCLI:
             return False
         if not fresh and time.monotonic() - self._signed_in_at < SIGNED_IN_TTL:
             return True
-        try:
-            status, out, err = await self._run([*command, "login", "status"], cwd=Path.home(), timeout=8)
-        except LLMError:
-            return False
-        ok = status == 0 and "logged in using chatgpt" in (out + err).decode(errors="replace").lower()
-        self._signed_in_at = time.monotonic() if ok else 0.0
-        return ok
+        async with self._checking:
+            if not fresh and time.monotonic() - self._signed_in_at < SIGNED_IN_TTL:
+                return True
+            answer = await self._login_status(command)
+            if answer is None:
+                log.warning("The sign-in check for %s gave no clear answer; keeping the last one.", self.label)
+                return self._last_answer
+            self._last_answer = answer
+            self._signed_in_at = time.monotonic() if answer else 0.0
+            return answer
+
+    async def _login_status(self, command: list[str]) -> bool | None:
+        """``codex login status`` as yes, no, or None when the CLI gave no clear answer."""
+        for _ in range(STATUS_TRIES):
+            try:
+                status, out, err = await self._run([*command, "login", "status"], cwd=Path.home(), timeout=STATUS_TIMEOUT)
+            except LLMError:
+                continue
+            said = (out + err).decode(errors="replace").lower()
+            if status == 0 and "logged in using chatgpt" in said:
+                return True
+            if "logged in" in said:  # "Not logged in", or signed in some other way (an API key)
+                return False
+        return None
 
     async def test(self) -> None:
         self.verified = False
@@ -277,15 +329,22 @@ class SecondaryCLI:
         request = paint_request(prompt)
         async with self._slots:
             if not await self.signed_in():
-                raise LLMError("Sign in to Codex with ChatGPT in Settings before using GPT image generation.")
+                raise LLMSignInError("Sign in to Codex with ChatGPT in Settings before using GPT image generation.")
             with tempfile.TemporaryDirectory(prefix="inferno-secondary-") as tmp:
-                _, counters, thread = await self._codex(command, Path(tmp), request, None, images, timeout, paint=True, effort=PAINT_EFFORT)
+                try:
+                    _, counters, thread = await self._codex(
+                        command, Path(tmp), request, None, images, timeout, paint=True, effort=PAINT_EFFORT
+                    )
+                except LLMQuotaError:
+                    self._paused_until = time.monotonic() + QUOTA_PAUSE
+                    raise
+        self._paused_until = 0.0
         if usage and counters:
             usage({key: counters[key] for key in ("input_tokens", "output_tokens", "cache_read_input_tokens") if key in counters})
         folder = _codex_home() / "generated_images" / thread if thread else None
         found = sorted(folder.glob("*.png"), key=lambda p: p.stat().st_mtime) if folder and folder.is_dir() else []
         if not found or folder is None:
-            raise LLMError(f"{self.label} did not return a picture.")
+            raise LLMRefusalError(None, "It did not return a picture.", provider=self.label)
         png = found[-1].read_bytes()
         shutil.rmtree(folder, ignore_errors=True)  # the app keeps its own copy; leave nothing behind in ~/.codex
         return png
@@ -441,11 +500,12 @@ class SecondaryCLI:
         detail = (stdout + stderr).decode(errors="replace").lower()
         if "authentication required" in detail or "not logged in" in detail or "unauthorized" in detail:
             self.verified = False
-            raise LLMError(f"Sign in to {self.label} again in Settings.")
+            self._signed_in_at, self._last_answer = 0.0, False
+            raise LLMSignInError(f"Sign in to {self.label} again in Settings.")
         if "refusal" in detail:
             raise LLMRefusalError(None, provider=self.label)
         if "rate limit" in detail or "quota" in detail or "usage limit" in detail:
-            raise LLMError(f"{self.label} reached its usage limit.")
+            raise LLMQuotaError(f"{self.label} reached its usage limit.")
         raise LLMError(f"{self.label} could not complete the request. Check sign-in and model access in Settings.")
 
     @staticmethod
@@ -476,7 +536,7 @@ class SecondaryCLI:
             await worker
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            raise LLMError(f"{self.label} timed out.") from exc
+            raise LLMTimeoutError(f"{self.label} timed out.") from exc
         return process.returncode or 0, out, err
 
 

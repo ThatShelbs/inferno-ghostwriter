@@ -14,7 +14,7 @@ from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.db import Persona
 from inferno_ghostwriter.demo import DEMO_OPENING_RESEARCH, DEMO_SOURCE_URL, DRAFT, FakeLLM, opening_build_payload
 from inferno_ghostwriter.export.bundle import _thumbnail
-from inferno_ghostwriter.images import ImageProviderError
+from inferno_ghostwriter.images import ImageProviderError, houserules, raster
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker
 from inferno_ghostwriter.images.memes.generate import position_guide
 from inferno_ghostwriter.images.opening import facts
@@ -265,35 +265,49 @@ class NoEyesLLM(FakeLLM):
         return await super().structured(task=task, schema=schema, **kwargs)
 
 
-async def test_a_visual_metaphor_is_claude_svg_with_library_figures_in_a_house_scheme() -> None:
-    from inferno_ghostwriter.images.specs import SvgSpec
-
-    class FigureLLM(FakeLLM):
-        """Draws the metaphor with one library figure, as Claude does when a person helps the idea."""
-
-        async def structured(self, *, task: str, schema: type[BaseModel], **kwargs: Any) -> Any:
-            result = await super().structured(task=task, schema=schema, **kwargs)
-            if schema is SvgSpec and task == "opening editorial drawing":
-                svg = result.svg.replace("</svg>", '<use href="#fig-bean-pointing" x="100" y="300" width="160" height="300"/></svg>')
-                return result.model_copy(update={"svg": svg})
-            return result
-
-    llm = FigureLLM()
+async def test_a_drawn_metaphor_shows_objects_never_people_in_a_house_scheme() -> None:
+    llm = FakeLLM()
     room = OpeningRoom(llm, Settings(), MemeMaker(llm, Settings()))
     result = await room.make("", context(), ART, style="editorial")
     state = load_state(result.spec)
     assert state and state["style"] == "editorial" and result.provider == "claude-svg"
     assert state["scheme"].split(":")[0] in ("inferno", "magma", "viridis")
     call = next(c for c in llm.calls if c["task"] == "opening editorial drawing")
-    # The figure library is in the cached system prompt; the prompt points to it.
-    assert "fig-<style>-<pose>" in call["system"][0].text and "never draw people or characters yourself" in call["system"][0].text
-    assert "figure library in the system prompt" in call["prompt"]
-    # The figure's symbol is added after the lint, so the drawing renders whole.
-    assert '<symbol id="fig-bean-pointing"' in state["svg"]
+    assert "never shows people" in call["system"][0].text and "figure library" not in call["system"][0].text + call["prompt"]
+    # The pitching room was told the same, so no idea depends on a person.
+    assert "No people" in next(c for c in llm.calls if c["task"] == "opening ideas")["prompt"]
     with Image.open(io.BytesIO(result.png)) as img:
         assert img.size == (1600, 900)
-    edited = await room.edit(result.spec, "Make the figure point left", context(), ART)
+    edited = await room.edit(result.spec, "Make the bars taller", context(), ART)
     assert "The current SVG to edit" in llm.calls[-1]["prompt"] and load_state(edited.spec)
+
+
+async def test_asking_a_drawn_opener_for_a_person_has_it_painted_from_the_picture_on_show() -> None:
+    llm = FakeLLM()
+    room = OpeningRoom(llm, Settings(), MemeMaker(llm, Settings()))
+    drawn = await room.make("", context(), ART, style="editorial")
+    llm.painter = True
+    edited = await room.edit(drawn.spec, "Add a person looking up at it", context(), ART, current=drawn.png)
+    assert edited.provider == "gpt-image" and llm.calls[-1]["images"] == 1 and "Add a person" in llm.calls[-1]["prompt"]
+    # An edit with nobody in it stays an exact edit of the drawing.
+    moved = await room.edit(drawn.spec, "Make the bars taller", context(), ART, current=drawn.png)
+    assert moved.provider == "claude-svg"
+
+    # When it cannot be painted the author hears why: code never draws the person instead.
+    llm.painter = False
+    with raster.paint_misses(), pytest.raises(ImageProviderError, match="People and animals are painted by ChatGPT"):
+        await room.edit(drawn.spec, "Add a person looking up at it", context(), ART, current=drawn.png)
+    with houserules.using(freeform=True):
+        assert (await room.edit(drawn.spec, "Add a person", context(), ART, current=drawn.png)).provider == "claude-svg"
+
+
+def test_painted_styles_come_right_after_the_best_idea() -> None:
+    from inferno_ghostwriter.images.opening.room import pick_builds
+
+    concepts: list[dict[str, Any]] = [{"style": s} for s in ("big_number", "versus", "editorial", "data_art")]
+    assert pick_builds(concepts, [0, 1, 2, 3], 3) == [0, 1, 2]
+    assert pick_builds(concepts, [0, 1, 2, 3], 3, painted=("editorial", "data_art")) == [0, 2, 3]
+    assert pick_builds(concepts, [0, 1, 2, 3], 1, painted=("editorial", "data_art")) == [0]
 
 
 async def test_an_opening_meme_is_pitched_by_the_meme_room_as_an_opener() -> None:

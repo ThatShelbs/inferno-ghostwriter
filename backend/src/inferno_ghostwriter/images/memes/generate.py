@@ -1,28 +1,26 @@
-"""The meme room: pitch jokes, draw the best in code, let the judge compare them, and keep the best three.
+"""The meme room: pitch jokes, make the best, let the judge compare them, and keep the best three.
 
 1. **Pitch** (``MemeIdeas``): six or more concepts with final words, each quoting the passage it riffs on, shaped by
    seeded angle cards (``images/story.py``) so two runs differ.
 2. **Rank** (``judge.rank_pitches``): one call scores the pitches as text and may punch up the winner's words.
-3. **Draw**: every format is drawn by code from the pitch (no drawing call), so the best ``image_candidates`` are all
-   drawn.
-4. **Judge** (``judge.judge_sheet``): one vision call sees every drawing next to the original meme from the author's
-   reference library, says what each reads as, scores it and names one fix.
-5. **Refine and offer**: the best ``image_finalists`` get their fix (restaged, one call each, at once) and are kept as
-   finalists; the author swaps between them with no model call.
-
-With ChatGPT signed in, GPT may paint the meme whole instead (``meme_share`` of the slots; famous, comic and caption
-formats only, while chart and artifact memes stay code-drawn): the pitch's words are quoted in the prompt, the judge
-checks the spelling, and a painting that fails is drawn by code. A painted meme keeps the same state plus ``painted``.
+3. **Make**: a pitch with people in it (``formats.PAINT_ONLY``: famous formats, comics, the caption meme) is painted
+   whole by GPT, words included; a joke chart or artifact (``formats.FORMATS``) is drawn by code from the pitch with no
+   model call. Code never draws a character: a joke that cannot be painted gives way to one code draws well, and when
+   there is none the room pitches again for code (``_drawable``).
+4. **Judge** (``judge.judge_sheet``): one vision call sees every candidate next to the original meme from the author's
+   reference library, says what each reads as, checks the lettering, scores it and names one fix.
+5. **Refine and offer**: the best get their fix (one call each, at once; a misspelled winner always does) and
+   ``image_finalists`` are kept; the author swaps between them with no model call.
 
 **The scene bible** (``scenes.py``) is what keeps a famous format recognizable. The writers get why each format works
 and how far a remix may go (and name their one ``remix``); the painter gets the original's whole scene, its internet
 name and, from the reference library, the original itself, and paints its cast as a stylized cartoon homage
 (``images/likeness.py``); the judge scores fidelity against the same scene, with or without a reference picture. A
-famous format keeps its original's cast (``FIXED_CAST``: no people-or-dog roll). If the painter turns a homage brief
-down, one more painting is tried from the description alone (no name, no original attached), then code draws it.
+famous format keeps its original's cast (``FIXED_CAST``). If the painter turns a homage brief down, one more painting
+is tried from the description alone (no name, no original attached).
 
-Concepts are kept on the image, so the ideas board moves between pitches without another pitching call, Redraw draws
-the same joke again (applying the redraw critique by restaging), and the author can retype the words with no model call.
+The meme's ``spec`` is a JSON state holding the pitches, the build and the scheme (plus ``painted`` for a painting), so
+a redraw, *New idea* and edits never start from zero.
 """
 
 from __future__ import annotations
@@ -43,18 +41,9 @@ from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with
 from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.memes import scenes
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
-from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FALLBACK, FAMILIES, MemeFormat, build_spec, get_format, menu, paint_name
+from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FAMILIES, MemeFormat, build_spec, get_format, menu, paint_name
 from inferno_ghostwriter.images.memes.settings import configure as configure_settings
-from inferno_ghostwriter.images.memes.specs import (
-    CastPick,
-    MemeBuild,
-    MemeConcept,
-    MemeDatum,
-    MemeIdeas,
-    MemeStagingEdit,
-    MemeText,
-    PanelPick,
-)
+from inferno_ghostwriter.images.memes.specs import MemeBuild, MemeConcept, MemeDatum, MemeIdeas, MemeText
 from inferno_ghostwriter.images.memes.taste import FormatTaste
 from inferno_ghostwriter.images.memes.taste import note as taste_note
 from inferno_ghostwriter.images.palettes import Scheme, from_id
@@ -63,9 +52,8 @@ from inferno_ghostwriter.images.references import ReferenceLibrary, load_png
 from inferno_ghostwriter.images.remix import ImprovementPlan, Tweak, variation_for
 from inferno_ghostwriter.images.signals import JUDGING, PITCHING, REFINING, drawing, stage
 from inferno_ghostwriter.images.story import IN_SYSTEM, anchored, deal, post_block, with_post
-from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
+from inferno_ghostwriter.llm import LLM, SystemBlock
 from inferno_ghostwriter.llm.base import UsageSink
-from inferno_ghostwriter.llm.router import can_paint
 from inferno_ghostwriter.prompts import render
 
 log = logging.getLogger(__name__)
@@ -73,7 +61,7 @@ log = logging.getLogger(__name__)
 STATE_VERSION = 2
 MIN_PITCHES = 6
 MADE_UP = "(data: entirely made up)"
-PAINT_OFF = "GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let code draw it."
+PAINTED_BY = "Memes with people in them are painted by ChatGPT"
 OLD_MEME = "This meme was made by an older version; click New idea to make one that can be edited."
 
 HUMOR_GUIDE = {
@@ -84,7 +72,7 @@ HUMOR_GUIDE = {
 }
 
 # Formats whose original fixes who plays them (the scene bible's ``lead``): a famous format keeps its original's
-# cast, so nothing is rolled for it. Comics and the caption meme are not here and keep the roll.
+# cast, so nothing is rolled for it. Comics and the caption meme are not here and roll the house cast.
 FIXED_CAST = dict(scenes.PINNED_CAST)
 # A homage brief that fails faster than this (seconds) was turned down, not timed out, and is worth one more try from
 # the description alone; a painting that used up the painter's time limit is not painted twice.
@@ -252,7 +240,6 @@ def punched_up(fmt: MemeFormat, concept: MemeConcept, punch: list[MemeText]) -> 
 def validate(fmt: MemeFormat, build: MemeBuild) -> tuple[list[str], list[str]]:
     """(blocking problems, style problems). Overlong text still renders (it is shrunk to fit) but reads worse."""
     texts = {t.slot: t.text.strip() for t in build.texts}
-    art = {a.region: a.svg.strip() for a in build.art}
     blocking, style = [], []
     for slot in fmt.slots:
         text = texts.get(slot.name, "")
@@ -260,19 +247,11 @@ def validate(fmt: MemeFormat, build: MemeBuild) -> tuple[list[str], list[str]]:
             blocking.append(f"Text slot `{slot.name}` is empty.")
         elif len(text) > slot.max_chars * 1.25:
             style.append(f"Text slot `{slot.name}` has {len(text)} characters; the limit is {slot.max_chars}.")
-    blocking += [f"Art region `{r.name}` has no drawing." for r in fmt.regions if not art.get(r.name)]
     if fmt.id in ("joke_pie_3d", "joke_pie", "joke_bar") and sum(1 for d in build.data if d.value > 0) < 2:
         blocking.append("The chart needs 2-6 entries with positive values in `data`.")
     if fmt.id == "spurious_correlation" and len({d.series for d in build.data}) < 2:
         blocking.append("The correlation chart needs two series ('a' and 'b') in `data`.")
     return blocking, style
-
-
-def cast_dict(cast: list[CastPick]) -> dict[str, dict[str, str]]:
-    """The cast as the stagings read it: who plays each role, plus any restaged beats (``expression@2``)."""
-    from inferno_ghostwriter.images.memes.stagings import cast_overrides
-
-    return cast_overrides(cast)
 
 
 def scheme_of(state: dict[str, Any] | None, palette: tuple[str, ...]) -> Scheme:
@@ -287,106 +266,38 @@ def pick_scheme(post: MemeContext, palette: tuple[str, ...], avoid: str = "", *,
 
 
 def render_build(fmt: MemeFormat, build: MemeBuild, palette: tuple[str, ...] = (), sch: Scheme | None = None) -> tuple[bytes, int, int]:
-    return compose(
-        fmt,
-        {t.slot: t for t in build.texts},
-        {a.region: a.svg for a in build.art},
-        build.cast_defs,
-        build.data,
-        palette=palette,
-        sch=sch,
-        cast=cast_dict(build.cast),
-        panels=[p.model_dump() for p in build.panels],
-    )
+    return compose(fmt, {t.slot: t for t in build.texts}, build.data, palette=palette, sch=sch)
 
 
-def alt_text(
-    fmt: MemeFormat,
-    texts: list[MemeText],
-    data: list[MemeDatum],
-    cast: list[CastPick] | None = None,
-    panels: list[PanelPick] | None = None,
-) -> str:
-    """Alt text written from the meme's own parts, so it is always right: the format, who is in it and every word."""
+def alt_text(fmt: MemeFormat, texts: list[MemeText], data: list[MemeDatum]) -> str:
+    """Alt text written from the meme's own parts, so it is always right: the format, what it looks like and every word."""
     words = " / ".join(t.text.strip() for t in texts if t.text.strip())
     chart = "; ".join(f"{d.label}: {d.value:g}" for d in data)
-    who = ""
-    if panels:
-        who = " " + " ".join(
-            f"Panel {i + 1}: " + ", ".join(f"a {c.expression.replace('_', ' ')} {c.kind}" for c in p.characters) + "."
-            for i, p in enumerate(panels)
-        )
-    elif fmt.staged and fmt.family != "comic":
-        who = f" {fmt.recognizable}"
-    return f"{fmt.name} meme.{who} Text: {words}." + (f" Data: {chart}." if chart else "")
+    looks = f" {fmt.recognizable}" if fmt.family == "classic" else ""
+    return f"{fmt.name} meme.{looks} Text: {words}." + (f" Data: {chart}." if chart else "")
 
 
-def cast_for(fmt: MemeFormat, concept: MemeConcept, art: ArtDirection | None) -> tuple[list[CastPick], list[PanelPick]]:
-    """The pitch's cast and panels with every character played by one kind, so recurring roles match: what the author
-    asked for, else the original's own cast for a famous format (``FIXED_CAST``: people, and the dog of This is fine),
-    else the roll (people or dogs) for a comic or a caption meme. Formats without characters keep no cast."""
-    from inferno_ghostwriter.images.memes.stagings import ROLES, is_staged
-
-    if not is_staged(fmt.id):
-        return concept.cast, concept.panels
-    ask = casting.requested_kind(
-        cast=art.cast if art else "",
-        note=art.note if art else "",
-        tweak_ids=[t.id for t in (art.tweaks if art else ()) if t.dimension == "cast"],
-        edits=art.edits if art else (),
-    )
-    pinned = FIXED_CAST.get(fmt.id, "")
-    kind = pinned if pinned in casting.DEFAULT_KINDS and not ask else casting.pick_kind(f"{fmt.id}:{concept.premise}", ask)
-    picks = {c.role: c for c in concept.cast if c.role}
-    for role in ROLES.get(fmt.id, ()):
-        picks.setdefault(role.name, CastPick(role=role.name, kind=kind))
-    cast = [c.model_copy(update={"kind": kind}) for c in picks.values()]
-    panels = [p.model_copy(update={"characters": [c.model_copy(update={"kind": kind}) for c in p.characters]}) for p in concept.panels]
-    return cast, panels
-
-
-def concept_build(fmt: MemeFormat, concept: MemeConcept, art: ArtDirection | None = None) -> MemeBuild:
-    """Every format is drawn by code: the pitch already has its words, data and caption."""
-    cast, panels = cast_for(fmt, concept, art)
+def concept_build(fmt: MemeFormat, concept: MemeConcept) -> MemeBuild:
+    """A pitch already has its words, data, staging and caption."""
     return MemeBuild(
         texts=concept.texts,
-        cast_defs="",
-        art=[],
         data=concept.data,
-        alt=alt_text(fmt, concept.texts, concept.data, cast, panels),
+        alt=alt_text(fmt, concept.texts, concept.data),
         caption=concept.caption,
-        cast=cast,
-        panels=panels,
+        staging=concept.staging,
     )
 
 
-def fallback_build(concept: MemeConcept | None) -> MemeBuild:
-    """The classic caption meme: used when no pitch can be drawn."""
-    words = [t.text.strip() for t in (concept.texts if concept else []) if t.text.strip()]
-    top, bottom = (words[0], words[-1]) if len(words) > 1 else ("", words[0] if words else "This is fine")
-    return MemeBuild(
-        texts=[MemeText(slot="top", text=top[:80], speaker=""), MemeText(slot="bottom", text=bottom[:90], speaker="")],
-        cast_defs="",
-        art=[],
-        data=[],
-        alt="A caption meme: " + " / ".join(w for w in (top, bottom) if w),
-        caption=(concept.caption or concept.premise) if concept else "",
-    )
-
-
-# Meme families GPT may paint whole; chart and artifact memes need exact numbers and long text, so code draws them.
-PAINTED_FAMILIES = ("classic", "comic", "caption")
 # At most this many painted candidates per meme (each is one GPT image generation).
 MAX_PAINTED = 3
+MISSPELLED = "Letter every word exactly as the brief quotes it: some words in the picture are misspelled or garbled."
 # Said of a generated meme, never naming the maker (the judge is blind, see ``judge``): its words must be checked.
 WORDS_CHECK = " (check every word is spelled exactly as quoted)"
 
 
-def paintable(fmt: MemeFormat, concept: MemeConcept) -> bool:
-    """Whether GPT may paint this pitch whole: a paint-only format, or a famous, comic or caption format with words and
-    no chart data."""
-    has_words = any(t.text.strip() for t in concept.texts)
-    return has_words and (fmt.paint_only or (fmt.family in PAINTED_FAMILIES and not concept.data))
+def paint_failed(what: str = "") -> str:
+    """The author's message when a meme with people in it could not be painted: why, and what works now."""
+    return raster.failed(what or PAINTED_BY, "Redraw to try again, or pick a chart or artifact joke under Ideas.")
 
 
 def paint_cast(fmt: MemeFormat, premise: str, art: ArtDirection | None) -> str:
@@ -397,7 +308,6 @@ def paint_cast(fmt: MemeFormat, premise: str, art: ArtDirection | None) -> str:
         cast=art.cast if art else "",
         note=art.note if art else "",
         tweak_ids=[t.id for t in (art.tweaks if art else ()) if t.dimension == "cast"],
-        painted=True,
         edits=art.edits if art else (),
     )
     if not ask and fmt.id in FIXED_CAST:
@@ -406,30 +316,25 @@ def paint_cast(fmt: MemeFormat, premise: str, art: ArtDirection | None) -> str:
 
 
 def _who(fmt: MemeFormat, build: MemeBuild) -> str:
-    """How every role is staged, beat by beat, without saying who plays it (the cast line does). Never empty for a
-    format with characters: a comic's own panel picks, else the original's scene (``scenes.staging``) with the pitch's
-    casting notes, else each of the staging's roles and what it does."""
-    lines = []
-    for n, panel in enumerate(build.panels, 1):
-        people = "; ".join(
-            f"{c.role} ({c.expression.replace('_', ' ')}, {c.pose.replace('_', ' ')}, {c.position.replace('_', ' ')})"
-            for c in panel.characters
-        )
-        shot = "close-up" if panel.shot == "close_up" else "wide shot"
-        lines.append(f"- Panel {n} ({shot}): {people}")
-    if lines:
-        return "\n".join(lines)
+    """How every role is staged, beat by beat, without saying who plays it (the cast line does): a comic's own staging
+    lines, else the original's scene (``scenes.staging``). "" for a pitch that leaves it to its art direction."""
+    if lines := [line.strip() for line in build.staging if line.strip()]:
+        return "\n".join(f"- Panel {n}: {line}" for n, line in enumerate(lines, 1))
     scene = scenes.scene_for(fmt.id)
-    if scene is not None and scene.staged:
-        lines = scenes.staging(scene)
-    else:
-        from inferno_ghostwriter.images.memes.stagings import ROLES
+    return "\n".join(scenes.staging(scene)) if scene is not None and scene.staged else ""
 
-        lines = [f"- {role.name.replace('_', ' ')}: {role.hint}" for role in ROLES.get(fmt.id, ())]
-    for c in build.cast:
-        extras = ", ".join(x.replace("_", " ") for x in (c.expression, c.accessory) if x and x != "none")
-        if extras:
-            lines.append(f"- {c.role.replace('_', ' ')}, for this joke: {extras}")
+
+def _lettering(fmt: MemeFormat, build: MemeBuild) -> str:
+    """Every word of the meme, quoted, with its place (and for a comic, who says it)."""
+    texts = {t.slot: t for t in build.texts}
+    lines = []
+    for slot in fmt.slots:
+        text = texts.get(slot.name)
+        if text is None or not text.text.strip():
+            continue
+        side = text.speaker.strip().lower()
+        said = f", said by the character on the {side}" if slot.bubble and side in ("left", "right") else ""
+        lines.append(f'- {slot.name} ({slot.hint.rstrip(".")}{said}): "{text.text.strip()}"')
     return "\n".join(lines)
 
 
@@ -456,8 +361,7 @@ def paint_prompt(
     A famous format is painted as a homage of its original's cast (``likeness.HOMAGE``). ``named=False`` is the
     description-only brief tried when the painter turns that down: the same scene with no meme name, no source and
     our own cast."""
-    texts = {t.slot: t.text.strip() for t in build.texts}
-    words = "\n".join(f'- {slot.name} ({slot.hint}): "{texts[slot.name]}"' for slot in fmt.slots if texts.get(slot.name))
+    words = _lettering(fmt, build)
     who = _who(fmt, build)
     scene = scenes.scene_for(fmt.id)
     staged = scene is not None and scene.staged
@@ -516,11 +420,9 @@ class MemeMaker:
     def __init__(self, llm: LLM, settings: Settings) -> None:
         self.llm = llm
         self.settings = settings
-        # The cast and scene kit ride in the cached system prompt; the post follows in its own block (``with_post``).
-        system = render("meme_system", homage=likeness.HOMAGE)
-        self.system = [SystemBlock(system + "\n\n## The cast and the scene kit\n" + _kit_menu(), cache=True, ttl="1h")]
+        self.system = [SystemBlock(render("meme_system", homage=likeness.HOMAGE), cache=True, ttl="1h")]
         # The pitch rooms also carry the whole format menu (21-27 kB, the same for every post) in that cached block, one
-        # per medium (painting opens the paint-only formats), instead of re-sending it in every pitch prompt.
+        # per medium (painting opens the formats with people in them), instead of re-sending it in every pitch prompt.
         self._pitch_systems = {
             painted: [SystemBlock(self.system[0].text + "\n\n## The meme formats\n" + menu(None, painted=painted), cache=True, ttl="1h")]
             for painted in (False, True)
@@ -545,36 +447,40 @@ class MemeMaker:
         """Make the meme.
 
         A fresh meme, a rethink that ran out of pitches, or another ``meme_format`` pitches again and runs the whole
-        room (draw, judge, refine, finalists); ``finalists=False`` draws only the best pitch (used for an opening meme,
-        which the opening room judges). ``concept_index`` draws that stored pitch; a redraw draws the same joke again;
-        ``pitch`` pitches a new round. New rounds are added to the board (``images/board.py``), never swapped in."""
+        room (make, judge, refine, finalists); ``finalists=False`` makes only the best pitch (used for an opening meme,
+        which the opening room judges). ``concept_index`` makes that stored pitch; a redraw makes the same joke again;
+        ``pitch`` pitches a new round. New rounds are added to the board (``images/board.py``), never swapped in.
+
+        What the author asked for (a format, a pitch, the same joke again) is made or fails with the reason, so the
+        picture on show stays; only a joke the room chose itself may give way to one code can draw."""
         state = load_state(spec)
         explicit = get_format(meme_format) if meme_format else None
-        if explicit is not None and explicit.paint_only and not await can_paint(self.llm):
-            raise ImageProviderError(PAINT_OFF)
+        online = await raster.can_paint(self.llm)
+        if explicit is not None and explicit.paint_only and not online:
+            raise ImageProviderError(paint_failed(f"Only ChatGPT paints the {explicit.name!r} meme"))
         # Known before pitching (a stable roll), so the writers' room knows whether GPT will paint the meme.
-        will_paint = await self._will_paint(post, explicit)
+        will_paint = explicit.paint_only if explicit is not None else await self._will_paint(post)
         index: int | None = None
-        run = False
+        same = False
         if concept_index is not None:
             if state is None or not 0 <= concept_index < len(state.get("concepts", [])):
                 raise ImageProviderError("That idea is no longer available. Click New idea for fresh pitches.")
             index = concept_index
         elif state is not None and state.get("brief") == post.brief and not meme_format and not pitch and (redraw or rethink):
-            order = ranking(state, set(state.get("tried", []))) if rethink else ranking(state)
-            if not rethink and isinstance(state.get("chosen"), int) and state["chosen"] in ranking(state):
-                order = [state["chosen"]]
+            if rethink:
+                formats = [str(c.get("format", "")) for c in state.get("concepts", [])]
+                order = [i for i in ranking(state, set(state.get("tried", []))) if online or not _paint_only(formats[i])]
+            else:
+                order = ranking(state)
+                same = bool(order)
+                if state.get("chosen") in order:
+                    order = [state["chosen"]]
             index = order[0] if order else None
-            if index is None:
-                # Every pitch has been used: ask the room for a new round that avoids them.
-                state = await self._ideate_more(state, post, None, usage, painted=will_paint)
-                run = True
-        elif state is not None and state.get("brief") == post.brief:
-            state = await self._ideate_more(state, post, meme_format, usage, painted=will_paint)
-            run = True
-        else:
-            state = await self._ideate(post, meme_format, [], usage, painted=will_paint)
-            run = True
+        if index is None:
+            if state is not None and state.get("brief") == post.brief:
+                state = await self._ideate_more(state, post, meme_format, usage, painted=will_paint)
+            else:
+                state = await self._ideate(post, meme_format, [], usage, painted=will_paint)
         assert state is not None
         new = list(state.pop("_new", None) or [])
 
@@ -583,66 +489,51 @@ class MemeMaker:
         previous_scheme = str(state.get("scheme") or "")
         sch = pick_scheme(post, art.palette, avoid=previous_scheme if (redraw or rethink) else "", ramp=art.ramp, surface=art.surface)
         state["scheme"] = sch.id
-        if run and finalists:
-            return await self._run(state, post, art, sch, usage, among=new, painted=will_paint)
+        if index is None and finalists:
+            return await self._run(state, post, art, sch, usage, among=new, painted=will_paint, only=explicit)
 
-        concepts = load_concepts(state)
+        chosen_by_room = index is None and explicit is None
         if index is None:
             order = ranking(state)
-            order = [i for i in order if i in set(new)] or order
-            index = order[0] if order else None
-        concept = concepts[index] if index is not None else None
-        tried = {*state.get("tried", []), *([index] if index is not None else [])}
-        fmt = (get_format(concept.format) if concept else None) or FALLBACK
-        built: Built | None = None
-        painted = painted_cast = ""
-        if concept is not None:
-            # A redraw of an edited meme keeps the edits: its current words and casting are the starting point.
-            current = state.get("build") if art.edits and redraw and concept_index is None and not rethink else None
-            same = redraw and concept_index is None and not rethink
-            painting: Painted | None = None
-            if same and isinstance(state.get("painted"), dict):
-                # A painted meme is painted again, with the redraw's twist; code draws it only if painting is off.
-                build = MemeBuild.model_validate(current) if current else concept_build(fmt, concept, art)
-                twist = self._remix_instruction(art) if (art.improvement or art.tweaks or art.note or art.cast) else ""
-                prompt, kind = stored_painting(state, art)
-                painting = await self._paint(
-                    fmt, build, post.title, sch, art, concept=concept, prompt=prompt, cast_kind=kind, note=twist, usage=usage
-                )
-            elif not same and paintable(fmt, concept) and await self._will_paint(post, fmt):
-                painting = await self._paint(fmt, concept_build(fmt, concept, art), post.title, sch, art, concept=concept, usage=usage)
+            index = next(iter([i for i in order if i in set(new)] or order), None)
+        concepts = load_concepts(state)
+        fmt = get_format(concepts[index].format) if index is not None else None
+        if index is None or fmt is None:
+            raise ImageProviderError("No meme idea could be made. Click New idea for fresh pitches.")
+        concept = concepts[index]
+        # A redraw of an edited meme keeps the edits: its current words are the starting point.
+        current = state.get("build") if art.edits and same else None
+        build = MemeBuild.model_validate(current) if current else concept_build(fmt, concept)
+        twist = self._remix_instruction(art) if same and (art.improvement or art.tweaks or art.note or art.cast) else ""
+        state["tried"] = sorted({*state.get("tried", []), index})
+        if fmt.paint_only:
+            prompt, kind = stored_painting(state, art) if same else ("", "")
+            painting = await self._paint(
+                fmt, build, post.title, sch, art, concept=concept, prompt=prompt, cast_kind=kind, note=twist, usage=usage
+            )
             if painting is not None:
-                built, painted, painted_cast = painting
-            built = built or (self._from_current(fmt, current, art, sch) if current else None)
-            built = built or self._direct(fmt, concept, art, strict=False, sch=sch)
-            if built is not None and not painted and redraw and (art.improvement or art.tweaks or art.note or art.cast):
-                # Remix: the redraw's critique and twist reach the meme by restaging its words and cast.
-                again = await self._restage(state, fmt, built[0], self._remix_instruction(art), art, usage, sch=sch)
-                built = again or built
-        if built is None and concept is not None:
-            # The format could not be drawn: another pitch keeps a whole joke; a caption meme is the last resort.
-            state["fallback_from"] = fmt.id
-            for other in ranking(state, {index} if index is not None else set()):
+                state["chosen"] = index
+                return self._finish(state, fmt, painting[0], art, painted=painting[1], painted_cast=painting[2])
+        elif (built := self._draw(fmt, build, art, sch)) is not None:
+            if twist:  # the redraw's critique and twist reach a code-drawn meme through its words and data
+                built = await self._revise(fmt, built[0], twist, art, usage, sch) or built
+            state["chosen"] = index
+            return self._finish(state, fmt, built, art)
+        if chosen_by_room:
+            for other in ranking(state, {index}):
                 other_fmt = get_format(concepts[other].format)
-                direct = self._direct(other_fmt, concepts[other], art, strict=False, sch=sch) if other_fmt else None
-                if direct is not None and other_fmt is not None:
-                    index, concept, fmt, built = other, concepts[other], other_fmt, direct
-                    tried.add(other)
-                    break
-        state["chosen"] = index
-        state["tried"] = sorted(tried)
-        return self._finish(state, fmt, concept, built, art, painted=painted, painted_cast=painted_cast)
+                built = self._draw(other_fmt, concept_build(other_fmt, concepts[other]), art, sch) if other_fmt else None
+                if other_fmt is not None and built is not None:
+                    state.update(chosen=other, tried=sorted({*state["tried"], other}), fallback_from=fmt.id)
+                    return self._finish(state, other_fmt, built, art)
+        raise ImageProviderError(paint_failed() if fmt.paint_only else "This idea could not be drawn. Pick another one under Ideas.")
 
     @staticmethod
     def _paint_seed(post: MemeContext) -> str:
         return f"meme:{post.position}:{post.title}"
 
-    async def _will_paint(self, post: MemeContext, fmt: MemeFormat | None = None) -> bool:
-        """Whether GPT paints this meme: always for a paint-only format (when signed in), else the meme share's roll."""
-        if not await can_paint(self.llm):
-            return False
-        if fmt is not None and fmt.paint_only:
-            return True
+    async def _will_paint(self, post: MemeContext) -> bool:
+        """Whether the room pitches memes GPT paints (signed in, and the meme share's roll says so)."""
         return await raster.use_native(self.llm, self.settings, self._paint_seed(post), "meme")
 
     async def _paint(
@@ -666,7 +557,7 @@ class MemeMaker:
         that names its original the original meme itself (its composition, never its pixels or words).
 
         A homage brief the painter turns down gets one more try from the description alone: no meme name, no original
-        attached, our own cast. Only then does the caller fall back to code drawing. A refusal cannot be told from
+        attached, our own cast. A refusal cannot be told from
         another failure, except by the clock: a painting that ran out of time (``RETRY_WITHIN``) is not tried again."""
         kind = cast_kind or paint_cast(fmt, concept.premise if concept else build.alt, art)
         base = prompt or paint_prompt(fmt, build, title=title, sch=sch, art=art, concept=concept, cast_kind=kind)
@@ -681,7 +572,7 @@ class MemeMaker:
         started = time.monotonic()
         painted = await attempt(base)
         quick = time.monotonic() - started < RETRY_WITHIN
-        if painted is None and quick and likeness.is_homage(base) and await can_paint(self.llm):
+        if painted is None and quick and likeness.is_homage(base) and await raster.can_paint(self.llm):
             log.info("Meme %s: the homage brief was not painted; trying the description alone.", fmt.id)
             base = paint_prompt(fmt, build, title=title, sch=sch, art=art, concept=concept, cast_kind=kind, named=False)
             painted = await attempt(base)
@@ -700,42 +591,54 @@ class MemeMaker:
         *,
         among: list[int] | None = None,
         painted: bool = False,
+        only: MemeFormat | None = None,
     ) -> MemeResult:
-        """Draw the best pitches, let the judge compare them with the originals, refine the best and keep them.
+        """Make the best pitches, let the judge compare them with the originals, refine the best and keep them.
 
-        ``among`` limits the candidates to those pitches (a new round added to the board); ``painted`` (decided before
-        pitching) has GPT paint the best paintable pitches instead of code drawing them."""
+        ``among`` limits the candidates to those pitches (a new round added to the board). With ``painted`` (decided
+        before pitching) GPT paints the best pitches with people in them, and code adds its best chart or artifact joke
+        only when the pitch judge put it ahead of every one of those. When no painting comes back, code's own jokes stand
+        in (a new round of them if the board has none), unless the author asked for this format (``only``)."""
         concepts = load_concepts(state)
-        drawn: list[_Candidate] = []
+        limit = max(1, self.settings.image_candidates)
         order = ranking(state)
         if among:
             order = [i for i in order if i in set(among)] or order
-        fits = [i for i in order if (f := get_format(concepts[i].format)) is not None and paintable(f, concepts[i])]
-        await drawing(min(len(order), max(1, self.settings.image_candidates)) or 1)
+        drawn: list[_Candidate] = []
+        fits = [i for i in order if _paint_only(concepts[i].format) and any(t.text.strip() for t in concepts[i].texts)]
         if fits and painted:
-            # GPT paints the best paintable pitches whole instead of code drawing them: every candidate is painted.
-            chosen = fits[: max(1, min(self.settings.image_candidates, MAX_PAINTED))]
-            fmts = [get_format(concepts[i].format) or FALLBACK for i in chosen]
+            chosen = fits[: min(limit, MAX_PAINTED)]
+            ahead = order[: order.index(chosen[0])]
+            await drawing(len(chosen) + bool(ahead))
             made = await gather_with_grace(
                 [
-                    self._paint(f, concept_build(f, concepts[i], art), post.title, sch, art, concept=concepts[i], usage=usage)
-                    for i, f in zip(chosen, fmts, strict=True)
+                    self._paint(f, concept_build(f, concepts[i]), post.title, sch, art, concept=concepts[i], usage=usage)
+                    for i in chosen
+                    if (f := get_format(concepts[i].format)) is not None
                 ]
             )
-            for i, f, one in zip(chosen, fmts, made, strict=True):
-                if one is not None:
+            for i, one in zip(chosen, made, strict=True):
+                f = get_format(concepts[i].format)
+                if one is not None and f is not None:
                     drawn.append(_Candidate(i, concepts[i], f, one[0], prompt=one[1], cast=one[2]))
-        for i in () if drawn else order:  # a drawn meme, or every painting failed: code draws the pitches
-            if len(drawn) >= max(1, self.settings.image_candidates):
-                break
-            fmt = get_format(concepts[i].format)
-            built = self._direct(fmt, concepts[i], art, strict=False, sch=sch) if fmt else None
-            if built is not None and fmt is not None:
-                drawn.append(_Candidate(i, concepts[i], fmt, built))
+            if drawn:
+                drawn += self._drawable(concepts, ahead, art, sch, 1)
+            elif only is not None:
+                raise ImageProviderError(paint_failed(f"Only ChatGPT paints the {only.name!r} meme"))
+            else:
+                state["fallback_from"] = concepts[chosen[0]].format
+        else:
+            await drawing(min(len(order), limit) or 1)
         if not drawn:
-            state["chosen"] = None
-            state["fallback_from"] = "all"
-            return self._finish(state, FALLBACK, concepts[0] if concepts else None, None, art)
+            drawn = self._drawable(concepts, order, art, sch, limit)
+        if not drawn and only is None:
+            log.info("No pitch could be made; pitching jokes that code draws.")
+            state = await self._ideate_more(state, post, None, usage, painted=False)
+            concepts, fresh = load_concepts(state), set(state.pop("_new", None) or [])
+            drawn = self._drawable(concepts, [i for i in ranking(state) if i in fresh], art, sch, limit)
+        if not drawn:
+            message = paint_failed() if fits and painted else "No meme idea could be made. Click New idea for fresh pitches."
+            raise ImageProviderError(message)
 
         keep = max(1, self.settings.image_finalists)
         refs, ref_note = self._meme_references([c.fmt.id for c in drawn])
@@ -766,7 +669,9 @@ class MemeMaker:
         if sheet is not None:
             for k, cand in enumerate(drawn):
                 cand.score, cand.reads_as, cand.fix = round(sheet.scores[k], 2), sheet.reads_as[k], sheet.fixes[k]
-            best = [drawn[k] for k in sheet.order()[:keep]]
+            # A painting with a misspelled word never outranks one that is spelled right.
+            order = sorted(sheet.order(), key=lambda k: bool(drawn[k].prompt) and not sheet.words_ok(k))[:keep]
+            best = [drawn[k] for k in order]
             state["review"] = {"why": sheet.why, "candidates": [c.index for c in drawn], "fidelity": list(sheet.fidelity)}
 
             async def keep_better(cand: _Candidate, before: Built) -> None:
@@ -819,26 +724,20 @@ class MemeMaker:
                         cand.built = again[0]
                         cand.extra["refined"] = cand.fix
                     return
-                if cand.fix and cand.fmt.staged:
-                    fixed = await self._restage(state, cand.fmt, cand.built[0], cand.fix, art, usage, sch=sch)
+                if cand.fix:
+                    fixed = await self._revise(cand.fmt, cand.built[0], cand.fix, art, usage, sch)
                     if fixed is not None:
                         cand.built = fixed
                         cand.extra["refined"] = cand.fix
 
-            order = sheet.order()[:keep]
             refining = to_refine(sheet.scores, order, self.settings)
+            top = order[0]
+            if drawn[top].prompt and not sheet.words_ok(top):  # every painting is misspelled: the winner is lettered again
+                drawn[top].fix = f"{MISSPELLED} {drawn[top].fix}".strip()
+                refining = list(dict.fromkeys([top, *refining]))
             if any(drawn[k].fix for k in refining):
                 await stage(*REFINING)
             await asyncio.gather(*(refine(drawn[k]) for k in refining))
-            for k in order:
-                # A painting whose words the judge found misspelled (and no kept fix mended) gives way to code drawing
-                # the same pitch, where the format allows it.
-                cand = drawn[k]
-                if cand.prompt and not sheet.words_ok(k) and not cand.extra.get("refined"):
-                    direct = self._direct(cand.fmt, cand.concept, art, strict=False, sch=sch)
-                    if direct is not None:
-                        cand.built, cand.prompt, cand.cast = direct, "", ""
-                        cand.fix = ""
         else:
             best = drawn[:keep]
             state["review"] = {"skipped": True, "note": skip_note()}
@@ -850,7 +749,7 @@ class MemeMaker:
         for cand in best:
             snapshot = json.loads(json.dumps(state))
             snapshot["chosen"] = cand.index
-            result = self._finish(snapshot, cand.fmt, cand.concept, cand.built, art, painted=cand.prompt, painted_cast=cand.cast)
+            result = self._finish(snapshot, cand.fmt, cand.built, art, painted=cand.prompt, painted_cast=cand.cast)
             label = raster.shown_label(f"{cand.fmt.name}: {cand.concept.premise}", raster.PROVIDER if cand.prompt else "")
             result.label, result.score, result.reads_as = label, cand.score, cand.reads_as
             # The alt text says what the judge saw in the picture, then the meme's exact words.
@@ -870,7 +769,6 @@ class MemeMaker:
             if path is not None and fmt is not None and len(paths) < 4:
                 paths.append(path)
                 names.append(fmt.name)
-        # No character sheet: the cast is our own people and dogs, drawn by the figure library.
         if not paths:
             return [], ""
         return load_png(paths, 768), "the original memes, in order: " + "; ".join(names)
@@ -882,37 +780,43 @@ class MemeMaker:
             lines.append(f"Recast it: {art.cast}")
         if art.note:
             lines.append(f"The author asked: {art.note}")
-        lines.append("Keep the joke and the format; tighten the words and recast only where it helps.")
+        lines.append("Keep the joke and the format; tighten the words only where it helps.")
         return "\n".join(lines)
 
     async def edit(
         self, spec: str, instruction: str, art: ArtDirection, *, usage: UsageSink | None = None, current_png: bytes | None = None
     ) -> MemeResult:
-        """Change the current meme as the author asks ("make the cat look more smug"), keeping the rest. GPT changes a
-        painted meme (shown ``current_png``)."""
+        """Change the current meme as the author asks ("make the cat look more smug"), keeping the rest: GPT changes a
+        painted meme (shown ``current_png``), Claude the words and data of a chart or artifact joke. A meme with people
+        that an older version drew by code is painted instead, from its words, with the change asked for."""
         state = load_state(spec)
-        if state is None or not state.get("build"):
+        fmt = get_format(str((state or {}).get("format", "")))
+        if state is None or fmt is None or not state.get("build"):
             raise ImageProviderError(OLD_MEME)
-        fmt = get_format(str(state.get("format", ""))) or FALLBACK
         current = MemeBuild.model_validate(state["build"])
         sch = scheme_of(state, art.palette)
-        if isinstance(state.get("painted"), dict):
+        if fmt.paint_only:
             prompt, kind = stored_painting(state)
             again = await self._paint(
-                fmt, current, "", sch, art, prompt=prompt, cast_kind=kind, note=instruction, current=current_png, usage=usage
+                fmt,
+                current,
+                "",
+                sch,
+                art,
+                concept=chosen_concept(state),
+                prompt=prompt,
+                cast_kind=kind or casting.requested_kind(note=instruction),
+                note=instruction,
+                current=current_png if prompt else None,
+                usage=usage,
             )
             if again is None:
-                raise ImageProviderError(PAINT_OFF)
-            return self._finish(state, fmt, None, again[0], art, painted=again[1], painted_cast=again[2])
-        if fmt.paint_only:
-            raise ImageProviderError(PAINT_OFF)
-        if fmt.staged and not current.data:
-            built = await self._restage(state, fmt, current, instruction, art, usage, sch=sch)
-        else:
-            built = await self._revise(fmt, current, instruction, art, usage, sch)
+                raise ImageProviderError(paint_failed("ChatGPT paints this meme"))
+            return self._finish(state, fmt, again[0], art, painted=again[1], painted_cast=again[2])
+        built = await self._revise(fmt, current, instruction, art, usage, sch)
         if built is None:
             raise ImageProviderError("Claude's edit could not be drawn. Try rewording the instruction.")
-        return self._finish(state, fmt, None, built, art)
+        return self._finish(state, fmt, built, art)
 
     async def reword(
         self, spec: str, words: dict[str, str], art: ArtDirection, *, current_png: bytes | None = None, usage: UsageSink | None = None
@@ -920,9 +824,9 @@ class MemeMaker:
         """Set the meme's words as the author typed them and draw it again: no model call for a code-drawn meme, while
         GPT paints a painted one again with the new words (shown ``current_png``, so the rest stays)."""
         state = load_state(spec)
-        if state is None or not state.get("build"):
+        fmt = get_format(str((state or {}).get("format", "")))
+        if state is None or fmt is None or not state.get("build"):
             raise ImageProviderError(OLD_MEME)
-        fmt = get_format(str(state.get("format", ""))) or FALLBACK
         current = MemeBuild.model_validate(state["build"])
         old = {t.slot: t for t in current.texts}
         texts = [
@@ -933,34 +837,41 @@ class MemeMaker:
             )
             for s in fmt.slots
         ]
-        build = current.model_copy(update={"texts": texts, "alt": alt_text(fmt, texts, current.data, current.cast, current.panels)})
+        build = current.model_copy(update={"texts": texts, "alt": alt_text(fmt, texts, current.data)})
         blocking, _ = validate(fmt, build)
         if blocking:
             raise ImageProviderError(" ".join(blocking))
         sch = scheme_of(state, art.palette)
-        if isinstance(state.get("painted"), dict):
+        if fmt.paint_only:
             # The words are part of the painting: paint it again with the new words quoted, keeping everything else.
-            _, kind = stored_painting(state)
+            old_prompt, kind = stored_painting(state)
             concept = chosen_concept(state)
-            prompt = paint_prompt(fmt, build, sch=sch, art=art, concept=concept, cast_kind=kind or "person")
+            prompt = paint_prompt(fmt, build, sch=sch, art=art, concept=concept, cast_kind=kind or "person") if old_prompt else ""
             note = "Replace the words with the ones quoted above, each in its place; keep the picture otherwise exactly as it is."
             again = await self._paint(
-                fmt, build, "", sch, art, concept=concept, prompt=prompt, cast_kind=kind, note=note, current=current_png, usage=usage
+                fmt,
+                build,
+                "",
+                sch,
+                art,
+                concept=concept,
+                prompt=prompt,
+                cast_kind=kind,
+                note=note if old_prompt else "",
+                current=current_png if old_prompt else None,
+                usage=usage,
             )
             if again is None:
-                raise ImageProviderError(PAINT_OFF)
-            return self._finish(state, fmt, None, again[0], art, painted=again[1], painted_cast=again[2])
-        if fmt.paint_only:
-            raise ImageProviderError(PAINT_OFF)
+                raise ImageProviderError(paint_failed("ChatGPT paints this meme, words included"))
+            return self._finish(state, fmt, again[0], art, painted=again[1], painted_cast=again[2])
         png, width, height = render_build(fmt, build, art.palette, sch)
-        return self._finish(state, fmt, None, (build, png, width, height), art)
+        return self._finish(state, fmt, (build, png, width, height), art)
 
     def _finish(
         self,
         state: dict[str, Any],
         fmt: MemeFormat,
-        concept: MemeConcept | None,
-        built: Built | None,
+        built: Built,
         art: ArtDirection,
         *,
         painted: str = "",
@@ -968,13 +879,7 @@ class MemeMaker:
     ) -> MemeResult:
         """The meme result; ``painted`` is the painting prompt when GPT painted ``built`` ("" when code drew it) and
         ``painted_cast`` who plays its main character."""
-        if built is None:
-            painted = ""
-            fmt = FALLBACK
-            build = fallback_build(concept)
-            png, width, height = render_build(fmt, build, art.palette, scheme_of(state, art.palette))
-        else:
-            build, png, width, height = built
+        build, png, width, height = built
         caption = build.caption.strip()
         if fmt.family == "chart" and build.data and not re.search(r"made up|illustrative|fake", caption, re.IGNORECASE):
             caption = f"{caption} {MADE_UP}".strip()
@@ -1019,7 +924,7 @@ class MemeMaker:
             post=IN_SYSTEM,
             menu=MENU_IN_SYSTEM,
             medium=medium.meme_note(painted),
-            kit=KIT_IN_SYSTEM,
+            mix=medium.meme_mix(painted, post.humor),
             count=count,
             cards="" if only else deal(post.markdown, seed=seed, families=FAMILIES, humor=post.humor),
             note=f"\nThe author's direction for this meme: {post.note}\n" if post.note else "",
@@ -1176,31 +1081,27 @@ class MemeMaker:
             )
         )
 
-    def _direct(
-        self, fmt: MemeFormat, concept: MemeConcept, art: ArtDirection, *, strict: bool = True, sch: Scheme | None = None
-    ) -> Built | None:
-        """Draw a pitch with code; None when it is not ready to draw (or only GPT can paint its format). ``strict`` also
-        turns down words that run long."""
-        if fmt.paint_only or (fmt.regions and not fmt.staged):
-            return None
-        build = concept_build(fmt, concept, art)
-        blocking, style = validate(fmt, build)
-        if blocking or (strict and style):
+    @staticmethod
+    def _draw(fmt: MemeFormat, build: MemeBuild, art: ArtDirection, sch: Scheme | None) -> Built | None:
+        """A chart or artifact joke drawn by code; None when it is not ready to draw, or has people in it."""
+        if fmt.paint_only or validate(fmt, build)[0]:
             return None
         try:
             return (build, *render_build(fmt, build, art.palette, sch))
         except ImageProviderError:
             return None
 
-    @staticmethod
-    def _from_current(fmt: MemeFormat, current: dict[str, Any], art: ArtDirection, sch: Scheme) -> Built | None:
-        if fmt.paint_only:
-            return None
-        try:
-            build = MemeBuild.model_validate(current)
-            return (build, *render_build(fmt, build, art.palette, sch))
-        except (ImageProviderError, ValueError):
-            return None
+    def _drawable(self, concepts: list[MemeConcept], order: list[int], art: ArtDirection, sch: Scheme, limit: int) -> list[_Candidate]:
+        """The best pitches code can draw, at most ``limit``, in rank order."""
+        out: list[_Candidate] = []
+        for i in order:
+            fmt = get_format(concepts[i].format)
+            built = self._draw(fmt, concept_build(fmt, concepts[i]), art, sch) if fmt else None
+            if fmt is not None and built is not None:
+                out.append(_Candidate(i, concepts[i], fmt, built))
+            if len(out) >= limit:
+                break
+        return out
 
     async def _revise(
         self, fmt: MemeFormat, current: MemeBuild, instruction: str, art: ArtDirection, usage: UsageSink | None, sch: Scheme | None = None
@@ -1226,7 +1127,6 @@ class MemeMaker:
             )
 
         def draw(build: MemeBuild, last: bool) -> tuple[bytes, int, int]:
-            build.art, build.cast_defs = [], ""
             blocking, style = validate(fmt, build)
             if blocking or (style and not last):
                 raise ImageProviderError("\n".join(blocking + style))
@@ -1239,65 +1139,7 @@ class MemeMaker:
             return None
         return build, png, width, height
 
-    async def _restage(
-        self,
-        state: dict[str, Any],
-        fmt: MemeFormat,
-        current: MemeBuild,
-        instruction: str,
-        art: ArtDirection,
-        usage: UsageSink | None,
-        *,
-        sch: Scheme | None = None,
-    ) -> Built | None:
-        """Change a code-drawn meme: Claude changes the words, the casting, a role's beats (pose, expression, accessory,
-        prop) or the comic panels; code redraws it."""
-        from inferno_ghostwriter.images.memes.stagings import beats_menu, pin_beats
 
-        snapshot = {
-            "texts": [t.model_dump() for t in current.texts],
-            "cast": [c.model_dump() for c in current.cast],
-            "panels": [p.model_dump() for p in current.panels],
-        }
-        prompt = render(
-            "meme_restage",
-            instruction=instruction.strip(),
-            spec=build_spec(fmt),
-            beats=beats_menu(fmt.id) or "(a comic: its beats are its panels, change them in `panels`)",
-            current=json.dumps(snapshot, indent=1),
-            kit=KIT_IN_SYSTEM,
-        )
-        try:
-            edit = await self.llm.structured(
-                task=f"meme edit ({fmt.id})",
-                system=self.system,
-                prompt=prompt,
-                schema=MemeStagingEdit,
-                effort=self.settings.effort_images,
-                max_tokens=8000,
-                usage=usage,
-            )
-        except LLMError as exc:
-            log.info("Meme restage failed: %s", exc)
-            return None
-        build = current.model_copy(
-            update={
-                "texts": edit.texts or current.texts,
-                "cast": pin_beats(fmt.id, edit.cast, current.cast) if edit.cast else current.cast,
-                "panels": edit.panels if fmt.family == "comic" and edit.panels else current.panels,
-            }
-        )
-        build = build.model_copy(update={"alt": alt_text(fmt, build.texts, build.data, build.cast, build.panels)})
-        blocking, _ = validate(fmt, build)
-        if blocking:
-            return None
-        try:
-            return (build, *render_build(fmt, build, art.palette, sch or scheme_of(state, art.palette)))
-        except ImageProviderError:
-            return None
-
-
-KIT_IN_SYSTEM = "(listed in the system prompt under The cast and the scene kit)"
 MENU_IN_SYSTEM = "(listed in the system prompt under The meme formats)"
 
 
@@ -1323,18 +1165,11 @@ def stored_painting(state: dict[str, Any], art: ArtDirection | None = None) -> t
     painted: dict[str, Any] = stored if isinstance(stored, dict) else {}
     ask = ""
     if art is not None:
-        ask = casting.requested_kind(cast=art.cast, tweak_ids=[t.id for t in art.tweaks if t.dimension == "cast"], painted=True)
+        ask = casting.requested_kind(cast=art.cast, tweak_ids=[t.id for t in art.tweaks if t.dimension == "cast"])
         # An edit that recast it ("make it a human") holds on the next redraw: the brief is written again for that cast.
-        edited = casting.requested_kind(edits=art.edits, painted=True)
+        edited = casting.requested_kind(edits=art.edits)
         if not ask and edited and edited != painted.get("cast"):
             ask = edited
     if ask:
         return "", ask
     return str(painted.get("prompt") or ""), str(painted.get("cast") or "")
-
-
-def _kit_menu() -> str:
-    from inferno_ghostwriter.images.kit.props import menu as props_menu
-    from inferno_ghostwriter.images.memes.cast import menu as cast_menu
-
-    return cast_menu() + "\n" + props_menu()

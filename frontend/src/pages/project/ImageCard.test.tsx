@@ -195,6 +195,15 @@ describe('ImageCard', () => {
     expect(screen.getByLabelText('How your earlier images steered it')).toHaveTextContent(taste)
   })
 
+  it('says when ChatGPT could not paint a picture and offers to paint it now', async () => {
+    const { sent } = setup(meme({ room: { ...ROOM, paint_note: 'ChatGPT reached its usage limit' } }))
+    expect(screen.getByText('Drawn by code this time')).toBeInTheDocument()
+    expect(screen.getByText(/ChatGPT reached its usage limit/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Paint it now' }))
+    // The painted idea is the best one the board has not shown yet.
+    await waitFor(() => expect(sent('/api/images/7/redraw')).toMatchObject({ rethink: true, medium: 'paint' }))
+  })
+
   it('opens the shared ideas room, ranks pitches and sends a steer with new pitches', async () => {
     const { sent } = setup()
     await userEvent.click(screen.getByRole('button', { name: 'Ideas' }))

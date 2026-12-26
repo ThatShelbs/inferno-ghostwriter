@@ -261,10 +261,10 @@ def test_image_routing_and_quality_are_saved_field_by_field(client: TestClient, 
         "svg": "auto",
         "judge": "auto",
         "raster": True,
-        "native_share": 0.9,
-        "meme_share": 0.9,
-        "art_share": 0.9,
-        "cheat_share": 0.9,
+        "native_share": 1.0,
+        "meme_share": 1.0,
+        "art_share": 1.0,
+        "cheat_share": 1.0,
         "icon_share": 0.5,
         "infographic_share": 0.35,
         "style_refs": True,
@@ -305,14 +305,48 @@ async def test_a_chosen_image_model_leads_the_job_but_never_the_judge(settings: 
     assert await router.image_route("hero image design") == [] and await router.online() == ["codex", "gemini"]
 
 
+async def test_painting_rests_after_a_usage_limit_so_pictures_are_pitched_for_code(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from inferno_ghostwriter.images import raster
+    from inferno_ghostwriter.llm import secondary
+    from inferno_ghostwriter.llm.router import image_model
+    from inferno_ghostwriter.llm.secondary import LLMQuotaError
+
+    codex = SecondaryCLI("codex", command=["codex"], discover=False)
+    codex.signed_in = AsyncMock(return_value=True)  # type: ignore[method-assign]
+    codex._codex = AsyncMock(side_effect=LLMQuotaError("limit"))  # type: ignore[method-assign]
+    claude = FakeLLM()
+    router = RoutingLLM(settings, api=claude, subscription=claude, secondary={"codex": codex})
+    assert await raster.use_native(router, settings, "slot", "meme")
+    with raster.paint_misses() as misses:
+        assert await raster.paint(router, "Subject: a cat") is None
+    assert misses == ["ChatGPT reached its usage limit"] and codex._codex.await_count == 1  # a limit is not retried
+    # The next image knows before pitching, says why, and spends nothing on a painting that cannot be made.
+    with raster.paint_misses() as misses:
+        assert not await raster.use_native(router, settings, "slot", "meme")
+        assert "reached its usage limit" in raster.failed("ChatGPT paints this", "Try later.")
+    assert misses == ["ChatGPT reached its usage limit"] and codex._codex.await_count == 1
+    # "Painted by ChatGPT" still tries, a drawing the author asked for blames nobody, and the rest ends by itself.
+    with image_model("codex", "paint"):
+        assert await router.can_paint()
+    with image_model("claude", "draw"), raster.paint_misses() as misses:
+        assert not await raster.can_paint(router) and misses == []
+    monkeypatch.setattr(secondary, "QUOTA_PAUSE", 0.0)
+    codex._paused_until = 0.0
+    assert await router.can_paint()
+
+
 def test_old_default_painting_shares_move_to_gpt_first() -> None:
     from inferno_ghostwriter.config import ImageRouting
 
     old = {"raster": True, "native_share": 0.6, "meme_share": 0.8, "art_share": 0.5}
     new = ImageRouting.model_validate(ImageRouting.upgrade(old))
-    assert (new.native_share, new.meme_share, new.art_share, new.cheat_share) == (0.9, 0.9, 0.5, 0.9)  # a chosen 0.5 stays
-    saved = {"native_share": 0.6, "cheat_share": 0.9}
-    assert ImageRouting.upgrade(saved) == saved  # already on the new settings: untouched
+    assert (new.native_share, new.meme_share, new.art_share, new.cheat_share) == (1.0, 1.0, 0.5, 1.0)  # a chosen 0.5 stays
+    # The next round of defaults (0.9) moves too, and the author's own choices never do.
+    assert ImageRouting.upgrade({"native_share": 0.9, "cheat_share": 0.9}) == {"native_share": 1.0, "cheat_share": 1.0}
+    chosen = {"native_share": 0.25, "meme_share": 0.0, "art_share": 1.0}
+    assert ImageRouting.upgrade(chosen) == chosen
 
 
 def test_paintings_ask_gpt_to_art_direct_its_own_prompt() -> None:

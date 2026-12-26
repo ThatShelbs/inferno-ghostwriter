@@ -19,8 +19,7 @@ One source feeds the writers' room (``writers``: why it works and the remix rule
 (``checklist``: what to check a candidate against, with or without a reference picture). Chart jokes, fake artifacts
 and free comics have no original scene, so they carry only the joke logic and the remix rules.
 
-Role names match the staging's cast roles (``stagings.ROLES``) where a format is staged by code; the figure kit's own
-vocabulary (pose and expression ids) is not used here: this is prose for a model to read.
+Everything here is prose for a model to read: GPT paints these scenes, code never draws them.
 """
 
 from __future__ import annotations

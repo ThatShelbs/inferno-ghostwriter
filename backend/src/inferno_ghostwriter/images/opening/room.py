@@ -5,7 +5,7 @@
 2. **Rank** (``judge.rank_pitches``): one judge call scores every concept (story fit, clarity, surprise) and may
    veto one; a concept whose ``anchor`` quote is not in the post ranks last.
 3. **Research** (data styles only): the winning claim's numbers are looked up with web search.
-4. **Build**: Claude SVG (visual metaphor and receipt; linted, snapped to the scheme, library figures injected), a
+4. **Build**: Claude SVG (visual metaphor and receipt; linted, snapped to the scheme), a
    data-art engine (``images/art``), a code template (cheat sheet,
    versus, big number, framework, chart) or the meme room. Every number a data opener prints must pass ``facts.check``.
    A fresh opener builds its best ``image_candidates`` concepts at once.
@@ -28,6 +28,7 @@ import json
 import logging
 import random
 import re
+from collections.abc import Collection
 from dataclasses import dataclass, field, replace
 from typing import Any
 
@@ -44,8 +45,6 @@ from inferno_ghostwriter.images.base import (
     repair_note,
     thumbnail_png,
 )
-from inferno_ghostwriter.images.figures import FigureColors, catalog_text
-from inferno_ghostwriter.images.figures import inject as inject_figures
 from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, MemeResult
@@ -288,12 +287,14 @@ def _style_menu(ids: list[str]) -> str:
     return "\n".join(lines)
 
 
-def pick_builds(concepts: list[dict[str, Any]], order: list[int], count: int) -> list[int]:
+def pick_builds(concepts: list[dict[str, Any]], order: list[int], count: int, painted: Collection[str] = ()) -> list[int]:
     """The concepts worth building, best first: one per style before a second of any (so the judge compares
     different kinds of picture), never one ruled out while others remain, and at most one meme. A meme is a whole
-    writers' room of its own (the costliest build), so it is built only when the ranking put it first."""
+    writers' room of its own (the costliest build), so it is built only when the ranking put it first. After the best
+    concept, styles GPT will paint (``painted``) come first: they are the ones that win."""
     pool = [i for i in order if not ruled_out(concepts[i])] or order
     pool = [i for k, i in enumerate(pool) if k == 0 or concepts[i].get("style") != "meme"] or pool
+    pool = pool[:1] + sorted(pool[1:], key=lambda i: concepts[i].get("style") not in painted)
     picks: list[int] = []
     for distinct in (True, False):
         for i in pool:
@@ -364,8 +365,8 @@ class OpeningRoom:
         self.llm = llm
         self.settings = settings
         self.memes = memes
-        # The figure library rides in the cached system prompt; the post follows in its own cached block (``with_post``).
-        self.system = [SystemBlock(raw("opening_system") + "\n\n## Figure library\n" + catalog_text(), cache=True, ttl="1h")]
+        # The post follows in its own cached block (``with_post``).
+        self.system = [SystemBlock(raw("opening_system"), cache=True, ttl="1h")]
         self.references = ReferenceLibrary(settings.image_reference_dir)
 
     # -- public ------------------------------------------------------------------------
@@ -544,14 +545,14 @@ class OpeningRoom:
     ) -> tuple[int, _Built, list[Drawn]] | None:
         """Build the best concepts at once, let the judge look at the pictures, refine the best and keep them as
         finalists; None if none could be built."""
-        picks = pick_builds(state["concepts"], order, max(2, min(self.settings.image_candidates, fanout(self.settings).builds)))
+        plan = await self.paint_plan(ctx)
+        picks = pick_builds(state["concepts"], order, max(2, min(self.settings.image_candidates, fanout(self.settings).builds)), plan)
         concepts = load_concepts(state)
         scratch = [json.loads(json.dumps(state)) for _ in picks]
         options: list[list[Any]] = []
         # GPT paints the candidates whose style rolled painted (visual metaphors, data art, cheat sheets: each style has
         # its own share); code builds the rest, so a painting can still lose to a chart. A painted cheat sheet keeps its
         # code-drawn template as the fallback for words the judge says GPT got wrong.
-        plan = await self.paint_plan(ctx)
         fallbacks: dict[int, _Built] = {}
         await drawing(len(picks))
 
@@ -803,9 +804,13 @@ class OpeningRoom:
                 build=OpeningBuild.model_validate(state["build"]) if state.get("build") else None,
             )
             if painted is None:
-                raise ImageProviderError(
-                    "GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let Claude draw it."
-                )
+                raise ImageProviderError(raster.failed("ChatGPT paints this picture", "Try again, or Redraw to let code draw the idea."))
+            return self._finish(state, painted)
+        if style.id == "editorial" and casting.requested_kind(edits=[instruction]) and not houserules.freeform():
+            # The author asks for a person or an animal in a drawn scene: only a painting can show one well.
+            painted = await self._paint(concept, ctx, art, scheme_of(state, art.palette), note=instruction, current=current, usage=usage)
+            if painted is None:
+                raise ImageProviderError(raster.nobody_drawn())
             return self._finish(state, painted)
         if state.get("art") and style.id == "data_art":
             note += f"\nThe current settings to edit:\n<current>\n{json.dumps(state['art'], indent=1)}\n</current>\n"
@@ -855,9 +860,7 @@ class OpeningRoom:
                 self._chosen_concept(state), ctx, art, sch, note=note, current=current_png, usage=usage, build=build
             )
             if painted is None:
-                raise ImageProviderError(
-                    "GPT image generation is unavailable. Sign in to Codex in Settings, or Redraw to let code draw it."
-                )
+                raise ImageProviderError(raster.failed("ChatGPT paints this picture", "Try again, or Redraw to let code draw the idea."))
             return self._finish(state, painted)
         return self._drawn_build(state, template, build, art)
 
@@ -1223,7 +1226,7 @@ class OpeningRoom:
             subject = f"{lead}\nA visual metaphor: {concept.concept}"
             if concept.reader_takeaway:
                 subject += f"\nWhat a reader should get at a glance: {concept.reader_takeaway}"
-        kind = casting.paint_kind(seed, casting.requested_kind(cast=art.cast, note=f"{ctx.note} {art.note}", painted=True, edits=art.edits))
+        kind = casting.paint_kind(seed, casting.requested_kind(cast=art.cast, note=f"{ctx.note} {art.note}", edits=art.edits))
         brief = raster.prompt_for(
             subject,
             shape=raster.aspect(1600, 900),
@@ -1365,8 +1368,6 @@ class OpeningRoom:
         usage: UsageSink | None,
     ) -> _Built:
         allowed = dimensions_for("hero", style.id)
-        if style.id == "editorial":
-            fix += "\nAny person or character comes from the figure library in the system prompt (never drawn freehand).\n"
         prompt = render(
             "opening_build_svg",
             style_label=style.label,
@@ -1417,8 +1418,7 @@ class OpeningRoom:
             report = lint(made.svg, size=(1600, 900), allowed_colors=colors, safe_band=(SAFE_TOP, SAFE_BOTTOM), what="the opening image")
             if report.problems and not last:
                 raise ImageProviderError("\n".join(report.problems))
-            # Library figures are added after the color snap, so skin and hair keep their natural tones.
-            made.svg = inject_figures(report.svg, FigureColors.from_scheme(sch))
+            made.svg = report.svg
             png, width, height = svg_to_png(made.svg, width=1600)
             if not _png_aspect_ok(width, height) and not houserules.freeform():  # Freeform lifts the 16:9 lock
                 raise ImageProviderError("Use viewBox `0 0 1600 900`: the opening image must be 16:9.")

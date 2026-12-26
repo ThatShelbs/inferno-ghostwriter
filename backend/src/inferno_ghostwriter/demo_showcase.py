@@ -172,25 +172,30 @@ INTERVIEW = [
     "Who got the page, and what did they wish they had been told?",
 ]
 
+# The desk at 3 a.m.: a model slides under its alert line on the big screen while the phone lights up. Nobody is there.
 HERO_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><defs>'
-    '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b0c41"/><stop offset=".55" stop-color="#781c6d"/>'
-    '<stop offset="1" stop-color="#ed6925"/></linearGradient>'
-    '<linearGradient id="gh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fcffa4" stop-opacity=".95"/>'
-    '<stop offset="1" stop-color="#fb9b06" stop-opacity=".55"/></linearGradient>'
-    '<filter id="soft"><feGaussianBlur stdDeviation="22"/></filter></defs>'
-    '<rect width="1600" height="900" fill="url(#bg)"/>'
-    '<ellipse cx="800" cy="800" rx="640" ry="70" fill="#000004" opacity=".35" filter="url(#soft)"/>'
-    '<g transform="translate(900 150)"><rect width="520" height="340" rx="26" fill="#1b0c41" stroke="#fb9b06" stroke-width="5"/>'
-    '<polyline points="40,90 120,100 200,120 280,190 360,240 440,270" fill="none" stroke="#fcffa4" stroke-width="10" stroke-linecap="round"/>'
-    '<polyline points="40,200 440,200" fill="none" stroke="#cf4446" stroke-width="8" stroke-dasharray="14 12"/>'
-    '<circle cx="440" cy="270" r="14" fill="#fb9b06"/></g>'
-    '<g transform="translate(330 220)"><path d="M90 520 C80 380 120 300 230 300 C340 300 380 380 370 520 Z" fill="url(#gh)"/>'
-    '<circle cx="230" cy="190" r="100" fill="url(#gh)"/>'
-    '<ellipse cx="195" cy="190" rx="14" ry="20" fill="#1b0c41"/><ellipse cx="265" cy="190" rx="14" ry="20" fill="#1b0c41"/>'
-    '<path d="M205 240 Q230 258 255 240" stroke="#1b0c41" stroke-width="8" fill="none" stroke-linecap="round"/></g>'
-    '<g transform="translate(420 700)"><rect width="520" height="26" rx="13" fill="#000004" opacity=".7"/>'
-    '<path d="M60 0 L100 -70 L420 -70 L470 0 Z" fill="#1b0c41" stroke="#fb9b06" stroke-width="4"/></g></svg>'
+    '<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0d0829"/><stop offset="1" stop-color="#4a0c6b"/>'
+    '</linearGradient><radialGradient id="lit" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#a52c60" stop-opacity=".8"/>'
+    '<stop offset="1" stop-color="#a52c60" stop-opacity="0"/></radialGradient>'
+    '<linearGradient id="fall" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ed6925" stop-opacity=".55"/>'
+    '<stop offset="1" stop-color="#ed6925" stop-opacity="0"/></linearGradient></defs>'
+    '<rect width="1600" height="900" fill="url(#bg)"/><ellipse cx="760" cy="400" rx="820" ry="430" fill="url(#lit)"/>'
+    '<rect x="700" y="640" width="120" height="90" fill="#000004"/><rect x="600" y="716" width="320" height="26" rx="13" fill="#000004"/>'
+    '<rect x="280" y="110" width="960" height="540" rx="30" fill="#000004"/><rect x="308" y="138" width="904" height="484" rx="14" fill="#1b0c41"/>'
+    '<g stroke="#781c6d" stroke-width="2"><path d="M308 240 H1212 M308 340 H1212 M308 540 H1212"/></g>'
+    '<path d="M350 215 C480 200 560 235 650 260 C760 290 800 380 900 440 C1000 500 1080 540 1170 562 L1170 622 L350 622 Z" fill="url(#fall)"/>'
+    '<path d="M350 215 C480 200 560 235 650 260 C760 290 800 380 900 440 C1000 500 1080 540 1170 562" fill="none" stroke="#fcffa4" '
+    'stroke-width="14" stroke-linecap="round"/>'
+    '<path d="M308 440 H1212" stroke="#cf4446" stroke-width="7" stroke-dasharray="26 18"/>'
+    '<circle cx="1170" cy="562" r="40" fill="#fb9b06" opacity=".3"/><circle cx="1170" cy="562" r="19" fill="#fb9b06"/>'
+    '<rect x="0" y="742" width="1600" height="158" fill="#000004"/><rect x="0" y="742" width="1600" height="6" fill="#781c6d"/>'
+    '<g transform="translate(1290 560) rotate(-8 60 100)"><rect x="-16" y="-16" width="152" height="232" rx="34" fill="#fb9b06" opacity=".25"/>'
+    '<rect width="120" height="200" rx="20" fill="#000004" stroke="#fb9b06" stroke-width="5"/><rect x="14" y="22" width="92" height="156" rx="8" '
+    'fill="#fb9b06"/><path d="M60 60 L88 120 H32 Z" fill="#000004"/><rect x="56" y="80" width="8" height="22" fill="#fb9b06"/>'
+    '<rect x="56" y="107" width="8" height="8" fill="#fb9b06"/></g>'
+    '<g transform="translate(150 640)"><path d="M100 30 H128 Q150 30 150 52 T128 76 H100" fill="none" stroke="#cf4446" stroke-width="13"/>'
+    '<rect width="106" height="112" rx="14" fill="#cf4446"/><rect y="20" width="106" height="12" fill="#fb9b06"/></g></svg>'
 )
 
 DIAGRAM_SVG = (
@@ -277,7 +282,7 @@ def _rows(*rows: tuple[str, float, str]) -> list[dict[str, Any]]:
 OPENING_CONCEPTS: dict[str, dict[str, str]] = {
     "editorial": {
         "hook": "Every launch is a promise; the on-call engineer is the one who has to keep it.",
-        "concept": "An engineer sits at a laptop watching a glowing dashboard, one eye on a dipping line.",
+        "concept": "An empty desk at 3 a.m.: the big screen shows a line sliding under its alert mark while the phone lights up.",
     },
     "data_art": {
         "hook": "Slow drift is oddly beautiful until it is your model.",

@@ -11,15 +11,14 @@ from inferno_ghostwriter.demo import DEMO_MEME_TEXTS, FakeLLM, meme_ideas_payloa
 from inferno_ghostwriter.images import casting
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, scenes
 from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FORMATS, PAINT_ONLY, build_spec, get_format, menu, paint_name
-from inferno_ghostwriter.images.memes.generate import FIXED_CAST, cast_for, paint_cast, paint_prompt, paints_homage
+from inferno_ghostwriter.images.memes.generate import FIXED_CAST, concept_build, paint_cast, paint_prompt, paints_homage
 from inferno_ghostwriter.images.memes.specs import MemeConcept, MemeIdeas
-from inferno_ghostwriter.images.memes.stagings import ROLES
 
 POST = MemeContext(title="Pie Charts Are Lame", markdown="# Pie Charts Are Lame\n\nUse bars.", voice_profile="", brief="Closing laugh")
 ART = ArtDirection(visual_style="flat vector")
 
 # Formats that recreate one famous picture: every one needs its whole scene.
-FAMOUS = [f for f in ALL_FORMATS if f.paint_only or (f.family in ("classic", "caption") and f.id != "classic_caption")]
+FAMOUS = [f for f in PAINT_ONLY if f.family in ("classic", "caption") and f.id != "classic_caption"]
 # The brain ladder shows no one: its four pictures are staged, with nobody to dress.
 NO_PLAYERS = {"expanding_brain"}
 
@@ -75,16 +74,6 @@ def test_charts_artifacts_and_comics_carry_only_their_joke_logic() -> None:
         assert scenes.brief(fmt.id) == "" and scenes.look(fmt.id) == "" and scenes.writers(fmt.id), fmt.id
 
 
-def test_scene_roles_are_the_roles_code_stages() -> None:
-    # The same role names the staging code casts, so a pitch's `cast` and the painter's brief talk about the same people.
-    for format_id, roles in ROLES.items():
-        scene = scenes.SCENES[format_id]
-        if not scene.staged:
-            continue
-        named = {p.role for p in scene.players}
-        assert {r.name for r in roles} <= named, format_id
-
-
 def test_scenes_never_offer_a_retired_character_or_a_weapon() -> None:
     retired = re.compile(r"\b(ghosts?|robots?)\b", re.I)
     armed = re.compile(r"\b(guns?|pistols?|rifles?|knife|knives)\b", re.I)
@@ -102,7 +91,7 @@ def test_the_writers_menu_says_why_each_format_works_and_how_it_may_be_remixed()
     for fmt in ALL_FORMATS:
         scene = scenes.SCENES[fmt.id]
         assert scene.why_it_works in text and scene.may_change in text and scene.must_keep in text, fmt.id
-    line = next(row for row in menu().splitlines() if row.startswith("- `distracted`"))
+    line = next(row for row in menu(painted=True).splitlines() if row.startswith("- `distracted`"))
     assert " Why it works: " in line and " Remix: you may change " in line and "; always keep " in line
     # A pitch can say its one remix, and the demo room does for the famous formats.
     assert "remix" in MemeConcept.model_fields
@@ -113,13 +102,14 @@ def test_the_writers_menu_says_why_each_format_works_and_how_it_may_be_remixed()
 
 async def test_the_room_pitches_with_the_scene_bible_and_shows_the_remix_to_the_judge() -> None:
     llm = FakeLLM()
+    llm.painter = True
     maker = MemeMaker(llm, Settings())
     await maker.make("", POST, ART, meme_format="nope_yep")
     ideas = next(c for c in llm.calls if c["task"] == "meme ideas")
     # The format menu (with each original's "Why it works") rides in the cached system block, not in every prompt.
     system = "".join(block.text for block in ideas["system"])
     assert "Why it works:" in system and "Why it works:" not in ideas["prompt"] and "give `remix`" in ideas["prompt"]
-    assert "One remix, or none." in maker.system[0].text and casting.HOMAGE in maker.system[0].text
+    assert "may carry ONE change from its original" in maker.system[0].text and casting.HOMAGE in maker.system[0].text
     pitches = next(c for c in llm.calls if c["task"] == "image pitch judge")
     assert "Remix of the original: A tiny bar chart is stitched on the jacket." in pitches["prompt"]
     sheet = next(c for c in llm.calls if c["task"] == "image sheet judge")
@@ -127,14 +117,10 @@ async def test_the_room_pitches_with_the_scene_bible_and_shows_the_remix_to_the_
     assert "'Drake Hotline Bling' meme. It must show:" in sheet["prompt"]
 
 
-def test_code_specs_carry_the_original_too() -> None:
-    fmt = get_format("distracted")
-    assert fmt is not None
-    spec = build_spec(fmt)
-    assert "The original it must read as, 'Distracted Boyfriend':" in spec and "Beat by beat:" in spec
-    assert "Why it works:" in spec and "A remix may change" in spec
-    venn = get_format("venn")
-    assert venn is not None and "Beat by beat:" not in build_spec(venn) and "Why it works:" in build_spec(venn)
+def test_code_specs_carry_the_joke_logic_and_the_remix_rule() -> None:
+    for fmt in FORMATS:
+        spec, scene = build_spec(fmt), scenes.SCENES[fmt.id]
+        assert f"Why it works: {scene.why_it_works}" in spec and f"always keep {scene.must_keep}" in spec
 
 
 def test_a_painting_is_named_as_the_internet_knows_it() -> None:
@@ -173,48 +159,36 @@ def test_a_famous_format_keeps_its_originals_cast() -> None:
         fmt = get_format(format_id)
         assert fmt is not None and format_id not in FIXED_CAST and not paints_homage(fmt)
 
-    def concept(format_id: str, premise: str) -> MemeConcept:
-        return pitch(format_id).model_copy(update={"premise": premise, "cast": []})
-
-    # No people-or-dog roll for a classic, whatever the joke: code draws and GPT paints the original's cast.
+    # No roll for a classic, whatever the joke: GPT paints the original's cast.
     drake = get_format("nope_yep")
     fine = get_format("this_is_fine")
     assert drake is not None and fine is not None
     for n in range(40):
-        cast, _ = cast_for(drake, concept("nope_yep", f"joke {n}"), None)
-        assert cast and {c.kind for c in cast} == {"person"}
-        cast, _ = cast_for(fine, concept("this_is_fine", f"joke {n}"), None)
-        assert cast and {c.kind for c in cast} == {"dog"}
         assert paint_cast(drake, f"joke {n}", None) == "person" and paint_cast(fine, f"joke {n}", None) == "dog"
     # The author can still ask for someone else.
     asked = ArtDirection(visual_style="x", note="make it a dog")
-    cast, _ = cast_for(drake, concept("nope_yep", "joke"), asked)
-    assert {c.kind for c in cast} == {"dog"} and paint_cast(drake, "joke", asked) == "dog"
+    assert paint_cast(drake, "joke", asked) == "dog"
 
 
 def test_this_is_fine_is_painted_as_the_dog_it_is() -> None:
-    from inferno_ghostwriter.images.memes.generate import concept_build
-
     fmt = get_format("this_is_fine")
     assert fmt is not None
     idea = pitch("this_is_fine")
-    brief = paint_prompt(fmt, concept_build(fmt, idea, ART), sch=None, art=ART, concept=idea, cast_kind="dog")
+    brief = paint_prompt(fmt, concept_build(fmt, idea), sch=None, art=ART, concept=idea, cast_kind="dog")
     assert "a cartoon dog" in brief and "Characters: The original meme's own cast" in brief
     assert "a person" not in brief.split("Characters:")[1].split("\n")[0]
     # An asked-for recast replaces who plays it, in the original's clothes and poses.
-    recast = paint_prompt(fmt, concept_build(fmt, idea, ART), sch=None, art=ART, concept=idea, cast_kind="cat")
+    recast = paint_prompt(fmt, concept_build(fmt, idea), sch=None, art=ART, concept=idea, cast_kind="cat")
     assert "Characters: Recast" in recast
 
 
-@pytest.mark.parametrize("fmt", [f for f in ALL_FORMATS if f.paint_only or f.family in ("classic", "comic", "caption")], ids=lambda f: f.id)
+@pytest.mark.parametrize("fmt", PAINT_ONLY, ids=lambda f: f.id)
 def test_every_paintable_format_gets_a_brief_with_staging_for_every_role(fmt: object) -> None:
-    from inferno_ghostwriter.images.memes.generate import concept_build
-
     format_id = fmt.id  # type: ignore[attr-defined]
     assert format_id in DEMO_MEME_TEXTS or fmt.paint_only or format_id.startswith("comic_")  # type: ignore[attr-defined]
     idea = pitch(format_id)
     kind = paint_cast(fmt, idea.premise, ART)  # type: ignore[arg-type]
-    brief = paint_prompt(fmt, concept_build(fmt, idea, ART), title="T", sch=None, art=ART, concept=idea, cast_kind=kind)  # type: ignore[arg-type]
+    brief = paint_prompt(fmt, concept_build(fmt, idea), title="T", sch=None, art=ART, concept=idea, cast_kind=kind)  # type: ignore[arg-type]
     assert "Who does what, beat by beat:\n- " in brief and "The words, each in its place" in brief
     scene = scenes.SCENES[format_id]
     if scene.staged:
@@ -224,12 +198,12 @@ def test_every_paintable_format_gets_a_brief_with_staging_for_every_role(fmt: ob
             assert f"- {beat.name} ({beat.camera})" in brief
         assert scene.must_keep in brief and scenes.SCENE_WINS in brief
         # The description-only brief keeps the whole scene and drops the name and the source.
-        plain = paint_prompt(fmt, concept_build(fmt, idea, ART), title="T", sch=None, art=ART, concept=idea, cast_kind=kind, named=False)  # type: ignore[arg-type]
+        plain = paint_prompt(fmt, concept_build(fmt, idea), title="T", sch=None, art=ART, concept=idea, cast_kind=kind, named=False)  # type: ignore[arg-type]
         assert scenes.NAMED_MARK not in plain and scene.source not in plain and scene.setting in plain
         if scene.internet_name != fmt.name:  # type: ignore[attr-defined]
             assert f"'{scene.internet_name}'" not in plain
 
 
 def test_code_drawn_and_paint_only_formats_are_all_covered() -> None:
-    assert len(FORMATS) == 29 and len(PAINT_ONLY) == 8 and len(scenes.SCENES) == 37
+    assert len(FORMATS) == 10 and len(PAINT_ONLY) == 27 and len(scenes.SCENES) == 37
     assert sum(1 for s in scenes.SCENES.values() if s.staged) == len(FAMOUS) + 1  # plus the caption meme's loose scene

@@ -707,6 +707,7 @@ export interface ImageRoomOut {
   suggested?: string[];
   taste?: string;
   unjudged?: string;
+  paint_note?: string;
 }
 
 export interface ImageRouting {

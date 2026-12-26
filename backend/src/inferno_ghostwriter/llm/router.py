@@ -323,7 +323,16 @@ class RoutingLLM:
         medium = _image_medium.get()
         if painting_refused():
             return False
-        return bool((self.settings.secondary.images.raster or medium == "paint") and codex is not None and await codex.signed_in())
+        if codex is None or not (self.settings.secondary.images.raster or medium == "paint"):
+            return False
+        return (medium == "paint" or not codex.paint_paused) and await codex.signed_in()
+
+    def paint_paused(self) -> bool:
+        """Whether pictures are drawn by code just now only because ChatGPT ran into its usage limit a moment ago. An
+        explicit "painted by ChatGPT" still tries."""
+        codex = self.secondary.get("codex")
+        off = painting_refused() or _image_medium.get() == "paint" or not self.settings.secondary.images.raster
+        return codex is not None and not off and codex.paint_paused
 
     async def online(self) -> list[SecondaryProvider]:
         """The optional models signed in now (the choices an image dialog may offer besides Claude)."""
@@ -375,6 +384,12 @@ def painting_refused() -> bool:
 def chosen_medium() -> ImageMedium | None:
     """How the author asked this job's pictures to be made (``image_model``'s ``medium``), or None to follow the model."""
     return _image_medium.get()
+
+
+def paint_paused(llm: LLM) -> bool:
+    """Whether ``llm`` would paint, but ChatGPT reached its usage limit a moment ago."""
+    check = getattr(llm, "paint_paused", None)
+    return bool(check and check())
 
 
 async def can_paint(llm: LLM) -> bool:

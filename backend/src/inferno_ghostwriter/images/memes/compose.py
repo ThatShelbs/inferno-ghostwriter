@@ -1,44 +1,33 @@
-"""Compose a meme from a format and Claude's build: code draws the layout, frames, bubbles and text;
-Claude's SVG fills each art region. Model SVG is never executed: the composite is sanitized and
-rasterized by resvg, then text is fitted and drawn with Pillow."""
+"""Compose a code-drawn meme (a joke chart or a fake artifact): code draws the layout, the marks and every word.
+The SVG is rasterized by resvg, then text is fitted and drawn with Pillow. Memes with people in them are painted
+instead (``generate.py``); nothing here draws a character."""
 
 from __future__ import annotations
 
 import io
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from lxml import etree
 from PIL import Image, ImageDraw
 
 from inferno_ghostwriter.images.base import ImageProviderError
-from inferno_ghostwriter.images.kit.props import Stage
 from inferno_ghostwriter.images.memes import charts
-from inferno_ghostwriter.images.memes.formats import ArtRegion, Box, MemeFormat
-from inferno_ghostwriter.images.memes.settings import settings_for
+from inferno_ghostwriter.images.memes.formats import Box, MemeFormat
 from inferno_ghostwriter.images.memes.specs import MemeDatum, MemeText
-from inferno_ghostwriter.images.memes.stagings import Cast, stage_art
 from inferno_ghostwriter.images.memes.text import STYLES, Fitted, draw_fitted, fit_text
 from inferno_ghostwriter.images.palettes import INK_DARK, SURFACES, Scheme, brand_scheme, contrast, house_ramp, scheme
-from inferno_ghostwriter.images.render import SVG_NS, parse_xml, svg_to_png
-
-XLINK_NS = "http://www.w3.org/1999/xlink"
-INK = "#14101f"
-BUBBLE_PAD = 24
-BUBBLE_TAIL = 46
+from inferno_ghostwriter.images.render import SVG_NS, svg_to_png
 
 
 @dataclass(frozen=True)
 class Theme:
-    """The colors the composer paints templates with (comic gutters, chat header, chart marks, alignment bands)."""
+    """The colors the composer paints templates with (chat header, chart marks, alignment bands)."""
 
-    dark: str  # gutters, headers, dark surfaces
+    dark: str  # headers, dark surfaces
     paper: str  # light chart and card backgrounds
-    ink: str  # outlines, frames, bubble borders
+    ink: str  # outlines
     accents: tuple[str, ...]  # six chart and avatar colors, most vivid first
     bands: tuple[str, str, str]  # three dark colors that carry white text
-    bubble_fill: str = "#ffffff"
 
 
 def theme_for(sch: Scheme) -> Theme:
@@ -83,188 +72,11 @@ class Placed:
 @dataclass
 class Scene:
     under: list[str] = field(default_factory=list)
-    over: list[str] = field(default_factory=list)
     texts: list[Placed] = field(default_factory=list)
     boxes: dict[str, Box] = field(default_factory=dict)
 
 
-# -- SVG fragments from Claude ----------------------------------------------------
-
-_PROLOG_RE = re.compile(r"<\?xml[^>]*\?>|<!DOCTYPE[^>]*>", re.IGNORECASE)
-
-
-def _parse(fragment: str, what: str) -> tuple[list[etree._Element], str | None]:
-    """Parse model SVG that may or may not have its own <svg> wrapper; returns its elements and viewBox."""
-    body = _PROLOG_RE.sub("", fragment or "").strip()
-    root = parse_xml(f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}">{body}</svg>'.encode(), what)
-    children = [c for c in root if isinstance(c.tag, str)]
-    if body and not children:
-        raise ImageProviderError(f"The SVG for {what} has nothing that can be drawn.")
-    if len(children) == 1 and etree.QName(children[0]).localname == "svg":
-        inner = children[0]
-        return [c for c in inner if isinstance(c.tag, str)], inner.get("viewBox")
-    return children, None
-
-
-def _ids(elements: list[etree._Element]) -> set[str]:
-    return {el.get("id") for root in elements for el in root.iter() if isinstance(el.tag, str) and el.get("id")}
-
-
-def _prefix_ids(elements: list[etree._Element], prefix: str) -> None:
-    """Make ids unique per region, so two regions' gradients named 'g1' don't collide."""
-    ids = _ids(elements)
-    if not ids:
-        return
-    pattern = re.compile(r"#(" + "|".join(re.escape(i) for i in sorted(ids, key=len, reverse=True)) + r")(?![\w-])")
-    for root in elements:
-        for el in root.iter():
-            if not isinstance(el.tag, str):
-                continue
-            if el.get("id") in ids:
-                el.set("id", f"{prefix}-{el.get('id')}")
-            for attr, value in el.attrib.items():
-                if "#" in value:
-                    el.set(attr, pattern.sub(lambda m: f"#{prefix}-{m.group(1)}", value))
-            if etree.QName(el).localname == "style" and el.text:
-                el.text = pattern.sub(lambda m: f"#{prefix}-{m.group(1)}", el.text)
-
-
-def _serialize(elements: list[etree._Element]) -> str:
-    return "".join(etree.tostring(el, encoding="unicode") for el in elements)
-
-
-def region_svg(region: ArtRegion, fragment: str) -> str:
-    elements, view_box = _parse(fragment, f"the '{region.name}' art")
-    _prefix_ids(elements, f"r-{region.name}")
-    x, y, w, h = region.box
-    fit = "xMidYMid slice" if region.opaque else "xMidYMid meet"
-    return (
-        f'<svg x="{x}" y="{y}" width="{w}" height="{h}" viewBox="{view_box or f"0 0 {w} {h}"}" '
-        f'preserveAspectRatio="{fit}" overflow="hidden">{_serialize(elements)}</svg>'
-    )
-
-
-def cast_svg(cast_defs: str) -> str:
-    if not cast_defs.strip():
-        return ""
-    elements, _ = _parse(cast_defs, "the cast")
-    # Unwrap a <defs> the model may have added itself.
-    flat: list[etree._Element] = []
-    for el in elements:
-        if etree.QName(el).localname == "defs":
-            flat.extend(c for c in el if isinstance(c.tag, str))
-        else:
-            flat.append(el)
-    return f"<defs>{_serialize(flat)}</defs>"
-
-
-# -- Bubbles -------------------------------------------------------------------------
-
-
-def bubble_svg(x: float, y: float, w: float, h: float, speaker: str, ink: str = INK, fill: str = "#ffffff") -> str:
-    side = speaker.strip().lower()
-    if side == "left":
-        b1, b2, tip = x + w * 0.22, x + w * 0.38, (x + w * 0.14, y + h + BUBBLE_TAIL)
-    elif side == "right":
-        b1, b2, tip = x + w * 0.62, x + w * 0.78, (x + w * 0.86, y + h + BUBBLE_TAIL)
-    else:
-        b1, b2, tip = x + w * 0.42, x + w * 0.58, (x + w * 0.5, y + h + BUBBLE_TAIL)
-    base = y + h
-    tail = f"{b1:.1f},{base - 2:.1f} {tip[0]:.1f},{tip[1]:.1f} {b2:.1f},{base - 2:.1f}"
-    seam = f"{b1 + 5:.1f},{base - 9:.1f} {tip[0]:.1f},{tip[1] - 9:.1f} {b2 - 5:.1f},{base - 9:.1f}"
-    return (
-        f'<rect x="{x + 6:.1f}" y="{y + 8:.1f}" width="{w:.1f}" height="{h:.1f}" rx="30" fill="#000" opacity="0.22"/>'
-        f'<g stroke="{ink}" stroke-width="5" stroke-linejoin="round" fill="{fill}">'
-        f'<polygon points="{tail}"/><rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="30"/></g>'
-        f'<polygon points="{seam}" fill="{fill}"/>'
-    )
-
-
 # -- Scenes: what the template draws for each format ---------------------------------
-
-
-def _frame(boxes: list[Box], color: str = INK, width: int = 6) -> str:
-    return "".join(
-        f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="none" stroke="{color}" stroke-width="{width}"/>' for x, y, w, h in boxes
-    )
-
-
-def _nope_yep(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    return Scene(
-        under=['<rect x="540" y="0" width="540" height="1080" fill="#ffffff"/>'],
-        over=[
-            f'<line x1="540" y1="0" x2="540" y2="1080" stroke="{theme.ink}" stroke-width="5"/>'
-            f'<line x1="0" y1="540" x2="1080" y2="540" stroke="{theme.ink}" stroke-width="5"/>'
-        ],
-    )
-
-
-def _expanding_brain(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    lines = "".join(f'<line x1="0" y1="{i * 330}" x2="1080" y2="{i * 330}" stroke="{theme.ink}" stroke-width="5"/>' for i in (1, 2, 3))
-    return Scene(over=[lines + f'<line x1="540" y1="0" x2="540" y2="1320" stroke="{theme.ink}" stroke-width="5"/>'])
-
-
-def _button(cx: float, cy: float) -> str:
-    return (
-        f'<ellipse cx="{cx}" cy="{cy + 52}" rx="206" ry="126" fill="#2f2a3a" opacity="0.55"/>'
-        f'<rect x="{cx - 190}" y="{cy}" width="380" height="44" fill="#8c1616"/>'
-        f'<ellipse cx="{cx}" cy="{cy + 44}" rx="190" ry="115" fill="#8c1616"/>'
-        f'<ellipse cx="{cx}" cy="{cy}" rx="190" ry="115" fill="url(#btn-top)" stroke="#6b0f0f" stroke-width="3"/>'
-        f'<ellipse cx="{cx - 40}" cy="{cy - 52}" rx="110" ry="34" fill="#ffffff" opacity="0.2"/>'
-    )
-
-
-def _two_buttons(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    defs = (
-        '<defs><radialGradient id="btn-top" cx="0.4" cy="0.35" r="0.75"><stop offset="0" stop-color="#ff6b5e"/>'
-        '<stop offset="1" stop-color="#c81d1d"/></radialGradient></defs>'
-    )
-    if fmt.staged:
-        return Scene(over=[f'<line x1="0" y1="700" x2="1080" y2="700" stroke="{theme.ink}" stroke-width="6"/>'])
-    return Scene(
-        over=[
-            defs
-            + _button(300, 305)
-            + _button(780, 275)
-            + f'<line x1="0" y1="700" x2="1080" y2="700" stroke="{theme.ink}" stroke-width="6"/>'
-        ]
-    )
-
-
-def _midwit(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    scene = Scene(
-        under=[
-            f'<defs><linearGradient id="mw-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{theme.paper}"/>'
-            f'<stop offset="1" stop-color="{mix(theme.paper, theme.accents[0], 0.18)}"/></linearGradient></defs>'
-            '<rect width="1400" height="900" fill="url(#mw-bg)"/>' + charts.bell_curve_svg(colors=theme.accents, ink=theme.ink)
-        ]
-    )
-    for k, iq in enumerate((55, 70, 85, 100, 115, 130, 145)):
-        scene.texts.append(Placed((700 + (k - 3) * 150 - 45, 792, 90, 36), str(iq), "ui_bold", fill=theme.ink))
-    for k, pct in enumerate(("14%", "34%", "34%", "14%")):
-        scene.texts.append(Placed((700 + (k - 2) * 150 + 25, 742, 100, 30), pct, "ui", fill=theme.ink))
-    scene.texts.append(Placed((560, 840, 280, 44), "IQ", "ui_bold", fill=theme.ink))
-    return scene
-
-
-def _gru(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    from inferno_ghostwriter.images.memes.formats import _panels
-
-    boxes = [(x, y, 300, h) for x, y, _w, h in _panels(1200, 900, 2, 2, 12)]
-    parts = []
-    for x, y, _w, h in boxes:
-        pw = 1200 // 2 - 18
-        parts.append(
-            f'<rect x="{x}" y="{y}" width="{pw}" height="{h}" fill="#f4e6d2"/>'
-            f'<rect x="{x}" y="{y + h * 0.78:.0f}" width="{pw}" height="{h * 0.22:.0f}" fill="#c58f5e"/>'
-            f'<line x1="{x + 330}" y1="{y + 360}" x2="{x + 300}" y2="{y + h - 10}" stroke="#6b4a2b" stroke-width="8"/>'
-            f'<line x1="{x + 540}" y1="{y + 360}" x2="{x + 570}" y2="{y + h - 10}" stroke="#6b4a2b" stroke-width="8"/>'
-            f'<line x1="{x + 435}" y1="{y + 360}" x2="{x + 435}" y2="{y + h - 20}" stroke="#6b4a2b" stroke-width="8"/>'
-            f'<rect x="{x + 304}" y="{y + 46}" width="262" height="318" rx="6" fill="#ffffff" stroke="#3a3346" stroke-width="5"/>'
-            f'<rect x="{x + 294}" y="{y + 360}" width="282" height="14" rx="4" fill="#8a6a48"/>'
-        )
-    frames = [(bx, by, 1200 // 2 - 18, bh) for bx, by, _bw, bh in boxes]
-    return Scene(under=parts, over=[_frame(frames, theme.ink)])
 
 
 def _joke_pie(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
@@ -375,10 +187,6 @@ def _venn(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors:
     return Scene(under=[svg], boxes=boxes)
 
 
-def _comic(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    return Scene(over=[_frame([r.box for r in fmt.regions], theme.ink)])
-
-
 def _chat(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
     avatar = [theme.bands[0], theme.bands[1], theme.bands[2], theme.bands[0]]
     scene = Scene(under=[f'<rect width="1080" height="1080" fill="#ffffff"/><rect width="1080" height="120" fill="{theme.dark}"/>'])
@@ -457,37 +265,12 @@ def _alignment(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], co
     return scene
 
 
-def _rows3(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    lines = "".join(f'<line x1="0" y1="{i * 360}" x2="1080" y2="{i * 360}" stroke="{theme.ink}" stroke-width="5"/>' for i in (1, 2))
-    return Scene(
-        under=['<rect width="540" height="1080" fill="#ffffff"/>'],
-        over=[lines + f'<line x1="540" y1="0" x2="540" y2="1080" stroke="{theme.ink}" stroke-width="5"/>'],
-    )
-
-
-def _two_panel(fmt: MemeFormat, texts: dict[str, str], data: list[MemeDatum], colors: list[str], theme: Theme) -> Scene:
-    w, h = fmt.size
-    return Scene(over=[_frame([(0, 0, w // 2 - 9, h), (w // 2 + 9, 0, w // 2 - 9, h)], theme.ink)])
-
-
 SCENES: dict[str, Callable[[MemeFormat, dict[str, str], list[MemeDatum], list[str], Theme], Scene]] = {
-    "nope_yep": _nope_yep,
-    "expanding_brain": _expanding_brain,
-    "two_buttons": _two_buttons,
-    "midwit_bell_curve": _midwit,
-    "gru_plan": _gru,
     "joke_pie_3d": _joke_pie,
     "joke_pie": _flat_pie,
     "joke_bar": _joke_bar,
     "labeled_map": _labeled_map,
     "venn": _venn,
-    "comic_strip_3": _comic,
-    "right_right": _comic,
-    "shocked_strip": _comic,
-    "this_is_fine_2": _comic,
-    "panik_kalm_panik": _rows3,
-    "running_away_balloon": _two_panel,
-    "comic_grid_4": _comic,
     "chat_thread": _chat,
     "terminal": _terminal,
     "nutrition_label": _nutrition,
@@ -501,18 +284,16 @@ SCENES: dict[str, Callable[[MemeFormat, dict[str, str], list[MemeDatum], list[st
 def compose(
     fmt: MemeFormat,
     texts: dict[str, MemeText],
-    art: dict[str, str],
-    cast_defs: str = "",
     data: list[MemeDatum] | None = None,
     *,
     palette: tuple[str, ...] = (),
     sch: Scheme | None = None,
-    cast: Cast | None = None,
-    panels: list[dict] | None = None,
 ) -> tuple[bytes, int, int]:
-    """Render one meme to PNG; raises ImageProviderError when the build cannot be drawn.
+    """Render one joke chart or artifact to PNG; raises ImageProviderError when it cannot be drawn.
 
     A brand ``palette`` (3+ hex colors) recolors the template; otherwise the scheme ``sch`` does (inferno when none)."""
+    if fmt.paint_only:
+        raise ImageProviderError(f"Code does not draw the {fmt.name!r} meme: it has people in it, so GPT paints it.")
     data = data or []
     sch = scheme_for(palette, sch)
     theme = theme_for(sch)
@@ -522,67 +303,37 @@ def compose(
         return charts.spurious_png(words, data, (colors[0], colors[1]) if len(palette) >= 3 else (theme.bands[0], theme.bands[1]))
 
     width, height = fmt.size
-    scene = SCENES.get(fmt.id, lambda *_: Scene())(fmt, words, data, colors, theme)
+    scene = SCENES[fmt.id](fmt, words, data, colors, theme)
     background = {"#1b0c41": theme.dark, "#fffaf0": theme.paper, "#120a24": mix(theme.dark, "#000000", 0.45)}.get(
         fmt.background, fmt.background
     )
     measure = ImageDraw.Draw(Image.new("RGB", (1, 1)))
     drawn: list[tuple[Fitted, Box, str, str, str, str | None]] = []
-    bubbles: list[str] = []
 
-    def text_area(box: Box, bubble: bool) -> tuple[int, int]:
-        return (box[2] - 2 * BUBBLE_PAD, box[3] - 2 * BUBBLE_PAD - BUBBLE_TAIL) if bubble else (box[2], box[3])
-
-    # Parallel slots (rows, cells, panels) share the largest size that fits all of them.
+    # Parallel slots (rows, cells) share the largest size that fits all of them.
     cap: dict[str, int] = {}
     for group in fmt.groups:
         sizes = []
         for name in group:
             spec = fmt.slot(name)
             if spec and words.get(name):
-                w, h = text_area(scene.boxes.get(name, spec.box), spec.bubble)
+                _, _, w, h = scene.boxes.get(name, spec.box)
                 sizes.append(fit_text(measure, words[name], w, h, STYLES[spec.style]).size)
         if sizes:
             cap.update(dict.fromkeys(group, min(sizes)))
 
     for slot in fmt.slots:
-        text = words.get(slot.name, "")
-        if not text:
-            continue
-        box = scene.boxes.get(slot.name, slot.box)
-        style = STYLES[slot.style]
-        w, h = text_area(box, slot.bubble)
-        if slot.bubble:
-            fitted = fit_text(measure, text, w, h, style, max_size=cap.get(slot.name))
-            bw = max(fitted.width + 2 * BUBBLE_PAD, 170)
-            bh = fitted.height + 2 * BUBBLE_PAD
-            bx = box[0] + (box[2] - bw) // 2
-            bubbles.append(bubble_svg(bx, box[1], bw, bh, texts[slot.name].speaker, theme.ink, theme.bubble_fill))
-            drawn.append(
-                (
-                    fitted,
-                    (bx + BUBBLE_PAD, box[1] + BUBBLE_PAD, bw - 2 * BUBBLE_PAD, bh - 2 * BUBBLE_PAD),
-                    slot.style,
-                    "center",
-                    "center",
-                    slot.fill,
-                )
-            )
-        else:
-            fitted = fit_text(measure, text, w, h, style, max_size=cap.get(slot.name))
+        if text := words.get(slot.name, ""):
+            box = scene.boxes.get(slot.name, slot.box)
+            fitted = fit_text(measure, text, box[2], box[3], STYLES[slot.style], max_size=cap.get(slot.name))
             drawn.append((fitted, box, slot.style, slot.align, slot.valign, slot.fill))
     for placed in scene.texts:
         fitted = fit_text(measure, placed.text, placed.box[2], placed.box[3], STYLES[placed.style], min_size=10)
         drawn.append((fitted, placed.box, placed.style, placed.align, placed.valign, placed.fill))
 
-    regions = "".join(region_svg(region, art[region.name]) for region in fmt.regions if art.get(region.name, "").strip())
-    if fmt.staged:
-        stage = Stage(sch, prefix=f"m-{fmt.id}", settings=settings_for(fmt.id))
-        regions = stage_art(fmt, words, cast or {}, stage, panels) + regions
     svg = (
-        f'<svg xmlns="{SVG_NS}" xmlns:xlink="{XLINK_NS}" width="{width}" height="{height}" viewBox="0 0 {width} {height}">'
-        f'<rect width="{width}" height="{height}" fill="{background}"/>{cast_svg(cast_defs)}'
-        f"{''.join(scene.under)}{regions}{''.join(scene.over)}{''.join(bubbles)}</svg>"
+        f'<svg xmlns="{SVG_NS}" width="{width}" height="{height}" viewBox="0 0 {width} {height}">'
+        f'<rect width="{width}" height="{height}" fill="{background}"/>{"".join(scene.under)}</svg>'
     )
     png, _, _ = svg_to_png(svg, width=width, background=background)
 

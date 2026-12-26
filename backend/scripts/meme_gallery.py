@@ -1,4 +1,4 @@
-"""Render every meme format into a contact sheet for a visual review.
+"""Render every meme format code draws (charts and fake artifacts) into a contact sheet for a visual review.
 
     uv run python scripts/meme_gallery.py                      # canned demo builds, free
     uv run python scripts/meme_gallery.py --compare            # each format next to its original and its scene checklist, free
@@ -8,8 +8,8 @@
 
 ``--compare`` shows every format: beside its original when the reference library has one (a format without one says
 so and names the file to add), with the scene bible's checklist (``images/memes/scenes.py``) under it, which is what
-the judge scores fidelity against. The formats only GPT paints are listed too, with their original and checklist and
-no drawing of ours (run ``scripts/paint_prompts.py --only meme`` to read their briefs).
+the judge scores fidelity against. The formats GPT paints (everything with people in it) are listed too, with their
+original and checklist and no drawing of ours (run ``scripts/paint_prompts.py --only meme`` to read their briefs).
 
 Writes PNGs and an index.html to data/meme-gallery/ (git-ignored). The reference library (``examples/`` by default, see
 ``images/references.py``) holds third-party originals and is never committed.
@@ -29,7 +29,6 @@ from inferno_ghostwriter.demo import meme_build_payload
 from inferno_ghostwriter.images.memes import scenes
 from inferno_ghostwriter.images.memes.compose import compose
 from inferno_ghostwriter.images.memes.formats import FAMILIES, FORMATS, PAINT_ONLY, MemeFormat, get_format
-from inferno_ghostwriter.images.memes.settings import configure as configure_settings
 from inferno_ghostwriter.images.memes.specs import MemeBuild
 from inferno_ghostwriter.images.references import MEME_REFERENCES, ReferenceLibrary
 
@@ -57,7 +56,7 @@ def demo_cards(out: Path, refs: ReferenceLibrary | None) -> list[Card]:
     cards = []
     for fmt in FORMATS:
         build = MemeBuild.model_validate(meme_build_payload(fmt.id))
-        png, _, _ = compose(fmt, {t.slot: t for t in build.texts}, {a.region: a.svg for a in build.art}, build.cast_defs, build.data)
+        png, _, _ = compose(fmt, {t.slot: t for t in build.texts}, build.data)
         (out / f"{fmt.id}.png").write_bytes(png)
         original, note = _original(out, refs, fmt)
         cards.append((f"{fmt.id}.png", f"{fmt.name} ({FAMILIES[fmt.family]})", build.alt, original, note))
@@ -139,12 +138,10 @@ def main() -> None:
     parser.add_argument("--format", dest="only", help="Constrain --real memes to one format id.")
     args = parser.parse_args()
     if args.only and not get_format(args.only):
-        parser.error(f"Unknown format {args.only!r}. Choose from: {', '.join(f.id for f in FORMATS)}")
+        parser.error(f"Unknown format {args.only!r}. Choose from: {', '.join(f.id for f in (*FORMATS, *PAINT_ONLY))}")
     if args.real and not args.yes:
         parser.error("--real calls Claude and costs money; add --yes to confirm.")
     args.out.mkdir(parents=True, exist_ok=True)
-    # The painted meme settings come from the Cartoon Character Kit in the same library.
-    configure_settings(args.refs or Settings().image_reference_dir)
     refs = None
     if args.compare:
         refs = ReferenceLibrary(args.refs or Settings().image_reference_dir)

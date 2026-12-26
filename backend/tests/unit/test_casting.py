@@ -5,74 +5,57 @@ import re
 from pathlib import Path
 
 import inferno_ghostwriter
-from inferno_ghostwriter.images import casting, raster, remix
-from inferno_ghostwriter.images.figures import STYLES, catalog_text, figure, inject
-from inferno_ghostwriter.images.figures.dog import STANDING
-from inferno_ghostwriter.images.memes.cast import Character, draw, kind_of
-from inferno_ghostwriter.images.memes.cast import menu as cast_menu
-from inferno_ghostwriter.images.memes.formats import CAST, FAMILIES, FORMATS
+from inferno_ghostwriter.images import casting, medium, raster, remix
+from inferno_ghostwriter.images.memes.formats import FAMILIES, FORMATS
 
 PROMPTS = Path(inferno_ghostwriter.__file__).parent / "prompts"
-_RETIRED = re.compile(r"\b(ghosts?|robots?)\b", re.I)
-
-
-def test_default_mix_is_people_and_dogs() -> None:
-    kinds = [casting.pick_kind(f"slot-{i}") for i in range(2000)]
-    assert set(kinds) == {"person", "dog"}
-    assert 0.71 < kinds.count("person") / len(kinds) < 0.79
+_RETIRED = re.compile(r"\bghosts?\b", re.I)
 
 
 def test_asked_for_kinds_win() -> None:
-    assert casting.pick_kind("x", "dog") == "dog" and casting.pick_kind("x", "person") == "person"
+    assert casting.paint_kind("x", "dog") == "dog" and casting.paint_kind("x", "person") == "person"
     assert casting.requested_kind(note="make it about a puppy") == "dog"
     assert casting.requested_kind(tweak_ids=["people"]) == "person"
-    assert casting.requested_kind(priorities={"cast:dogs": "prefer"}) == "dog"
     assert casting.requested_kind(note="a plain note") == ""
 
 
-def test_retired_kinds_are_never_cast() -> None:
-    # Older asks (a ghost or robot note, pin or saved priority) fall back to the people-or-dog roll, without error.
-    assert casting.requested_kind(note="make it a ghost story") == ""
-    assert casting.requested_kind(tweak_ids=["robots", "ghost"]) == ""
-    assert casting.requested_kind(priorities={"cast:ghost": "prefer", "cast:robots": "prefer"}) == ""
-    assert casting.pick_kind("x", "ghost") in ("person", "dog")
-    assert kind_of("ghost") == "person" and kind_of("robot") == "person"
+def test_a_redraw_never_recasts_a_picture_unless_the_author_pins_it() -> None:
+    allowed = (remix.PALETTE, remix.CAST, remix.STAGING, remix.MEDIUM)
+    for n in range(300):
+        chosen = remix.choose_tweaks(allowed, rng=random.Random(n), count=4)
+        assert remix.CAST not in {t.dimension for t in chosen}
+    pinned = remix.choose_tweaks(allowed, pinned={remix.CAST: "robots"})
+    assert ("cast", "robots") in {(t.dimension, t.id) for t in pinned}
 
 
-def test_random_remix_cast_is_people_or_dogs() -> None:
-    rng = random.Random(3)
-    picks = [remix.choose_tweaks((remix.CAST,), rng=rng, count=1)[0].id for _ in range(400)]
-    assert set(picks) == {"people", "dogs"}
-    assert picks.count("people") > picks.count("dogs") * 2
+def test_code_is_never_told_how_to_draw_a_person_or_a_creature() -> None:
+    """People and creatures are painted or not shown: every drawing prompt says so and no menu offers one."""
+    from inferno_ghostwriter.db import Persona
+    from inferno_ghostwriter.images import houserules
+    from inferno_ghostwriter.images.service import brand_guidance
+
+    texts = {f"prompts/{p.name}": p.read_text(encoding="utf-8") for p in PROMPTS.glob("*.md")}
+    gone = re.compile(r"figure library|character kit|fig-|cast_defs|\bthe kit\b|simple figures|`panels`", re.I)
+    assert {name for name, text in texts.items() if gone.search(text)} == set()
+    assert "no people" in medium.NO_CHARACTERS and "Never draw people" in texts["prompts/image_system.md"]
+    assert "never shows people" in texts["prompts/opening_system.md"]
+    # Each drawing call hears it through the brand guidance, whatever the author's style says; Freeform lifts it.
+    persona = Persona(name="A", visual_style="a robot mascot in every picture")
+    assert medium.NO_CHARACTERS in brand_guidance(None, persona)[1]
+    with houserules.using(freeform=True):
+        assert medium.NO_CHARACTERS not in brand_guidance(None, persona)[1]
+    # The pitch rooms hear it too when code will draw, and only then.
+    assert "No people" in medium.opening_note([]) and "no people" in medium.body_note(False, "illustration")
+    assert "no people" not in medium.body_note(True, "illustration").lower()
+    # What code draws in the meme room has nobody in it.
+    assert {f.family for f in FORMATS} == {"chart", "artifact"}
 
 
-def test_dog_is_drawn() -> None:
-    assert kind_of("dog") == "dog" and kind_of("cat") == "person"
-    assert "<path" in draw(Character("dog", "happy", "stand", label="calm_one"), 100, 200, 100).svg
-    for pose in ("standing", "walking", "laptop", "looking_back"):
-        assert figure("dog", pose, facing="left").svg
-
-
-def test_the_dog_stands_on_four_legs() -> None:
-    # Standing poses draw four legs ending in four paws on the ground: a dog, not a legless bell with a snout.
-    for pose in STANDING:
-        svg = figure("dog", pose).svg
-        assert svg.count('rx="5" ry="3"') >= 3, pose  # paws (a pointing dog lifts one)
-    assert figure("dog", "standing").svg.count('rx="5" ry="3"') == 4
-
-
-def test_nothing_that_makes_images_offers_a_ghost_or_robot() -> None:
-    """Characters are people or dogs. Only the data-art ban on literal objects (opening/room.py) may name them."""
+def test_nothing_that_makes_images_offers_a_ghost() -> None:
     texts: dict[str, str] = {f"prompts/{p.name}": p.read_text(encoding="utf-8") for p in PROMPTS.glob("*.md")}
-    texts["figures.catalog_text"] = catalog_text()
-    texts["figures.STYLES"] = " ".join(STYLES.values())
-    texts["memes.cast.menu"] = cast_menu()
-    texts["memes.formats.CAST"] = CAST
     texts["memes.formats.FAMILIES"] = " ".join(FAMILIES.values())
     for f in FORMATS:
-        parts = [f.name, f.when_to_use, f.recognizable, *f.signature]
-        parts += [s.hint for s in f.slots] + [r.brief for r in f.regions]
-        texts[f"memes.formats.{f.id}"] = " ".join(parts)
+        texts[f"memes.formats.{f.id}"] = " ".join([f.name, f.when_to_use, f.recognizable, *f.signature, *(s.hint for s in f.slots)])
     texts["remix.cast"] = " ".join(f"{t.id} {t.label} {t.direction}" for t in remix.TWEAKS if t.dimension == remix.CAST)
     assert len(texts) > 40
     found = {where: _RETIRED.findall(text) for where, text in texts.items() if _RETIRED.search(text)}
@@ -92,18 +75,14 @@ def test_painted_cast_is_mostly_people_with_a_sprinkle_of_dogs_cats_and_robots()
 
 
 def test_a_painted_ghost_cat_or_robot_only_when_asked() -> None:
-    assert casting.requested_kind(note="make it a ghost story", painted=True) == "ghost"
-    assert casting.requested_kind(note="a cat knocks it over", painted=True) == "cat"
-    assert casting.requested_kind(tweak_ids=["robots"], painted=True) == "robot"
-    assert casting.requested_kind(priorities={"cast:cats": "prefer"}, painted=True) == "cat"
+    assert casting.requested_kind(note="make it a ghost story") == "ghost"
+    assert casting.requested_kind(note="a cat knocks it over") == "cat"
+    assert casting.requested_kind(tweak_ids=["robots"]) == "robot"
     assert casting.paint_kind("x", "ghost") == "ghost"
     assert "ghost" in casting.cast_line("ghost") and "No real person" in casting.cast_line("person")
-    # The figure library still draws only people and dogs.
-    assert casting.requested_kind(note="a cat knocks it over") == "" and casting.pick_kind("x", "cat") in ("person", "dog")
 
 
 def test_paintings_never_offer_a_ghost_unasked() -> None:
-    from inferno_ghostwriter.images import medium
     from inferno_ghostwriter.images.memes.formats import PAINT_ONLY
 
     texts = {f"raster.LOOKS.{k}": f"{v.render} {v.rules}" for k, v in raster.LOOKS.items()}
@@ -118,7 +97,7 @@ def test_paintings_never_offer_a_ghost_unasked() -> None:
 
 
 def test_a_famous_meme_is_a_homage_and_everything_else_keeps_our_own_cast() -> None:
-    from inferno_ghostwriter.images import likeness, medium
+    from inferno_ghostwriter.images import likeness
     from inferno_ghostwriter.images.memes.generate import MemeMaker
     from inferno_ghostwriter.llm.secondary import PAINT_DIRECTIONS
 
@@ -143,15 +122,6 @@ def test_a_famous_meme_is_a_homage_and_everything_else_keeps_our_own_cast() -> N
     assert recast.startswith("Recast") and "cat" in recast and "wardrobe" in recast
 
 
-def test_old_ghost_and_robot_figures_still_draw() -> None:
-    svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">'
-        '<use href="#fig-ghost-laptop"/><use href="#fig-robot-shrug-left"/></svg>'
-    )
-    injected = inject(svg)
-    assert 'id="fig-ghost-laptop"' in injected and 'id="fig-robot-shrug-left"' in injected
-
-
 def test_an_edit_that_recasts_keeps_holding_and_quoted_words_do_not_count() -> None:
     """Real edits from authors' posts: a recast holds on the next redraw; removals and the picture's own words ask nothing."""
     from inferno_ghostwriter.images.memes.generate import ArtDirection, stored_painting
@@ -173,11 +143,11 @@ def test_an_edit_that_recasts_keeps_holding_and_quoted_words_do_not_count() -> N
         "Make it a human instead of a robot": "person",
     }
     for edit, kind in asks.items():
-        assert casting.requested_kind(edits=[edit], painted=True) == kind, edit
-    # The newest edit wins; a pin or a note still beats any edit; code drawing never takes a robot.
+        assert casting.requested_kind(edits=[edit]) == kind, edit
+    # The newest edit wins; a pin or a note still beats any edit.
     assert casting.requested_kind(edits=["Can we do a dog character", "Turn this into a human character"]) == "person"
     assert casting.requested_kind(edits=["Turn this into a human character"], note="dogs please") == "dog"
-    assert casting.requested_kind(edits=["turn the editor into a robot character"]) == ""
+    assert casting.requested_kind(edits=["Add a dog next to the desk"]) == "dog"
     # A painted meme recast by an edit is briefed again for the new cast on its next redraw.
     state = {"painted": {"prompt": "A robot at a desk", "cast": "robot"}}
     art = ArtDirection(visual_style="", edits=("Just take this image but make it a human.",))

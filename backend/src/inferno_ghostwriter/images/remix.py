@@ -6,7 +6,7 @@ through here, so the image gets better, not just different:
 1. **Brainstorm** (``ImprovementPlan``): Claude looks at the current image (the PNG when the connection can show it,
    else its source) and names what is weakest and the concrete changes that would make it clearer, sharper or funnier.
 2. **Twist** (``choose_tweaks``, code, no model call): one or two experiments from the catalog below (another palette,
-   another cast such as dogs instead of people, another staging or medium), skipping what the last redraws
+   another staging or medium; who plays the characters changes only when the author pins it), skipping what the last redraws
    already tried, so repeated redraws explore instead of circling. The author can pin any of them (*Remix*).
 3. The result (``Remix``) is stored on the image so the card can say what was tried, and so the next redraw avoids it.
 
@@ -34,7 +34,6 @@ log = logging.getLogger(__name__)
 
 # What a redraw may vary.
 PALETTE, CAST, STAGING, MEDIUM = "palette", "cast", "staging", "medium"
-RANDOM_CAST = {"people": 3, "dogs": 1}  # the characters a random redraw picks, as weights (75% / 25%)
 DIMENSIONS = (PALETTE, CAST, STAGING, MEDIUM)
 DIMENSION_LABELS = {PALETTE: "Colors", CAST: "Who is in it", STAGING: "Staging", MEDIUM: "Medium"}
 # Tweaks remembered per image so redraws do not repeat themselves.
@@ -132,6 +131,8 @@ TWEAKS: list[Tweak] = [
         "Stylized people",
         "Replace any characters with stylized, faceless-or-simple-faced original people of varied looks (never a real person's likeness).",
     ),
+    Tweak(CAST, "cats", "Cats", "Replace any characters with expressive cartoon cats (original designs)."),
+    Tweak(CAST, "robots", "Robots", "Replace any characters with friendly cartoon robots (original designs)."),
     Tweak(CAST, "none", "No characters", "Leave characters out entirely; let objects, shapes and structure carry the idea."),
     # -- staging -------------------------------------------------------------------------------------
     Tweak(
@@ -217,7 +218,9 @@ def choose_tweaks(
         if tweak is not None and dimension in allowed and tweak_id != "auto":
             chosen.append(tweak)
     pinned_dims = {t.dimension for t in chosen}
-    free = [d for d in allowed if d not in pinned_dims and not (d == PALETTE and keep_palette)]
+    # Who plays the characters is never changed at random: a painting rolls its own cast (images/casting.py), and a famous
+    # meme keeps its original's. Only the author recasts.
+    free = [d for d in allowed if d not in pinned_dims and d != CAST and not (d == PALETTE and keep_palette)]
     # A pinned dimension set to "auto" is free again; the rest are shuffled so the dimension that varies changes too.
     rng.shuffle(free)
     # Dimensions that were varied least recently go first.
@@ -225,9 +228,6 @@ def choose_tweaks(
     for dimension in free[: max(0, count - len(chosen))]:
         pool = [t for t in TWEAKS if t.dimension == dimension and not (house_only and dimension == PALETTE and t.id not in HOUSE)]
         options = [t for t in pool if f"{dimension}:{t.id}" not in recent[:MEMORY]] or pool
-        if dimension == CAST:
-            # Random casting is people three times in four, dogs otherwise (characters are only ever people or dogs).
-            options = [t for t in pool if t.id in RANDOM_CAST for _ in range(RANDOM_CAST[t.id])]
         # The author's priorities (images.priorities) drop avoided looks and make preferred ones likelier.
         chosen.append(rng.choice(_weighted(options, priorities)))
     return chosen

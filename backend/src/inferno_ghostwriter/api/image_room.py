@@ -20,7 +20,7 @@ from inferno_ghostwriter.api.schemas import (
 )
 from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import charts, handson, kinds, slides
+from inferno_ghostwriter.images import charts, handson, kinds, raster, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
 from inferno_ghostwriter.images.body import ruled_out as body_ruled_out
 from inferno_ghostwriter.images.diagrams import TEMPLATES
@@ -226,6 +226,9 @@ def room_info(image: ProjectImage) -> ImageRoomOut | None:
     else:
         room = _body_room(image)
     _add_pictures(image, room)
+    note = (image.remix or {}).get("paint_note") or {}
+    if note.get("file") and note["file"] == image.file_name and image.provider != raster.PROVIDER:
+        room.paint_note = str(note.get("why") or "")
     if image.provider == "upload":
         for pitch in room.pitches:
             pitch.current = False

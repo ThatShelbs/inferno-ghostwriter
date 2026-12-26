@@ -816,6 +816,8 @@ class ImageRoomOut(BaseModel):
     # Why the pictures on show were not compared by the judge ("" when they were): no signed-in model could see them,
     # or the judge did not answer (``judge.skip_note``).
     unjudged: str = ""
+    # Why ChatGPT could not paint this picture, when code drew it instead ("" otherwise).
+    paint_note: str = ""
 
 
 class FinalistOut(BaseModel):
