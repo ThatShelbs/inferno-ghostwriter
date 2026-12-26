@@ -1,13 +1,13 @@
-"""The meme format catalog: the layout, text slots and art regions of every meme Inferno Ghostwriter can make.
+"""The meme format catalog: every meme Inferno Ghostwriter can make, its text slots and who makes it.
 
-Code owns layout and typography; Claude owns the joke, the words and the art inside each region.
+Two makers, one line between them: **a meme with people or creatures in it is painted by GPT** (``PAINT_ONLY``: the
+famous formats, comics and the caption meme, painted whole, words included), and **code draws only what it draws well**
+(``FORMATS``: joke charts and fake artifacts, where the type and the numbers are the joke). Code never draws a
+character. The painted formats are offered only when the meme will be painted, and are recreated from the scene bible
+(``scenes.py``: the original's setting, camera, wardrobe, poses and faces, why the joke works and how far a remix may
+go) as a stylized cartoon homage (``images/likeness.py``), never a photoreal likeness.
+
 The prompt's format menu is rendered from this catalog, so the prompt and the composer never drift.
-Famous formats are recreated from the scene bible (``scenes.py``: the original's setting, camera, wardrobe, poses and
-faces, why the joke works and how far a remix may go). Code stages them with the figure library's people and dogs;
-a painting draws the original's cast as a stylized cartoon homage (``images/likeness.py``), never a photoreal likeness.
-
-``PAINT_ONLY`` formats exist only as GPT paintings (``images/raster.py``): code has no staging for them, so they are
-offered only when the meme will be painted, and a pitch in one that cannot be painted gives way to the next pitch.
 """
 
 from __future__ import annotations
@@ -20,18 +20,15 @@ from inferno_ghostwriter.images.memes import scenes
 Box = tuple[int, int, int, int]  # x, y, width, height in canvas pixels
 
 FAMILIES = {
-    "classic": "Famous meme formats, recast with our own people and dogs",
+    "classic": "Famous meme formats",
     "chart": "Chart jokes drawn with real chart machinery",
     "comic": "Short comic strips",
     "artifact": "Fake artifacts: chat, terminal, labels, charts of types",
     "caption": "Classic top/bottom caption meme",
 }
 
-CAST = (
-    "The cast is simple stylized people (simple faces, no real likenesses, no logos), dressed like the original meme's roles, "
-    "or a friendly four-legged cartoon dog. Colors and rendering follow this meme's look. Characters are only ever people "
-    "or dogs: never mascots, spirits, machines or other creatures."
-)
+# The families code draws; everything else has someone in it and is painted.
+CODE_FAMILIES = ("chart", "artifact")
 
 
 @dataclass(frozen=True)
@@ -49,15 +46,6 @@ class TextSlot:
 
 
 @dataclass(frozen=True)
-class ArtRegion:
-    name: str
-    box: Box
-    brief: str
-    # Opaque regions paint their own full background; transparent ones are drawn over a scene the code paints.
-    opaque: bool = True
-
-
-@dataclass(frozen=True)
 class MemeFormat:
     id: str
     name: str
@@ -66,7 +54,6 @@ class MemeFormat:
     recognizable: str
     size: tuple[int, int]
     slots: tuple[TextSlot, ...]
-    regions: tuple[ArtRegion, ...] = ()
     data: str = ""
     background: str = "#ffffff"
     # Slots in one group share a font size, so parallel text (rows, cells, panels) looks even.
@@ -75,9 +62,7 @@ class MemeFormat:
     signature: tuple[str, ...] = ()
     # The kinds of joke it serves, so the room pitches the classic that fits.
     fit_tags: tuple[str, ...] = ()
-    # Drawn by code from the kit (images/memes/stagings.py): no art regions, no drawing call.
-    staged: bool = False
-    # Only GPT can make it (painted whole); code never draws it.
+    # Painted whole by GPT; code never draws it.
     paint_only: bool = False
 
     def slot(self, name: str) -> TextSlot | None:
@@ -111,21 +96,10 @@ def _comic(fid: str, name: str, width: int, height: int, cols: int, rows: int, m
                 (x + 16, y + 14, w - 32, int(h * 0.36)),
                 max_chars,
                 "bubble",
-                "The line spoken in this panel (set speaker to the side the speaking character stands on)."
-                + (" The punchline." if i == n - 1 else ""),
+                "The line spoken in this panel." + (" The punchline." if i == n - 1 else ""),
                 bubble=True,
             )
             for i, (x, y, w, h) in enumerate(panels)
-        ),
-        regions=tuple(
-            ArtRegion(
-                f"p{i + 1}",
-                box,
-                "A full comic panel scene with a flat or gradient background. Keep the top 40% of the panel quiet (plain wall or sky) "
-                "because the speech bubble goes there. Characters stand in the lower 60%, big and expressive, reused from cast_defs so "
-                "they look identical in every panel.",
-            )
-            for i, box in enumerate(panels)
         ),
     )
 
@@ -136,7 +110,6 @@ def _retold(
     when: str,
     recognizable: str,
     hints: tuple[str, ...],
-    briefs: tuple[str, ...],
     optional: tuple[str, ...] = (),
 ) -> MemeFormat:
     """A comic layout re-cast as a famous multi-panel format: same frames and bubbles, its own roles and staging."""
@@ -147,16 +120,10 @@ def _retold(
         when_to_use=when,
         recognizable=recognizable,
         slots=tuple(replace(sl, hint=hints[i], optional=sl.name in optional) for i, sl in enumerate(base.slots)),
-        regions=tuple(replace(r, brief=briefs[i]) for i, r in enumerate(base.regions)),
     )
 
 
-_QUIET_TOP = (
-    " Keep the top 40% of the panel quiet (plain wall or sky) because the speech bubble goes there; the characters stand in the lower 60%."
-)
-
-
-def _grid4(fid: str, name: str, family: str, when: str, recognizable: str, brief: str, hints: tuple[str, ...]) -> MemeFormat:
+def _grid4(fid: str, name: str, family: str, when: str, recognizable: str, hints: tuple[str, ...]) -> MemeFormat:
     """Gru's-plan style 2x2 grid: art on the left of each panel, a whiteboard the code draws on the right."""
     panels = _panels(1200, 900, 2, 2, 12)
     return MemeFormat(
@@ -169,19 +136,10 @@ def _grid4(fid: str, name: str, family: str, when: str, recognizable: str, brief
         background="#1b0c41",
         groups=(("step1", "step2", "step3", "step4"),),
         slots=tuple(TextSlot(f"step{i + 1}", (x + 318, y + 62, 232, 286), 55, "dark", hints[i]) for i, (x, y, _w, _h) in enumerate(panels)),
-        regions=tuple(
-            ArtRegion(
-                f"p{i + 1}",
-                (x, y, 300, h),
-                brief if i < 3 else "The same character turned toward the board doing a shocked double-take: wide eyes, mouth open.",
-                opaque=False,
-            )
-            for i, (x, y, _w, h) in enumerate(panels)
-        ),
     )
 
 
-FORMATS: tuple[MemeFormat, ...] = (
+_CATALOG: tuple[MemeFormat, ...] = (
     MemeFormat(
         id="nope_yep",
         name="Nope / Yep (the Drake format)",
@@ -197,20 +155,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             TextSlot("nope", (560, 20, 500, 500), 70, "dark", "The thing being rejected."),
             TextSlot("yep", (560, 560, 500, 500), 70, "dark", "The thing being embraced (the punchline)."),
         ),
-        regions=(
-            ArtRegion(
-                "nope",
-                (0, 0, 540, 540),
-                "Warm yellow background. The person in an orange puffer jacket, body facing right but head turned away to the left in "
-                "disgust, eyes shut, one mitten hand raised palm-out toward the right as if blocking something.",
-            ),
-            ArtRegion(
-                "yep",
-                (0, 540, 540, 540),
-                "Same yellow background and jacket. The person now faces right with a smug, delighted smile, one finger pointing "
-                "approvingly to the right.",
-            ),
-        ),
     ),
     MemeFormat(
         id="pointing_twins",
@@ -224,16 +168,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             TextSlot("left", (40, 40, 520, 170), 40, "outline", "Label for the left twin."),
             TextSlot("right", (640, 40, 520, 170), 40, "outline", "Label for the right twin."),
             TextSlot("bottom", (100, 650, 1000, 130), 60, "outline", "Optional caption across the bottom.", optional=True),
-        ),
-        regions=(
-            ArtRegion(
-                "scene",
-                (0, 0, 1200, 800),
-                "Dim basement or warehouse with crates and a single hanging light. Two IDENTICAL copies of the same person (same scarf and "
-                "hat pattern, define it once in cast_defs and <use> it twice, mirroring the second with a transform) stand on the "
-                "left and right thirds, facing each other, each with one arm fully outstretched pointing at the other. Keep the top "
-                "28% and bottom 18% free of detail for labels.",
-            ),
         ),
     ),
     MemeFormat(
@@ -251,16 +185,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             TextSlot("left", (40, 500, 380, 170), 32, "outline", "The shiny new thing (the passer-by)."),
             TextSlot("center", (420, 560, 360, 170), 32, "outline", "The distracted one (you, the team, the industry)."),
             TextSlot("right", (800, 500, 360, 170), 32, "outline", "The sensible thing they should stay committed to."),
-        ),
-        regions=(
-            ArtRegion(
-                "scene",
-                (0, 0, 1200, 800),
-                "Sunny city street, soft blurred buildings. Left third: an eye-catching, glamorous person walking away to the left, "
-                "glancing back. Center: the person walking right but twisting around to stare at the person on the left, mouth open, "
-                "eyebrows up. Right third: the partner, holding their arm, glaring at them in outrage. Keep the torso area of each "
-                "figure (y 500-700) simple and low-contrast for labels.",
-            ),
         ),
     ),
     MemeFormat(
@@ -282,21 +206,6 @@ FORMATS: tuple[MemeFormat, ...] = (
                 )
             )
         ),
-        regions=tuple(
-            ArtRegion(
-                f"brain{i + 1}",
-                (540, i * 330, 540, 330),
-                brief,
-            )
-            for i, brief in enumerate(
-                (
-                    "Dark background. A head silhouette in profile with a small, dim pink brain.",
-                    "Dark blue background. A head silhouette with a brighter, slightly glowing brain.",
-                    "Deep purple background. A head silhouette whose brain glows bright with light rays bursting out.",
-                    "A cosmic scene: the whole head radiates blinding white-gold light and galaxy swirls; the brain is pure energy.",
-                )
-            )
-        ),
     ),
     MemeFormat(
         id="this_is_fine",
@@ -312,15 +221,6 @@ FORMATS: tuple[MemeFormat, ...] = (
                 "character", (700, 600, 460, 130), 30, "outline", "Optional label on the character: who is ignoring it.", optional=True
             ),
         ),
-        regions=(
-            ArtRegion(
-                "scene",
-                (0, 0, 1200, 760),
-                "A cozy room engulfed in stylized orange-yellow flames along the floor and walls, dark smoke under the ceiling. "
-                "The person sits on the right half at a small wooden table with a coffee mug, a calm, slightly forced smile and "
-                "half-closed eyes, a tiny hat optional. Keep the upper-left quarter as smoke only for the speech bubble.",
-            ),
-        ),
     ),
     MemeFormat(
         id="two_buttons",
@@ -334,21 +234,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             TextSlot("left_button", (130, 225, 340, 160), 32, "light", "Option on the left button."),
             TextSlot("right_button", (610, 195, 340, 160), 32, "light", "Option on the right button."),
             TextSlot("character", (40, 1160, 1000, 120), 36, "outline", "Label for the sweating character.", optional=True),
-        ),
-        regions=(
-            ArtRegion(
-                "hand",
-                (0, 0, 1080, 700),
-                "A grey-blue control panel surface filling the region. Two big red buttons are drawn on top automatically, centered "
-                "at (300, 315) and (780, 285), each about 380x240: leave those areas plain. Draw one hand reaching up from "
-                "the bottom edge, its fingertip hovering hesitantly between the buttons near (540, 470), with a few sweat drops.",
-            ),
-            ArtRegion(
-                "sweat",
-                (0, 700, 1080, 600),
-                "Close-up of the person sweating heavily, eyes wide in panic, wiping their forehead with a cloth, plain warm background. "
-                "Keep the bottom 20% plain for a label.",
-            ),
         ),
     ),
     MemeFormat(
@@ -369,18 +254,6 @@ FORMATS: tuple[MemeFormat, ...] = (
                 "right_says", (1000, 140, 360, 230), 40, "bubble", "The expert's take: the same simple thing as the left.", bubble=True
             ),
         ),
-        regions=(
-            ArtRegion("left", (60, 440, 280, 300), "A simple, happy, slightly goofy person smiling with their tongue out.", opaque=False),
-            ArtRegion(
-                "middle",
-                (540, 280, 320, 300),
-                "The person crying and sweating, steam wisps curling off their head, glasses askew, a halo of sticky notes orbiting it.",
-                opaque=False,
-            ),
-            ArtRegion(
-                "right", (1060, 440, 280, 300), "A serene person in a dark hooded cloak, eyes calmly closed, glowing faintly.", opaque=False
-            ),
-        ),
     ),
     _grid4(
         "gru_plan",
@@ -389,7 +262,6 @@ FORMATS: tuple[MemeFormat, ...] = (
         "A confident plan whose third step hides the fatal flaw, discovered in step four.",
         "A 2x2 grid: the presenter points at a flipchart with steps 1-3; "
         "in panel 4 the board repeats step 3 and the presenter does a double-take.",
-        "The person stands on the left, confidently pointing at the flipchart on their right, chest out.",
         (
             "Step one: sensible.",
             "Step two: sensible.",
@@ -646,16 +518,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             "Optional: a silent beat. Leave blank for the classic, or one flat word such as '...'.",
             "The hopeful person again, now nervous, a single word or phrase: 'Right?' (or a sharper twist on it).",
         ),
-        (
-            "Sunlit green meadow with a pale sky. Two people side by side, the confident one on the left facing right with a calm, "
-            "faintly smug smile and eyes front, the hopeful one on the right turned toward it, beaming with big hopeful eyes." + _QUIET_TOP,
-            "Same meadow. Close-up on the hopeful person on the right, bright eyes, a warm, trusting smile, tilting toward the left."
-            + _QUIET_TOP,
-            "Same meadow. Close-up on the confident person on the left: totally blank, expressionless stare straight ahead, a tiny "
-            "wisp of wind blowing past, as if it did not hear the question." + _QUIET_TOP,
-            "Same meadow. Close-up on the hopeful person: the smile has frozen and tightened, eyes wide and slightly watery, a bead of "
-            "sweat, looking pleadingly at the other." + _QUIET_TOP,
-        ),
         optional=("p3",),
     ),
     MemeFormat(
@@ -673,16 +535,6 @@ FORMATS: tuple[MemeFormat, ...] = (
                 "answer", (700, 260, 460, 150), 40, "bubble", "The calm astronaut: 'Always has been.' (or a sharper twist).", bubble=True
             ),
         ),
-        regions=(
-            ArtRegion(
-                "scene",
-                (0, 0, 1200, 700),
-                "Deep space with stars and a soft nebula. A big planet fills the bottom-left corner (keep its middle, x 70-510 and "
-                "y 420-590, plain and calm for a label). On the right, in the lower half, two astronauts float: the front one turned left "
-                "toward the planet with huge shocked eyes and an open mouth; the second astronaut floats just behind it, facing the same "
-                "way with a serene, knowing half-smile. Keep the top-right free for two speech bubbles.",
-            ),
-        ),
     ),
     MemeFormat(
         id="change_my_mind",
@@ -695,16 +547,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             TextSlot("sign", (360, 490, 500, 190), 80, "dark", "The hot take written on the sign."),
             TextSlot("caption", (40, 700, 1120, 80), 30, "outline", "Optional line under the table, e.g. 'Change my mind.'", optional=True),
         ),
-        regions=(
-            ArtRegion(
-                "scene",
-                (0, 0, 1200, 800),
-                "A sunny campus lawn with soft trees. A small folding table in the middle holds a steaming mug; the person sits "
-                "behind it, relaxed and serene, one hand around the mug. A big blank WHITE sign board hangs on the front of the "
-                "table, facing the viewer, covering x 340-880 and y 470-690: leave it perfectly plain and white for the text. Keep "
-                "the top 14% and the bottom 10% quiet.",
-            ),
-        ),
     ),
     _retold(
         _comic("shocked_strip", "", 1500, 560, 3, 1, 70),
@@ -715,12 +557,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             "The setup: the choice that was made, in real jargon from the post.",
             "The predictable consequence, stated flatly.",
             "Optional: the shocked person's one-word reaction. Leave blank for the classic silent stare.",
-        ),
-        (
-            "A plain office or desk scene; a person proudly making the questionable choice, with a thumbs-up." + _QUIET_TOP,
-            "The same scene going quietly wrong: warning lights, a stack of alerts, the person not noticing." + _QUIET_TOP,
-            "Extreme close-up of the person against a flat pastel color: jaw dropped, eyes enormous and round, a shocked gasp."
-            + _QUIET_TOP,
         ),
         optional=("p3",),
     ),
@@ -737,16 +573,6 @@ FORMATS: tuple[MemeFormat, ...] = (
             TextSlot("thing", (760, 120, 380, 150), 36, "outline", "Label on the glowing thing: what it actually is."),
             TextSlot("question", (40, 640, 1120, 130), 60, "impact", "The bottom caption: 'Is this ...?' naming the wrong thing."),
         ),
-        regions=(
-            ArtRegion(
-                "scene",
-                (0, 0, 1200, 800),
-                "A soft garden at dusk. On the left, the person stands in a relaxed pose with a hand lifted toward the right, "
-                "head tilted in innocent curiosity. On the right a glowing, butterfly-like creature hovers over a flower. Keep the "
-                "person's body (x 60-440, y 380-540) and the area above the creature (x 760-1140, y 120-270) plain for labels, and the "
-                "bottom 22% quiet.",
-            ),
-        ),
     ),
     MemeFormat(
         id="classic_caption",
@@ -759,18 +585,10 @@ FORMATS: tuple[MemeFormat, ...] = (
             TextSlot("top", (30, 20, 1020, 190), 60, "impact", "Top caption: the setup.", optional=True),
             TextSlot("bottom", (30, 830, 1020, 230), 70, "impact", "Bottom caption: the punchline."),
         ),
-        regions=(
-            ArtRegion(
-                "scene",
-                (0, 0, 1080, 1080),
-                "One expressive cartoon scene (a person or an object reacting) that sets up the joke. Keep the top 18% and bottom 22% "
-                "visually quiet (plain background) because the captions go there. No words in the art.",
-            ),
-        ),
     ),
 )
 
-_STAGED: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+_LOOKS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     # id: (what it looks like, signature beats, fit tags)
     "right_right": (
         "Four panels (2x2) in a sunlit meadow: a two-shot of a confident character (left) and a beaming hopeful one (right); "
@@ -857,17 +675,14 @@ _STAGED: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
 }
 
 
-def _restage(f: MemeFormat) -> MemeFormat:
-    if f.id in _STAGED:
-        looks, signature, tags = _STAGED[f.id]
-        return replace(f, recognizable=looks, signature=signature, fit_tags=tags, regions=(), staged=True)
-    if f.family == "comic":
-        return replace(f, regions=(), staged=True)
-    return f
+def _looks(f: MemeFormat) -> MemeFormat:
+    if f.id not in _LOOKS:
+        return f
+    looks, signature, tags = _LOOKS[f.id]
+    return replace(f, recognizable=looks, signature=signature, fit_tags=tags)
 
 
-FORMATS = (
-    *(_restage(f) for f in FORMATS),
+_LATER: tuple[MemeFormat, ...] = (
     MemeFormat(
         id="this_is_fine_2",
         name="This is fine (two panels)",
@@ -882,7 +697,6 @@ FORMATS = (
         ),
         signature=("wide shot then close-up", "dog in a hat", "room on fire"),
         fit_tags=("denial", "ironic calm", "everything is broken"),
-        staged=True,
     ),
     MemeFormat(
         id="panik_kalm_panik",
@@ -898,7 +712,6 @@ FORMATS = (
         ),
         signature=("three rows", "panic, calm, panic"),
         fit_tags=("false relief", "twist", "worry returns"),
-        staged=True,
     ),
     MemeFormat(
         id="running_away_balloon",
@@ -919,7 +732,6 @@ FORMATS = (
         ),
         signature=("balloon drifting away", "reaching character", "held back in panel 2"),
         fit_tags=("held back", "competing priorities", "what we want vs what we have"),
-        staged=True,
     ),
 )
 
@@ -952,7 +764,7 @@ def _painted(
 
 
 WIDE, TALL, SQUARE = (1536, 1024), (1024, 1536), (1024, 1024)
-PAINT_ONLY = (
+_NEWEST = (
     _painted(
         "blinking",
         "The double-take blink",
@@ -1061,10 +873,14 @@ PAINT_ONLY = (
         ("knowingly foolish", "here we go again", "self-aware mistake"),
     ),
 )
+_EVERY = (*(_looks(f) for f in _CATALOG), *_LATER, *_NEWEST)
+
+# What code draws, and what only GPT paints (every format with someone in it).
+FORMATS = tuple(f for f in _EVERY if f.family in CODE_FAMILIES)
+PAINT_ONLY = tuple(replace(f, paint_only=True) for f in _EVERY if f.family not in CODE_FAMILIES)
 ALL_FORMATS = (*FORMATS, *PAINT_ONLY)
 
 BY_ID = {f.id: f for f in ALL_FORMATS}
-FALLBACK = BY_ID["classic_caption"]
 
 
 def paint_name(fmt: MemeFormat, *, named: bool = True) -> str:
@@ -1084,9 +900,10 @@ def get_format(format_id: str) -> MemeFormat | None:
 
 
 def menu(only: str | None = None, *, painted: bool = False) -> str:
-    """The format menu for the ideation prompt (famous formats by name; :func:`build_spec` describes the look).
+    """The format menu for the ideation prompt (famous formats by name).
 
-    ``painted`` (the meme will be painted by GPT) adds the formats only GPT can make."""
+    ``painted`` (the meme will be painted by GPT) adds every format with people in it; without it the room only pitches
+    what code draws: joke charts and artifacts."""
     lines = []
     pool = ALL_FORMATS if painted else FORMATS
     for family, label in FAMILIES.items():
@@ -1098,59 +915,23 @@ def menu(only: str | None = None, *, painted: bool = False) -> str:
             slots = ", ".join(f"{s.name}{'?' if s.optional else ''} (<= {s.max_chars} chars)" for s in f.slots)
             data = f" Chart data: {f.data}" if f.data else ""
             fits = f" Fits: {', '.join(f.fit_tags)}." if f.fit_tags else ""
-            cast = _cast_line(f)
+            made = " (painted)" if f.paint_only else ""
             craft = scenes.writers(f.id)
-            lines.append(f"- `{f.id}`: **{f.name}**. Use for: {f.when_to_use}{fits} Text slots: {slots}.{data}{cast}{craft}")
+            lines.append(f"- `{f.id}`: **{f.name}**. Use for: {f.when_to_use}{fits} Text slots: {slots}.{data}{made}{craft}")
         lines.append("")
     return "\n".join(lines).strip()
 
 
-def _cast_line(fmt: MemeFormat) -> str:
-    """How a staged format is cast (comics: per-panel picks)."""
-    if fmt.paint_only:
-        return " (painted) Painted whole by GPT: leave `cast` and `panels` empty."
-    if not fmt.staged:
-        return ""
-    if fmt.family == "comic":
-        panels = 4 if fmt.id == "comic_grid_4" else 3
-        return f" Drawn from the kit: give `panels` ({panels} entries)."
-    from inferno_ghostwriter.images.memes.stagings import roles_menu
-
-    roles = roles_menu(fmt.id)
-    return f" Drawn from the kit. Cast roles: {roles}." if roles else " Drawn from the kit."
-
-
 def build_spec(fmt: MemeFormat) -> str:
-    """Everything the build call needs to fill one format."""
+    """Everything the edit call needs to change a code-drawn meme."""
     width, height = fmt.size
-    lines = [f"Format `{fmt.id}`: {fmt.name}", f"Looks like: {fmt.recognizable}", f"Canvas: {width}x{height}.", "", "Text slots:"]
-    if fmt.staged:
-        lines.insert(2, "Drawn by code with our cast and scene kit." + _cast_line(fmt))
+    lines = [f"Format `{fmt.id}`: {fmt.name}", f"Looks like: {fmt.recognizable}", f"Canvas: {width}x{height}."]
     scene = scenes.scene_for(fmt.id)
     if scene is not None:
-        # The original, so whoever fills or changes the meme keeps what makes it read (and knows what a remix may touch).
-        at = lines.index("")
-        original = scenes.brief(fmt.id)
-        lines[at:at] = [
-            *([f"The original it must read as, '{scene.internet_name}':", original] if original else []),
-            f"Why it works: {scene.why_it_works}",
-            f"A remix may change {scene.may_change}; it always keeps {scene.must_keep}.",
-        ]
+        lines += [f"Why it works: {scene.why_it_works}", f"You may change {scene.may_change}; always keep {scene.must_keep}."]
+    lines += ["", "Text slots:"]
     for s in fmt.slots:
         size = f", box {s.box[2]}x{s.box[3]}px" if s.box[2] else ""
-        extra = " Speech bubble: set `speaker` to left/right/center." if s.bubble else ""
-        lines.append(f"- `{s.name}`{' (optional)' if s.optional else ''}: {s.hint} At most {s.max_chars} characters{size}.{extra}")
-    if fmt.regions:
-        lines += ["", "Art regions (draw each in its own coordinate space, viewBox `0 0 <width> <height>`):"]
-        for r in fmt.regions:
-            backdrop = (
-                "Paint a full background for the region." if r.opaque else "TRANSPARENT background: the scene behind is drawn for you."
-            )
-            lines.append(f"- `{r.name}`: {r.box[2]}x{r.box[3]}. {r.brief} {backdrop}")
-    else:
-        lines += ["", "No art regions: return an empty `art` list and empty `cast_defs`. Everything visual is drawn by the template."]
-    if fmt.data:
-        lines += ["", f"Chart data: {fmt.data}"]
-    else:
-        lines += ["", "No chart data: return an empty `data` list."]
+        lines.append(f"- `{s.name}`{' (optional)' if s.optional else ''}: {s.hint} At most {s.max_chars} characters{size}.")
+    lines += ["", f"Chart data: {fmt.data}" if fmt.data else "No chart data: return an empty `data` list."]
     return "\n".join(lines)

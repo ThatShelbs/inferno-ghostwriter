@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import zipfile
 
+import pytest
 from fastapi.testclient import TestClient
 
 from inferno_ghostwriter.config import Settings
@@ -674,7 +675,7 @@ def test_redraw_all_images_uses_the_new_brand_kit(client: TestClient, sample_doc
 def test_meme_formats_new_ideas_and_edits(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
     formats = client.get("/api/image-formats", params={"room": "meme"}).json()
     assert len(formats) == 37 and {"nope_yep", "joke_pie_3d", "comic_grid_4"} <= {f["id"] for f in formats}
-    assert sum(1 for f in formats if f.get("paint_only")) == 8
+    assert sum(1 for f in formats if f.get("paint_only")) == 27
     assert client.get("/api/image-formats", params={"room": "nope"}).status_code == 422
     body_kinds = client.get("/api/image-formats", params={"room": "body", "kind": "diagram"}).json()
     # The kinds first, then the slide layouts, chart types and diagram templates it may be drawn as.
@@ -709,6 +710,36 @@ def test_meme_formats_new_ideas_and_edits(client: TestClient, sample_docx: bytes
     job = client.post(f"/api/images/{meme['id']}/edit", json={"instruction": "Make the footnote meaner"}).json()
     assert job["status"] == "succeeded", job
     assert current()["room"]["format"] == "nutrition_label"
+
+
+def test_the_card_says_when_a_meme_could_not_be_painted_and_paints_it_later(
+    client: TestClient, sample_docx: bytes, fake_llm: FakeLLM, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from inferno_ghostwriter.llm.secondary import LLMQuotaError
+
+    project = ready_post(client, sample_docx)
+    meme = next(i for i in project["images"] if i["kind"] == "meme")
+    url = f"/api/images/{meme['id']}"
+
+    def current() -> dict:
+        return next(i for i in client.get(f"/api/projects/{project['id']}").json()["images"] if i["id"] == meme["id"])
+
+    async def out_of_quota(*args: object, **kwargs: object) -> bytes:
+        raise LLMQuotaError("limit")
+
+    fake_llm.painter = True
+    with monkeypatch.context() as patch:
+        patch.setattr(fake_llm, "paint", out_of_quota)
+        assert client.post(f"{url}/redraw", json={"rethink": True, "pitch": True}).json()["status"] == "succeeded"
+        shown = current()
+        assert shown["provider"] == "claude-meme" and shown["room"]["paint_note"] == "ChatGPT reached its usage limit"
+        # A meme asked for by name keeps the picture on show and says why.
+        client.post(f"{url}/redraw", json={"format": "nope_yep"})
+        kept = current()
+        assert kept["status"] == "ready" and "reached its usage limit" in kept["error"] and kept["url"] == shown["url"]
+    assert client.post(f"{url}/redraw", json={"rethink": True, "improve": False}).json()["status"] == "succeeded"
+    painted = current()
+    assert painted["provider"] == "gpt-image" and painted["room"]["paint_note"] == "" and not painted["error"]
 
 
 def test_meme_ideas_board_and_word_editing_need_no_claude(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:

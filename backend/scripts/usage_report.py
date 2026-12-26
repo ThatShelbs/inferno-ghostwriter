@@ -255,7 +255,7 @@ def run_actions() -> list[dict[str, Any]]:
             act("Redraw (opening image)", "POST", f"/api/images/{image('hero')['id']}/redraw", json={})
             act("Edit (opening image)", "POST", f"/api/images/{image('hero')['id']}/edit", json={"instruction": "Bolder colors"})
             act("Redraw (meme)", "POST", f"/api/images/{meme['id']}/redraw", json={})
-            act("Edit (meme)", "POST", f"/api/images/{meme['id']}/edit", json={"instruction": "Make the cast look more smug"})
+            act("Edit (meme)", "POST", f"/api/images/{meme['id']}/edit", json={"instruction": "Make the numbers bolder"})
             act(
                 "Ideas: pitch new ideas (opening)",
                 "POST",

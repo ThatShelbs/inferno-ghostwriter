@@ -1,7 +1,7 @@
 """The house rules one image is drawn under, and how an author lifts them.
 
 Every drawing normally follows the house rules: colors snapped onto the post's scheme, a shape budget, no words in a
-picture that is not built from words, characters only from the figure library, the opening image locked to 16:9. Two
+picture that is not built from words, no people or creatures in a picture code draws, the opening image locked to 16:9. Two
 things loosen them for one image, and both are carried here (a ContextVar set by ``ImageService`` around each draw, so
 no room needs a new argument):
 
@@ -28,8 +28,8 @@ HEX = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 
 FREEFORM_NOTE = (
     "FREEFORM: the author turned the house style rules off for this image, so do exactly what they ask. Words, labels and "
-    "numbers in the picture are fine; any colors (the palette is a suggestion, not a limit); characters may be drawn "
-    "freehand and need not be people or dogs; any layout, density and shape. Their own words win over every style rule above."
+    "numbers in the picture are fine; any colors (the palette is a suggestion, not a limit); people and "
+    "creatures may be drawn freehand; any layout, density and shape. Their own words win over every style rule above."
 )
 # What a pitching room hears (the drawing prompts get the whole note through the brand guidance).
 FREEFORM_PITCH = "Freeform is on for this image: the house style rules are off, so pitch exactly what the author asks for."

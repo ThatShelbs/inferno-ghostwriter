@@ -12,6 +12,8 @@ import itertools
 import json
 import random
 import re
+from collections.abc import Iterable
+from functools import lru_cache
 from typing import Any
 
 from PIL import Image
@@ -320,19 +322,25 @@ DIAGRAM_SVG = (
     '<text x="250" y="340" fill="#fcffa4" font-size="28" text-anchor="middle">Data</text></svg>'
 )
 
+# A balance scale: a heap of bars outweighs one pie. (Canned drawings follow the app's own rule: objects, never characters.)
 HERO_SVG = (
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900"><defs>'
-    '<linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b0c41"/><stop offset=".55" stop-color="#781c6d"/>'
-    '<stop offset="1" stop-color="#ed6925"/></linearGradient>'
-    '<radialGradient id="sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fcffa4"/>'
-    '<stop offset="1" stop-color="#fb9b06"/></radialGradient>'
-    '<filter id="soft"><feGaussianBlur stdDeviation="18"/></filter></defs>'
-    '<rect width="1600" height="900" fill="url(#sky)"/><circle cx="1180" cy="300" r="190" fill="url(#sun)" opacity=".9"/>'
-    '<ellipse cx="800" cy="820" rx="700" ry="80" fill="#000004" opacity=".35" filter="url(#soft)"/>'
-    '<g transform="translate(560 260)"><rect x="40" y="180" width="320" height="320" rx="40" fill="#cf4446"/>'
-    '<path d="M200 340 L200 180 A160 160 0 0 1 356 304 Z" fill="#fcffa4"/>'
-    '<rect x="70" y="40" width="260" height="150" rx="36" fill="#f7d13d"/><circle cx="150" cy="115" r="22" fill="#1b0c41"/>'
-    '<circle cx="250" cy="115" r="22" fill="#1b0c41"/><rect x="190" y="0" width="20" height="44" rx="10" fill="#fb9b06"/></g></svg>'
+    '<linearGradient id="sky" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1b0c41"/><stop offset="1" stop-color="#4a0c6b"/>'
+    '</linearGradient><radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#a52c60" stop-opacity=".75"/>'
+    '<stop offset="1" stop-color="#a52c60" stop-opacity="0"/></radialGradient></defs>'
+    '<rect width="1600" height="900" fill="url(#sky)"/><ellipse cx="800" cy="470" rx="760" ry="430" fill="url(#glow)"/>'
+    '<rect x="0" y="780" width="1600" height="120" fill="#000004" opacity=".45"/>'
+    '<g stroke="#fcffa4" stroke-width="5" fill="none"><path d="M380 230 L240 440 M380 230 L520 440"/>'
+    '<path d="M1220 370 L1060 600 M1220 370 L1380 600"/></g>'
+    '<path d="M380 230 L1220 370" stroke="#fb9b06" stroke-width="22" stroke-linecap="round"/>'
+    '<path d="M784 300 L816 300 L830 740 L770 740 Z" fill="#fb9b06"/><rect x="640" y="736" width="320" height="44" rx="18" fill="#fb9b06"/>'
+    '<circle cx="800" cy="300" r="34" fill="#fcffa4"/>'
+    '<g transform="translate(380 350)"><circle r="86" fill="#cf4446"/><path d="M0 0 L0 -86 A86 86 0 0 1 82 27 Z" fill="#fcffa4"/>'
+    '<path d="M0 0 L82 27 A86 86 0 0 1 20 84 Z" fill="#fb9b06"/></g>'
+    '<path d="M220 440 H540 Q510 500 380 500 Q250 500 220 440 Z" fill="#f7d13d"/>'
+    '<g><rect x="1090" y="520" width="52" height="80" fill="#cf4446"/><rect x="1156" y="460" width="52" height="140" fill="#ed6925"/>'
+    '<rect x="1222" y="390" width="52" height="210" fill="#fb9b06"/><rect x="1288" y="300" width="52" height="300" fill="#fcffa4"/></g>'
+    '<path d="M1040 600 H1400 Q1368 668 1220 668 Q1072 668 1040 600 Z" fill="#f7d13d"/></svg>'
 )
 
 CHART_SPEC = json.dumps(
@@ -406,7 +414,7 @@ def _showcase_payload(name: str, prompt: str) -> dict[str, Any] | None:
         if "**hero**" in prompt or "**illustration**" in prompt or "Draw the opening image" in prompt:
             return {
                 "svg": showcase.HERO_SVG,
-                "alt": "An engineer at a laptop beside a dashboard with a dipping line",
+                "alt": "A monitor on a dark desk shows a line falling below its alert mark while a phone lights up",
                 "caption": "On call",
             }
         return {
@@ -437,7 +445,7 @@ def _showcase_payload(name: str, prompt: str) -> dict[str, Any] | None:
         return meme_ideas_payload(prompt, True)
     if name == "MemeBuild":
         match = re.search(r"Format `([a-z0-9_]+)`", prompt)
-        return meme_build_payload(match.group(1) if match else "classic_caption", True)
+        return meme_build_payload(match.group(1) if match else "terminal", True)
     return None
 
 
@@ -629,16 +637,26 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         return opening_build_payload(match.group(1) if match else "cheat_grid")
     if name == "SvgSpec":
         if "**hero**" in prompt or "**illustration**" in prompt or "Draw the opening image" in prompt:
-            return {"svg": HERO_SVG, "alt": "A worried pie chart under a setting sun", "caption": "The saddest pie"}
+            return {
+                "svg": HERO_SVG,
+                "alt": "A balance scale where a set of bars outweighs a pie chart",
+                "caption": "Bars carry more weight",
+            }
         return {"svg": DIAGRAM_SVG, "alt": "A diagram", "caption": "How pies mislead"}
     if name == "SvgMemeSpec":
         # Edits of memes made before the meme catalog existed.
-        return {"svg": HERO_SVG, "alt": "A worried pie chart", "caption": "Pie logic", "top_text": "Pie chart", "bottom_text": "Bar chart"}
+        return {
+            "svg": HERO_SVG,
+            "alt": "A scale where bars outweigh a pie",
+            "caption": "Pie logic",
+            "top_text": "Pie chart",
+            "bottom_text": "Bar chart",
+        }
     if name == "MemeIdeas":
         return meme_ideas_payload(prompt)
     if name == "MemeBuild":
         match = re.search(r"Format `([a-z0-9_]+)`", prompt)
-        return meme_build_payload(match.group(1) if match else "classic_caption")
+        return meme_build_payload(match.group(1) if match else "terminal")
     if name == "DataArtSpec":
         pitched = re.search(r"The pitch named the engine `([a-z_]+)`", prompt)
         return {
@@ -693,8 +711,6 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         from inferno_ghostwriter.images.cards.design import demo_payload as card_payload
 
         return card_payload(prompt)
-    if name == "MemeStagingEdit":
-        return meme_staging_edit_payload(prompt)
     if name == "ChartSpec":
         return {"vega_lite_json": CHART_SPEC, "alt": "Bar chart", "caption": "Accuracy by chart type", "data_is_illustrative": True}
     if name == "ChartRecipeDesign":
@@ -1143,17 +1159,6 @@ def png_bytes(width: int = 64, height: int = 48, color: str = "#ed6925") -> byte
 # One canned build per format: demo mode cycles through them, tests render every one,
 # and scripts/meme_gallery.py lays them out for a visual review.
 
-DEMO_PERSON = (
-    '<symbol id="person" viewBox="0 0 200 260">'
-    '<ellipse cx="100" cy="250" rx="70" ry="9" fill="#000004" opacity="0.25"/>'
-    '<path d="M40 246 C36 170 60 130 100 130 C140 130 164 170 160 246 Z" fill="#ed6925"/>'
-    '<circle cx="100" cy="78" r="46" fill="#f3cfb3"/>'
-    '<path d="M56 70 C58 32 142 32 144 70 C128 54 72 54 56 70 Z" fill="#2b2024"/>'
-    '<ellipse cx="84" cy="84" rx="6" ry="8" fill="#1b0c41"/><ellipse cx="116" cy="84" rx="6" ry="8" fill="#1b0c41"/>'
-    '<path d="M86 104 Q100 114 114 104" stroke="#1b0c41" stroke-width="5" fill="none" stroke-linecap="round"/>'
-    "</symbol>"
-)
-
 DEMO_MEME_TEXTS: dict[str, dict[str, str]] = {
     "nope_yep": {"nope": "A pie chart with 14 slices", "yep": "A sorted bar chart nobody can argue with"},
     "pointing_twins": {"left": "Our pie chart", "right": "Our donut chart", "bottom": "Same crime, different pastry"},
@@ -1307,41 +1312,29 @@ DEMO_MEME_DATA: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-_DEMO_MEME_CYCLE = itertools.cycle(DEMO_MEME_TEXTS)
-_SHOWCASE_MEME_CYCLE = itertools.cycle(showcase.MEME_FORMATS)
+
+def _meme_cycle(formats: Iterable[str], *, painted: bool) -> itertools.cycle[str]:
+    """The canned formats a demo meme can really show: painted ones only when the (fake) painter is on."""
+    from inferno_ghostwriter.images.memes.formats import BY_ID
+
+    return itertools.cycle([f for f in formats if BY_ID[f].paint_only == painted])
 
 
-DEMO_COMIC_PANELS: list[dict[str, Any]] = [
-    {
-        "backdrop": "office",
-        "shot": "wide",
-        "characters": [
-            {"role": "analyst", "kind": "person", "expression": "happy", "pose": "point", "position": "left"},
-            {"role": "teammate", "kind": "dog", "expression": "hopeful", "pose": "stand", "position": "right"},
-        ],
-        "props": [],
-    },
-    {
-        "backdrop": "office",
-        "shot": "close_up",
-        "characters": [{"role": "teammate", "kind": "dog", "expression": "thinking", "pose": "chin"}],
-        "props": [],
-    },
-    {
-        "backdrop": "plain",
-        "shot": "wide",
-        "characters": [
-            {"role": "analyst", "kind": "person", "expression": "deadpan", "pose": "stand", "position": "left"},
-            {"role": "teammate", "kind": "dog", "expression": "beaming", "pose": "arms_up", "position": "right"},
-        ],
-        "props": [{"name": "chart_screen", "position": "center"}],
-    },
-    {
-        "backdrop": "office",
-        "shot": "close_up",
-        "characters": [{"role": "teammate", "kind": "dog", "expression": "smug", "pose": "stand"}],
-        "props": [],
-    },
+@lru_cache(maxsize=1)
+def _meme_cycles() -> dict[tuple[bool, bool], itertools.cycle[str]]:
+    """(showcase, painted) -> the rotation of formats, one per process so each demo post shows a different one."""
+    return {
+        (is_showcase, painted): _meme_cycle(showcase.MEME_FORMATS if is_showcase else DEMO_MEME_TEXTS, painted=painted)
+        for is_showcase in (True, False)
+        for painted in (True, False)
+    }
+
+
+DEMO_COMIC_STAGING = [
+    "Wide shot: the analyst points at a screen, beaming; a teammate looks on, hopeful.",
+    "Close-up: the teammate, chin in hand, thinking hard.",
+    "Wide shot: the analyst, deadpan; the teammate throws both arms up.",
+    "Close-up: the teammate, smug.",
 ]
 
 
@@ -1349,13 +1342,14 @@ def meme_ideas_payload(prompt: str, is_showcase: bool = False) -> dict[str, Any]
     """Five concepts; demo mode cycles the chosen format so each post shows a different one."""
     only = re.search(r"Only use the format `([a-z0-9_]+)`", prompt)
     texts_by_format = {**DEMO_MEME_TEXTS, **showcase.MEME_TEXTS} if is_showcase else DEMO_MEME_TEXTS
-    first = only.group(1) if only else next(_SHOWCASE_MEME_CYCLE if is_showcase else _DEMO_MEME_CYCLE)
+    painted = "will be painted whole" in prompt
+    first = only.group(1) if only else next(_meme_cycles()[is_showcase, painted])
     count_match = re.search(r"Pitch (\d+) distinct concepts", prompt)
     count = int(count_match.group(1)) if count_match else 6
     pool = (
         ("nope_yep", "terminal", "comic_strip_3", "venn", "two_buttons", "distracted")
-        if is_showcase
-        else ("nope_yep", "joke_pie_3d", "terminal", "comic_strip_3", "venn", "two_buttons", "distracted")
+        if painted
+        else ("terminal", "venn", "chat_thread", "joke_bar", "nutrition_label")
     )
     others = [f for f in pool if f != first]
     formats = [first] * count if only else [first, *(others * 2)[: count - 1]]
@@ -1370,8 +1364,7 @@ def meme_ideas_payload(prompt: str, is_showcase: bool = False) -> dict[str, Any]
             "data": DEMO_MEME_DATA.get(fmt, []),
             "caption": "Friday logic" if is_showcase else "Pie logic",
             "anchor": "",
-            "cast": [{"role": "calm_one", "kind": "dog", "expression": "", "accessory": ""}] if fmt.startswith("this_is_fine") else [],
-            "panels": DEMO_COMIC_PANELS[: 4 if fmt == "comic_grid_4" else 3] if fmt.startswith("comic_") else [],
+            "staging": DEMO_COMIC_STAGING[: 4 if fmt == "comic_grid_4" else 3] if fmt.startswith("comic_") else [],
             "remix": "A tiny bar chart is stitched on the jacket." if fmt in ("nope_yep", "distracted", "two_buttons") else "",
             "scores": {"relevance": 5, "recognizability": 4, "surprise": 4, "clarity": 5, "voice_fit": 4, "standalone": 4 - i % 2},
         }
@@ -1545,7 +1538,6 @@ def body_ideas_payload(prompt: str) -> dict[str, Any]:
                 )[i % 4],
                 "reader_takeaway": "At a glance a reader sees the steps and understands the order.",
                 "anchor": "",
-                "figures": "none",
                 # The first diagram idea uses a code template, the rest are drawn freehand.
                 "template": "pipeline" if i == 0 and (kind.group(1) if kind else "diagram") == "diagram" else "",
             }
@@ -1579,53 +1571,14 @@ def slide_fill_payload(prompt: str) -> dict[str, Any]:
     return {"fill": LAYOUT_SAMPLES[layout], "caption": "The idea at a glance"}
 
 
-def meme_staging_edit_payload(prompt: str) -> dict[str, Any]:
-    """A staged meme edit: keeps the words; 'dog' or 'person' in the request recasts the first role, and a mood
-    ('worried', 'shocked', 'calm'), 'mug' or 'glasses' restages its first beat."""
-    current = re.search(r"<current>\s*(\{.*?\})\s*</current>", prompt, flags=re.DOTALL)
-    state = json.loads(current.group(1)) if current else {"texts": [], "cast": [], "panels": []}
-    found = re.search(r"<instruction>\s*(.*?)\s*</instruction>", prompt, flags=re.DOTALL)
-    instruction = found.group(1).lower() if found else ""
-    kind = next((k for k in ("dog", "person") if k in instruction), "")
-    cast = state.get("cast") or []
-    roles = re.search(r"Cast roles: `([a-z_]+)`", prompt)
-    role = cast[0]["role"] if cast else (roles.group(1) if roles else "star")
-    if kind:
-        cast = [{"role": role, "kind": kind, "expression": "", "accessory": ""}, *cast[1:]]
-    restaged = {
-        "expression": next((e for e in ("worried", "shocked", "calm") if e in instruction), ""),
-        "prop": "mug" if "mug" in instruction else "",
-        "accessory": "glasses" if "glasses" in instruction else "",
-    }
-    if any(restaged.values()):
-        played = kind or (cast[0]["kind"] if cast else "person")
-        cast = [*(cast or [{"role": role, "kind": played}]), {"role": role, "kind": played, "beat": 1, **restaged}]
-    return {"texts": state.get("texts", []), "cast": cast, "panels": state.get("panels", []), "note": ""}
-
-
 def meme_build_payload(format_id: str, is_showcase: bool = False) -> dict[str, Any]:
     from inferno_ghostwriter.images.memes.formats import BY_ID
 
-    fmt = BY_ID.get(format_id) or BY_ID["classic_caption"]
-    speakers = itertools.cycle(("left", "right"))
+    fmt = BY_ID.get(format_id) or BY_ID["terminal"]
     words = ({**DEMO_MEME_TEXTS, **showcase.MEME_TEXTS} if is_showcase else DEMO_MEME_TEXTS).get(fmt.id, {})
-    texts = [{"slot": s.name, "text": words.get(s.name, ""), "speaker": next(speakers) if s.bubble else ""} for s in fmt.slots]
-    art = []
-    for region in fmt.regions:
-        _, _, w, h = region.box
-        size = min(w, h) * 0.8
-        backdrop = (
-            f'<rect width="{w}" height="{h}" fill="#f7d13d"/>'
-            f'<circle cx="{w / 2}" cy="{h / 2}" r="{size / 2}" fill="#fb9b06" opacity="0.4"/>'
-        )
-        player = (
-            f'<use href="#person" x="{(w - size * 0.77) / 2:.0f}" y="{h - size - 10:.0f}" width="{size * 0.77:.0f}" height="{size:.0f}"/>'
-        )
-        art.append({"region": region.name, "svg": (backdrop if region.opaque else "") + player})
+    texts = [{"slot": s.name, "text": words.get(s.name, ""), "speaker": ""} for s in fmt.slots]
     return {
         "texts": texts,
-        "cast_defs": DEMO_PERSON if fmt.regions else "",
-        "art": art,
         "data": DEMO_MEME_DATA.get(fmt.id, []),
         "alt": f"A {fmt.name} meme about {'shipping models on a Friday' if is_showcase else 'pie charts'}. Text: "
         + " / ".join(t["text"] for t in texts if t["text"]),

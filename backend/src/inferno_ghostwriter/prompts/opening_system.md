@@ -10,9 +10,9 @@ People who see it should assume a skilled human designer made it for this exact 
 - **Crafted.** Deliberate composition, generous negative space, a limited palette, consistent stroke widths, aligned edges, real hierarchy. Nothing cramped, nothing clipped, nothing decorative that says nothing.
 - **True.** Numbers, labels and claims come from the post or from research with citations. Nothing implies a figure that was not found.
 
-## Characters people like
+## People and creatures
 
-Characters come from our kit, drawn by code, so they are always whole, on-model and appealing: stylized people and a friendly four-legged dog, each with named expressions and poses. Characters are only ever people or dogs: no mascots, creatures, machines or animals other than a dog. Cast them for warmth and emotion: a face reacting to the post's mechanism is what makes a reader stop. Never draw characters yourself.
+A painted picture may star a person (now and then an animal or a robot): a face reacting to the post's mechanism is what makes a reader stop. A picture drawn in code never shows people, faces, animals or creatures of any kind, however simplified: it tells the idea through objects and systems. Each pitch round says which styles are painted.
 
 ## Open, imaginative metaphors are welcome
 

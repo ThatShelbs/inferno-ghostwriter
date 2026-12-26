@@ -78,7 +78,7 @@ from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_eve
 from inferno_ghostwriter.images.service import EDITED_SOURCE, draw_failed, judged, source_of
 from inferno_ghostwriter.jobs import JobContext
 from inferno_ghostwriter.llm import LLMError
-from inferno_ghostwriter.llm.router import can_paint, image_model
+from inferno_ghostwriter.llm.router import can_paint, image_model, paint_paused
 from inferno_ghostwriter.series.service import renumber
 from inferno_ghostwriter.services import Services
 from inferno_ghostwriter.sources.service import normalize_sources
@@ -860,6 +860,8 @@ async def _require_painter(services: Services, format: str | None, model: ImageR
         return
     with image_model(model, medium):
         if not await can_paint(services.llm):
+            if paint_paused(services.llm):
+                raise HTTPException(422, f"Only ChatGPT can make the {fmt.name!r} meme, and it reached its usage limit. Try again later.")
             raise HTTPException(
                 422,
                 f"Only ChatGPT can make the {fmt.name!r} meme. Sign in to ChatGPT under Settings -> Optional models, keep "

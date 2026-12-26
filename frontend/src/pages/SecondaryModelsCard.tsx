@@ -21,10 +21,10 @@ const IMAGE_WORK = [
 type ImageWork = (typeof IMAGE_WORK)[number][0]
 // How often ChatGPT paints each kind of image (the backend's ImageRouting shares and their defaults).
 const PAINT_SHARES = [
-  ['native_share', 'Illustrations, icons and metaphor openers', 0.9],
-  ['meme_share', 'Memes (famous, comic and caption formats)', 0.9],
-  ['art_share', 'Data art openers', 0.9],
-  ['cheat_share', 'Cheat sheet openers', 0.9],
+  ['native_share', 'Illustrations, icons and metaphor openers', 1],
+  ['meme_share', 'Memes (famous, comic and caption formats)', 1],
+  ['art_share', 'Data art openers', 1],
+  ['cheat_share', 'Cheat sheet openers', 1],
 ] as const
 const SHARE_OPTIONS = [
   [0, 'Never'],

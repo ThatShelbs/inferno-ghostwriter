@@ -6,7 +6,7 @@
     uv run python scripts/paint_prompts.py --only meme --format distracted   # one meme format
 
 Runs the opening room (a visual metaphor, data art and a cheat sheet), an in-body illustration and icon, and every meme
-format GPT can paint (the famous classics, the comics, the caption meme and the paint-only formats) against the demo
+format GPT paints (the famous classics, the comics and the caption meme) against the demo
 model with every painting share at 100%, so nothing is drawn and nothing costs money. Each meme is shown once: the
 brief of its first candidate, which carries the format's whole scene from the scene bible (``images/memes/scenes.py``),
 its internet name and, with ``--refs``, the original meme as a ``composition`` picture. Writes each brief, the request
@@ -30,8 +30,7 @@ from inferno_ghostwriter.demo import DRAFT, FakeLLM
 from inferno_ghostwriter.images import raster
 from inferno_ghostwriter.images.body import BodyContext, BodyRoom
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker
-from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, paint_name
-from inferno_ghostwriter.images.memes.generate import PAINTED_FAMILIES
+from inferno_ghostwriter.images.memes.formats import PAINT_ONLY, paint_name
 from inferno_ghostwriter.images.opening.room import OpeningContext, OpeningRoom
 from inferno_ghostwriter.images.opening.styles import STYLES
 from inferno_ghostwriter.llm.secondary import paint_request
@@ -103,12 +102,8 @@ RUNS: dict[str, list[tuple[str, Any, str]]] = {
         ("Opener: cheat sheet", opening, "cheat_sheet"),
     ],
     "body": [("In-body illustration", body, "illustration"), ("In-body icon", body, "icon")],
-    # Every format GPT may paint whole: famous, comic and caption formats plus the paint-only ones.
-    "meme": [
-        (f"Meme: {paint_name(f)} (`{f.id}`{', paint-only' if f.paint_only else ''})", meme, f.id)
-        for f in ALL_FORMATS
-        if f.paint_only or f.family in PAINTED_FAMILIES
-    ],
+    # Every format GPT paints whole: the famous, comic and caption formats.
+    "meme": [(f"Meme: {paint_name(f)} (`{f.id}`)", meme, f.id) for f in PAINT_ONLY],
 }
 
 

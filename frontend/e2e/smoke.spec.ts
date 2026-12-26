@@ -89,8 +89,8 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(page.getByRole('button', { name: /New options/ })).toBeVisible()
   await expect(postImages(page)).toHaveCount(4)
   await expect(page.getByText(/Author: E2E Writer; Made with Claude Opus 5\.5/).first()).toBeVisible()
-  await shot(page, 'editor-day')
-  await shot(page, 'getting-started/10-editor')
+  await shot(page, 'editor-day', { top: true })
+  await shot(page, 'getting-started/10-editor', { top: true })
 
   // The opening image: its ideas room (ranked pitches, a steer, another format), the finalist strip, and retypeable words
   const opening = page.locator('figure').filter({ hasText: 'Opening image · Versus split' })
@@ -334,7 +334,7 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   // Night mode
   await page.getByRole('button', { name: /Theme: Day mode/ }).click()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-  await shot(page, 'editor-night')
+  await shot(page, 'editor-night', { top: true })
 
   // Posts list shows the thumbnail
   await page.getByRole('link', { name: 'Posts' }).click()

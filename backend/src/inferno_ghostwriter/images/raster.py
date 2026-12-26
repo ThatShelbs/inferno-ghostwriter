@@ -1,7 +1,8 @@
 """Native images: GPT's own image generation (through the author's Codex sign-in) in place of code drawing.
 
-When GPT is signed in it paints first (``use_native``: a share of the eligible slots per kind, see ``share_for``;
-the defaults paint about nine in ten), and code draws only when painting is off or fails. A candidate is one or the
+When GPT is signed in it paints every eligible slot (``use_native``; a share per kind, see ``share_for``, lets an
+author mix in drawings), and code draws only when painting is off or fails. People and creatures are only ever painted:
+code draws objects, systems and data, never characters. A candidate is one or the
 other, never both, and painted candidates go through the same judge as drawn ones.
 
 Code writes a sectioned brief for each painting (``prompt_for``): the subject, the shape, one of the house **looks**
@@ -23,10 +24,13 @@ picture when the author asked for a change.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import io
 import json
+import logging
 import re
+import time
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -41,8 +45,12 @@ from inferno_ghostwriter.images.likeness import HOMAGE, OWN_CAST
 from inferno_ghostwriter.images.palettes import LIGHT_SURFACES, Scheme, luminance
 from inferno_ghostwriter.images.palettes import scheme as make_scheme
 from inferno_ghostwriter.llm import LLM, LLMError
-from inferno_ghostwriter.llm.base import UsageSink
-from inferno_ghostwriter.llm.router import can_paint, chosen_image_model, chosen_medium
+from inferno_ghostwriter.llm.base import LLMRefusalError, UsageSink
+from inferno_ghostwriter.llm.router import can_paint as painter_ready
+from inferno_ghostwriter.llm.router import chosen_image_model, chosen_medium, paint_paused
+from inferno_ghostwriter.llm.secondary import LLMQuotaError, LLMSignInError, LLMTimeoutError
+
+log = logging.getLogger(__name__)
 
 PROVIDER = "gpt-image"
 TOOL_LABEL = "GPT image generation (ChatGPT)"
@@ -265,6 +273,15 @@ def share_for(settings: Settings, kind: PaintKind) -> float:
 def _roll(seed: str) -> float:
     """A stable number in [0, 1) for ``seed``: the same slot always gets the same answer."""
     return int(hashlib.sha256(seed.encode()).hexdigest()[:8], 16) / 0x100000000
+
+
+async def can_paint(llm: LLM) -> bool:
+    """Whether GPT can paint now. When it only rests after a usage limit, that is noted as why code draws instead."""
+    if await painter_ready(llm):
+        return True
+    if paint_paused(llm):
+        _missed(LLMQuotaError("resting"))
+    return False
 
 
 async def use_native(llm: LLM, settings: Settings, seed: str, kind: PaintKind = "illustration") -> bool:
@@ -492,6 +509,63 @@ def normalize(png: bytes) -> tuple[bytes, int, int]:
     return out.getvalue(), width, height
 
 
+# A failure that comes back this fast (seconds) was a hiccup, not a long painting gone wrong: worth one more try.
+RETRY_WITHIN = 90.0
+RETRY_WAIT = 2.0
+# Why the paintings of the current image were not made, in the author's words (set by the image service; one list for
+# all of an image's candidates). None = nobody is listening.
+_misses: ContextVar[list[str] | None] = ContextVar("paint_misses", default=None)
+
+
+@contextmanager
+def paint_misses() -> Iterator[list[str]]:
+    """Collect why paintings failed inside this block, so the card can say it instead of silently showing a drawing."""
+    found: list[str] = []
+    token = _misses.set(found)
+    try:
+        yield found
+    finally:
+        _misses.reset(token)
+
+
+def miss_reason(exc: Exception) -> str:
+    """Why a painting was not made, in words an author can act on."""
+    if isinstance(exc, LLMSignInError):
+        return "ChatGPT is not signed in"
+    if isinstance(exc, LLMQuotaError):
+        return "ChatGPT reached its usage limit"
+    if isinstance(exc, LLMTimeoutError):
+        return "ChatGPT took too long"
+    if isinstance(exc, LLMRefusalError):
+        return "ChatGPT turned this one down"
+    return "ChatGPT could not finish the painting"
+
+
+def why_missed() -> str:
+    """Why this image's paintings failed so far ("" when none did, or nobody is listening)."""
+    return "; ".join(_misses.get() or [])
+
+
+def failed(what: str, then: str) -> str:
+    """The author's message when a painting they need could not be made: why, and what works now."""
+    refused = "you asked for it drawn by code" if chosen_medium() == "draw" else ""
+    why = refused or why_missed() or "ChatGPT is not signed in, or GPT image generation is off (Settings, Optional models)"
+    return f"{what}, and it could not: {why}. {then}"
+
+
+def nobody_drawn() -> str:
+    """The author's message when they asked a drawn picture for a person or an animal and it could not be painted."""
+    then = "Try again later, ask for a change without them, or turn on Freeform to have code draw them anyway."
+    return failed("People and animals are painted by ChatGPT", then)
+
+
+def _missed(exc: Exception) -> None:
+    reason = miss_reason(exc)
+    log.warning("A painting was not made: %s", reason)
+    if (found := _misses.get()) is not None and reason not in found:
+        found.append(reason)
+
+
 async def paint(
     llm: LLM,
     prompt: str,
@@ -500,19 +574,33 @@ async def paint(
     usage: UsageSink | None = None,
 ) -> tuple[bytes, int, int] | None:
     """One painting as ``(png, width, height)`` in the shape GPT painted it, or None when painting is unavailable or
-    fails (a painting never fails an image). ``attachments`` are shown to GPT in order and named in the brief."""
+    fails (a painting never fails an image). ``attachments`` are shown to GPT in order and named in the brief. A quick
+    hiccup is tried once more; a refusal, a usage limit, a lost sign-in or a timeout is not. The reason for a miss goes
+    to ``paint_misses``."""
     if not await can_paint(llm):
+        if not paint_paused(llm):
+            _missed(LLMSignInError("signed out"))
         return None
     shown = list(attachments)[:MAX_ATTACHED]
     text = attached(prompt, shown)
-    log = paint_log.get()
-    if log is not None:
-        log.append({"brief": text, "attachments": [(a.role, a.source) for a in shown], "pngs": [a.png for a in shown]})
-    try:
-        png = await llm.paint(text, images=[a.png for a in shown] or None, usage=usage)  # type: ignore[attr-defined]
-        return normalize(png)
-    except (LLMError, OSError, ValueError):
-        return None
+    briefs = paint_log.get()
+    if briefs is not None:
+        briefs.append({"brief": text, "attachments": [(a.role, a.source) for a in shown], "pngs": [a.png for a in shown]})
+    for attempt in range(2):
+        started = time.monotonic()
+        try:
+            png = await llm.paint(text, images=[a.png for a in shown] or None, usage=usage)  # type: ignore[attr-defined]
+            return normalize(png)
+        except (LLMQuotaError, LLMSignInError, LLMTimeoutError, LLMRefusalError) as exc:
+            _missed(exc)
+            return None
+        except (LLMError, OSError, ValueError) as exc:
+            if attempt or time.monotonic() - started > RETRY_WITHIN:
+                _missed(exc)
+                return None
+            log.info("A painting failed quickly; trying once more.")
+            await asyncio.sleep(RETRY_WAIT)
+    return None
 
 
 def spec(prompt: str, **extra: Any) -> str:

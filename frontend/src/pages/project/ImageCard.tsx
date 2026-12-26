@@ -532,6 +532,22 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           {image.error} The picture on show is unchanged.
         </Notice>
       )}
+      {image.room?.paint_note && !busy && !jobError && (
+        <div className="mt-2">
+          <Notice tone="warn" title="Drawn by code this time">
+            {image.room.paint_note}, so code drew this picture.
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-2"
+              icon={<Dices className="size-4" />}
+              onClick={() => redraw(image.kind === 'meme', { model: 'codex-paint', improve: false }, 'Painting it…')}
+            >
+              Paint it now
+            </Button>
+          </Notice>
+        </div>
+      )}
       {handsOn && image.hands_on?.stale && !busy && (
         <div className="mt-2">
           <Notice tone="warn" title="The code above changed since this picture was made">

@@ -49,7 +49,7 @@ def test_one_slot_can_be_run_alone_with_its_own_format_and_look(client: TestClie
     slot = images(client, project)["img2"]
     assert slot["kind"] != "meme"
 
-    studio(client, project, slots=[{"image_id": slot["id"], "format": "nope_yep", "tweaks": {"palette": "inferno"}}])
+    studio(client, project, slots=[{"image_id": slot["id"], "format": "terminal", "tweaks": {"palette": "inferno"}}])
     after = images(client, project)
     # The slot kept its place and became a meme in the format asked for; nothing else was touched.
     assert after["img2"]["kind"] == "meme" and after["img2"]["room"]["room"] == "meme"
@@ -59,7 +59,7 @@ def test_one_slot_can_be_run_alone_with_its_own_format_and_look(client: TestClie
     # Restoring the first version (the diagram) brings its kind back with it.
     restored = client.post(f"/api/images/{slot['id']}/revert", json={"index": 0}).json()
     assert restored["kind"] == slot["kind"]
-    studio(client, project, slots=[{"image_id": slot["id"], "format": "nope_yep"}])
+    studio(client, project, slots=[{"image_id": slot["id"], "format": "terminal"}])
     changed = {s for s, n in versions(client, project).items() if n != before[s]}
     assert changed == {"img2"}
     ideas = next(c for c in fake_llm.calls if c["task"] == "meme ideas" and "middle of this post" in c["prompt"])

@@ -31,7 +31,7 @@ from inferno_ghostwriter.experiments.models import MONTAGE_SLOT, Scenario
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import board, cards, charts, handson, houserules, kinds, pychart, raster, signals, slides
+from inferno_ghostwriter.images import board, cards, casting, charts, handson, houserules, kinds, medium, pychart, raster, signals, slides
 from inferno_ghostwriter.images import briefs as slot_briefs
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
@@ -42,7 +42,6 @@ from inferno_ghostwriter.images.body import usable_first as body_ruled_last
 from inferno_ghostwriter.images.body import way_to_draw as body_way
 from inferno_ghostwriter.images.codeblocks import code_before, replace_code
 from inferno_ghostwriter.images.diagrams import parse_diagram, render_diagram, render_diagram_png
-from inferno_ghostwriter.images.figures import FigureColors, defs_for, ids_in
 from inferno_ghostwriter.images.handson import HandsOn
 from inferno_ghostwriter.images.memes import (
     ArtDirection,
@@ -54,7 +53,6 @@ from inferno_ghostwriter.images.memes import (
     voice_section,
 )
 from inferno_ghostwriter.images.memes import taste as meme_taste
-from inferno_ghostwriter.images.memes.formats import FALLBACK as MEME_FALLBACK
 from inferno_ghostwriter.images.memes.generate import render_build as render_meme_build
 from inferno_ghostwriter.images.memes.generate import scheme_of as meme_scheme_of
 from inferno_ghostwriter.images.memes.generate import validate as validate_meme_build
@@ -200,7 +198,7 @@ def brand_guidance(brand_kit: dict[str, Any] | None, persona: Persona) -> tuple[
     if houserules.freeform():  # the house rules are off for this image: every drawing prompt is told so
         lines.append(houserules.FREEFORM_NOTE)
     else:
-        lines.append("Characters stay people or dogs, even if the style or motif mentions a mascot or another creature.")
+        lines.append(medium.NO_CHARACTERS)  # whatever the style or motif mentions: people and creatures are only painted
     return style, "\n".join(lines)
 
 
@@ -263,9 +261,14 @@ def remix_dimensions(image: ProjectImage) -> tuple[str, ...]:
     if image.kind == "hands_on_viz":
         return ()  # the picture is the code's output: nothing to restyle at random
     if is_meme(image):
-        return remixing.KIND_DIMENSIONS["meme"]
+        return _with_cast(image, remixing.KIND_DIMENSIONS["meme"])
     style = str((load_opening_state(image.spec) or {}).get("style") or "") if image.kind == "hero" else ""
-    return remixing.dimensions_for(image.kind, style)
+    return _with_cast(image, remixing.dimensions_for(image.kind, style))
+
+
+def _with_cast(image: ProjectImage, dimensions: tuple[str, ...]) -> tuple[str, ...]:
+    """Who is in the picture is a choice only for a painting: code draws nobody."""
+    return dimensions if image.provider == raster.PROVIDER else tuple(d for d in dimensions if d != remixing.CAST)
 
 
 def stored_svg(image: ProjectImage) -> str | None:
@@ -375,6 +378,9 @@ def _meme_source(state: dict[str, Any] | None) -> Source | None:
     painted = state.get("painted")
     if isinstance(painted, dict) and painted.get("prompt"):
         return _source("paint_prompt", str(painted["prompt"]))
+    fmt = get_format(str(state.get("format") or ""))
+    if fmt is None or fmt.paint_only:
+        return None  # an older meme code drew before its format was painted only: Edit, Words or Redraw paint it
     build = state.get("build")
     return _source("meme", _pretty(build)) if isinstance(build, dict) and build else None
 
@@ -458,15 +464,6 @@ def _has_rows(spec: Any) -> bool:
     if isinstance(spec.get("datasets"), dict) and any(spec["datasets"].values()):
         return True
     return any(_has_rows(value) for key, value in spec.items() if key != "data")
-
-
-def _with_figures(svg: str, colors: FigureColors | None) -> str:
-    """An SVG with the library figures it uses but does not define yet (one the author added by hand)."""
-    missing = [fid for fid in ids_in(svg) if f'id="{fid}"' not in svg]
-    if not missing:
-        return svg
-    opened = re.search(r"<svg\b[^>]*>", svg)
-    return svg[: opened.end()] + defs_for(missing, colors) + svg[opened.end() :] if opened else svg
 
 
 def _svg_in(spec: str) -> str:
@@ -651,7 +648,7 @@ class ImageService:
         # A redraw of a painting the author edited starts from the picture on show (the brief predates the edits).
         edited_painting = bool(image.edits) and image.provider == raster.PROVIDER and not instruction.strip()
         start = raster.starting_from(self._current_png(image) if edited_painting else None)
-        with image_quality(getattr(persona, "image_quality", "") or None), rules, start:
+        with image_quality(getattr(persona, "image_quality", "") or None), rules, start, raster.paint_misses() as misses:
             try:
                 if image.kind == "hands_on_viz":
                     # No pitches or judging: the picture is whatever the code above it draws.
@@ -706,6 +703,7 @@ class ImageService:
                     updates["finalists"] = self._refreshed_finalists(image, updates)
                 updates["status"] = "ready"
                 updates["error"] = None
+                self._note_miss(image, updates, misses)
                 updates["_how"] = version_label(
                     first=not redraw,
                     instruction=instruction,
@@ -739,6 +737,18 @@ class ImageService:
             self._refresh_montage(saved.project_id, persona)
         return saved
 
+    @staticmethod
+    def _note_miss(image: ProjectImage, updates: dict[str, Any], misses: list[str]) -> None:
+        """Remember why ChatGPT could not paint a picture it was asked to, when code drew it instead, so the card says so
+        (with the file it is about: a later version drops the note). Diagrams, charts and mocks are drawings anyway."""
+        remix = {k: v for k, v in (updates.get("remix", image.remix) or {}).items() if k != "paint_note"}
+        provider = updates.get("provider") or image.provider
+        kind = updates.get("kind") or image.kind
+        if misses and provider != raster.PROVIDER and (kind in ("hero", "meme") or kinds.KINDS[kind].paintable):
+            remix["paint_note"] = {"file": updates.get("file_name") or image.file_name, "why": "; ".join(misses)}
+        if remix != (updates.get("remix", image.remix) or {}):
+            updates["remix"] = remix
+
     async def compare(
         self,
         image_id: int,
@@ -763,10 +773,10 @@ class ImageService:
         results: list[dict[str, Any]] = []
         saved = start_image
         errors: list[str] = []
-        for n, (model, medium) in enumerate(choices):
+        for n, (model, how) in enumerate(choices):
             if n:  # every model starts from the picture the author compared from
                 self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
-            with image_model(model, medium):  # type: ignore[arg-type]
+            with image_model(model, how):  # type: ignore[arg-type]
                 saved = await self.create(
                     image_id,
                     persona=persona,
@@ -787,9 +797,9 @@ class ImageService:
                 entry = {k: getattr(saved, k) for k in FINALIST_FIELDS}
                 if saved.ideas:
                     entry["ideas"] = saved.ideas
-                results.append({**entry, "label": choice_label(model, medium), "score": None, "reads_as": "", "fix": ""})
+                results.append({**entry, "label": choice_label(model, how), "score": None, "reads_as": "", "fix": ""})
             else:
-                errors.append(f"{choice_label(model, medium)}: {saved.error or 'failed'}")
+                errors.append(f"{choice_label(model, how)}: {saved.error or 'failed'}")
         if not results:
             restored = self._save(image_id, {**start, "status": "ready", "error": None}, record=False)
             # The picture compared from is back on show: it keeps its status (``failed_updates``), the note says why.
@@ -1050,13 +1060,14 @@ class ImageService:
         if image.provider == "upload":
             raise ImageProviderError("This is your own picture: use Edit to change its words.")
         art = self._art_direction(self._kit(image, brand_kit), persona, "")
-        if is_meme(image):
-            meme = await self.memes.reword(meme_spec(image), words, art, current_png=self._current_png(image))
-            drawn = self.opening.with_meme(image.spec, meme) if image.kind == "hero" else meme
-        elif image.kind == "hero":
-            drawn = await self.opening.reword(image.spec, words, art, current_png=self._current_png(image))
-        else:
-            raise ImageProviderError("This image has no words to retype; use Edit instead.")
+        with raster.paint_misses():  # a painting that could not be made says why
+            if is_meme(image):
+                meme = await self.memes.reword(meme_spec(image), words, art, current_png=self._current_png(image))
+                drawn = self.opening.with_meme(image.spec, meme) if image.kind == "hero" else meme
+            elif image.kind == "hero":
+                drawn = await self.opening.reword(image.spec, words, art, current_png=self._current_png(image))
+            else:
+                raise ImageProviderError("This image has no words to retype; use Edit instead.")
         return self._save(image_id, {**self._result(image, drawn, persona), "status": "ready", "error": None})
 
     def pick(self, image_id: int, index: int) -> ProjectImage:
@@ -1737,7 +1748,6 @@ class ImageService:
             if image.provider == "upload":
                 png, width, height = svg_to_png(svg, background=None)
                 return Drawn(png, width, height, "upload", image.spec, image.alt, image.caption), {"upload_svg": svg}
-            svg = _with_figures(svg, FigureColors.from_scheme(self._image_scheme(image, brand_kit)))
             png, width, height = svg_to_png(svg, width=1600 if hero is not None else RENDER_WIDTH.get(image.kind, 1600))
             if hero is None:
                 return Drawn(png, width, height, "claude-svg", svg, image.alt, image.caption), {}
@@ -1794,7 +1804,9 @@ class ImageService:
             state = load_state(meme_spec(image))
             if state is None:
                 raise ImageProviderError("This meme has no layout to edit.")
-            fmt = get_format(str(state.get("format", ""))) or MEME_FALLBACK
+            fmt = get_format(str(state.get("format", "")))
+            if fmt is None or fmt.paint_only:
+                raise ImageProviderError("ChatGPT paints this meme: use Edit, Words or Redraw to change it.")
             build = MemeBuild.model_validate(_json_object(text, "The meme"))
             blocking, _ = validate_meme_build(fmt, build)
             if blocking:
@@ -1803,7 +1815,7 @@ class ImageService:
                 png, width, height = render_meme_build(fmt, build, palette, meme_scheme_of(state, palette))
             except (ValueError, KeyError, TypeError, IndexError) as exc:
                 raise ImageProviderError(f"This meme could not be drawn: {exc}") from exc
-            meme = self.memes._finish(state, fmt, None, (build, png, width, height), art)
+            meme = self.memes._finish(state, fmt, (build, png, width, height), art)
             return (self.opening.with_meme(image.spec, meme) if image.kind == "hero" else meme), {}
         if hero is None:
             raise ImageProviderError("This image has no source to edit.")
@@ -1821,12 +1833,11 @@ class ImageService:
 
     async def _paint_source(self, image: ProjectImage, prompt: str, hero: dict[str, Any] | None, usage: UsageSink | None) -> Drawn:
         """Paint a painting again from the author's own prompt, exactly as they wrote it."""
-        unavailable = "GPT image generation is unavailable. Sign in to ChatGPT (Codex) in Settings to paint from your prompt."
         # The author asked for this painting, so it is painted even when painting is off for automatic choices.
-        with image_model(None, "paint"), paint_verbatim():
+        with image_model(None, "paint"), paint_verbatim(), raster.paint_misses():
             painted = await raster.paint(self.llm, prompt, usage=usage)
         if painted is None:
-            raise ImageProviderError(unavailable)
+            raise ImageProviderError(raster.failed("Only ChatGPT paints from a prompt", "Your prompt is kept: try again."))
         png, width, height = painted
         if is_meme(image):
             state = load_state(meme_spec(image)) or {}
@@ -1858,6 +1869,20 @@ class ImageService:
             )
         if image.provider == "placeholder" or not image.spec:
             raise ImageProviderError("This image has nothing to edit yet. Redraw or upload it first.")
+        wants_someone = image.provider == "claude-svg" and image.kind in ("illustration", "icon") and not houserules.freeform()
+        if wants_someone and casting.requested_kind(edits=[instruction]):
+            # A person or an animal in a drawn picture: only a painting can show one well, so GPT changes this picture.
+            return await self._adopt(
+                image,
+                persona=persona,
+                title=title,
+                markdown=markdown,
+                instruction=instruction,
+                brand_kit=brand_kit,
+                usage=usage,
+                edit=True,
+                painted_only=True,
+            )
         if image.provider == raster.PROVIDER and raster.load(image.spec):
             current = self._current_png(image)
             kept = tuple(image.edits or ())
@@ -1950,6 +1975,7 @@ class ImageService:
         brand_kit: dict[str, Any] | None,
         usage: UsageSink | None,
         edit: bool = False,
+        painted_only: bool = False,
     ) -> dict[str, Any]:
         """Recreate a picture from the picture itself (one call), so the author's upload can be edited, redrawn and
         built on like a drawn image: GPT changes it directly when it may paint this kind, else Claude redraws it as
@@ -1957,7 +1983,7 @@ class ImageService:
 
         An ``edit`` (the author's instruction, not a redraw) changes the upload itself and nothing else: an uploaded
         SVG is edited as SVG, any other picture has its pixels edited by GPT when it may paint (whatever the kind,
-        with no house restyle), and only without GPT is it recreated."""
+        with no house restyle), and only without GPT is it recreated (with ``painted_only``, it fails with the reason)."""
         current = self._current_png(image)
         if current is None:
             raise ImageProviderError("The picture is missing. Upload it again.")
@@ -1995,7 +2021,7 @@ class ImageService:
                 alt = image.alt or image.purpose
                 drawn = Drawn(png, width, height, raster.PROVIDER, raster.spec(base, alt=alt, size=[width, height]), alt, image.caption)
                 return self._result(image, drawn, persona)
-        elif image.kind in ADOPT_PAINT and await raster.can_paint(self.llm):
+        elif not painted_only and image.kind in ADOPT_PAINT and await raster.can_paint(self.llm):
             width, height = ADOPT_PAINT[image.kind] or _scaled(image.width, image.height)
             look = raster.look_for("meme" if image.kind == "meme" else image.kind)
             base = raster.prompt_for(
@@ -2014,6 +2040,8 @@ class ImageService:
                 alt = image.alt or image.purpose
                 drawn = Drawn(png, width, height, raster.PROVIDER, raster.spec(base, alt=alt, size=[width, height]), alt, image.caption)
                 return self._result(image, drawn, persona)
+        if painted_only:
+            raise ImageProviderError(raster.nobody_drawn())
         kind = {"hero": "illustration", "meme": "illustration"}.get(image.kind, image.kind)
         target = {
             "chart": "a Vega-Lite chart: read the values off the picture; where you cannot read them exactly, approximate "

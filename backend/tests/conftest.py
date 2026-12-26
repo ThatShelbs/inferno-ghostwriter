@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import io
-import itertools
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -10,10 +9,9 @@ from docx import Document
 from fastapi.testclient import TestClient
 
 from inferno_ghostwriter import demo
-from inferno_ghostwriter import demo_showcase as showcase
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import FakeLLM
-from inferno_ghostwriter.images import judge
+from inferno_ghostwriter.images import judge, raster
 from inferno_ghostwriter.llm.auth import ClaudeAuth
 from inferno_ghostwriter.main import create_app
 from inferno_ghostwriter.secrets import MemorySecretStore
@@ -23,11 +21,16 @@ FIXTURES = Path(__file__).parent / "fixtures"
 
 
 @pytest.fixture(autouse=True)
-def fresh_meme_cycle(monkeypatch: pytest.MonkeyPatch) -> None:
+def fresh_meme_cycle() -> None:
     """The fake model walks a process-wide cycle of meme formats, so which format a test gets would depend on how many
     posts earlier tests in the same worker wrote (and on how xdist deals them out). Start every test at the same place."""
-    monkeypatch.setattr(demo, "_DEMO_MEME_CYCLE", itertools.cycle(demo.DEMO_MEME_TEXTS))
-    monkeypatch.setattr(demo, "_SHOWCASE_MEME_CYCLE", itertools.cycle(showcase.MEME_FORMATS))
+    demo._meme_cycles.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def quick_paint_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed painting is tried once more after a short pause; tests do not wait for it."""
+    monkeypatch.setattr(raster, "RETRY_WAIT", 0)
 
 
 @pytest.fixture

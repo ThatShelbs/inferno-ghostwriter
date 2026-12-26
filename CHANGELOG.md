@@ -4,6 +4,16 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ## [Unreleased]
 
+### Changed
+
+- **No more code-drawn characters.** People and creatures are now painted by ChatGPT or not shown at all. The figure library, the code stagings of famous memes and their drawn cast are gone.
+  - Famous memes, comics and caption memes are always painted. Code still draws the jokes it does well: charts, chats, terminal sessions, labels and maps. Without ChatGPT the meme room pitches only those.
+  - Opening and in-body pictures drawn by code show objects, systems and data. Asking one for a person or an animal has ChatGPT paint it from the picture on show.
+  - Memes drawn by earlier versions keep their words; Redraw, Edit and *Words* have them painted.
+- **ChatGPT paints first, every time.** The painting shares default to 100% (a saved earlier default moves; a share you chose stays), painted opening styles are built right after the best idea, a quick painting failure is tried again, a ChatGPT usage limit is noticed so the next pictures are pitched for code instead of failing, and a misspelled meme is always lettered again.
+- **A painting that fails says so.** The card shows why code drew the picture instead, with a **Paint it now** button. A meme you asked for by name, a redraw or an edit that cannot be painted keeps the picture on show and gives the reason.
+- **A redraw never recasts a picture at random.** The cast changes only when you pin it or ask for it.
+
 ### Added
 
 - **Body images with far more range.** In-body images are now the picture each passage actually needs:

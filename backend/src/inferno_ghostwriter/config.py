@@ -106,16 +106,16 @@ class ImageRouting(BaseModel):
     raster: bool = True
     # With GPT signed in and ``raster`` on, these shares of the eligible images are generated natively by GPT
     # instead of drawn by code from Claude's design (``images/raster.use_native``). Chosen per slot by a stable hash
-    # that changes with each redraw; never both ways for one candidate. 0 = never, 1 = every eligible image. GPT paints
-    # first: code draws the rest, and whatever painting could not make.
+    # that changes with each redraw; never both ways for one candidate. 0 = never, 1 = every eligible image (the
+    # default: people and creatures only ever appear in paintings, so a drawn slot shows objects, systems and data).
     # Illustrations, icons and the opener's visual metaphors:
-    native_share: float = Field(default=0.9, ge=0, le=1)
+    native_share: float = Field(default=1.0, ge=0, le=1)
     # Closing and opening memes in famous, comic and caption formats (chart and artifact memes stay code-drawn):
-    meme_share: float = Field(default=0.9, ge=0, le=1)
+    meme_share: float = Field(default=1.0, ge=0, le=1)
     # Abstract data art openers:
-    art_share: float = Field(default=0.9, ge=0, le=1)
+    art_share: float = Field(default=1.0, ge=0, le=1)
     # Cheat sheet openers (and cheat-sheet diagrams), painted from the exact words Claude writes:
-    cheat_share: float = Field(default=0.9, ge=0, le=1)
+    cheat_share: float = Field(default=1.0, ge=0, le=1)
     # Icon images: half painted, half code-drawn (labelled icon rows and slides), so a post's icons vary:
     icon_share: float = Field(default=0.5, ge=0, le=1)
     # In-body diagrams with no numbers from the post: this share gets one extra candidate painted as an infographic,
@@ -125,18 +125,23 @@ class ImageRouting(BaseModel):
     # settings) with each painting, so it paints in the author's favourite looks (``images/paint_refs.py``).
     style_refs: bool = True
 
-    # The defaults before GPT painted first; saved settings still holding them move to the new defaults (``upgrade``).
-    OLD_SHARES: ClassVar[dict[str, float]] = {"native_share": 0.6, "meme_share": 0.8, "art_share": 0.8}
+    # Shares that were once the defaults. Saved settings still holding one (the author never changed it) follow the
+    # default as it moves (``upgrade``); any other share is the author's own and stays.
+    OLD_SHARES: ClassVar[dict[str, tuple[float, ...]]] = {
+        "native_share": (0.6, 0.9),
+        "meme_share": (0.8, 0.9),
+        "art_share": (0.8, 0.9),
+        "cheat_share": (0.9,),
+    }
 
     @classmethod
     def upgrade(cls, raw: dict[str, Any]) -> dict[str, Any]:
-        """Saved image routing from before ``cheat_share`` existed: shares still at the old defaults (the author never
-        changed them) become the new ones; a share the author chose stays."""
-        if not isinstance(raw, dict) or "cheat_share" in raw:
+        """Saved image routing with every share still at a former default moved to today's."""
+        if not isinstance(raw, dict):
             return raw
         out = dict(raw)
         for key, old in cls.OLD_SHARES.items():
-            if key in out and out[key] == old:
+            if out.get(key) in old:
                 out[key] = cls.model_fields[key].default
         return out
 

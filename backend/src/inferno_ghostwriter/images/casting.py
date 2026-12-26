@@ -1,16 +1,14 @@
-"""Who plays the characters. Code rolls the dice, not the model, so the mix holds over a whole blog.
+"""Who plays the characters in a painting. Code rolls the dice, not the model, so the mix holds over a whole blog.
 
-**Drawn by code** (the figure library, staged memes): people about three times in four, dogs the rest
-(``pick_kind``); the figure library draws nothing else.
+Only GPT paints people and creatures; a picture drawn by code never has any (``medium.NO_CHARACTERS``). The house cast
+is the author's character kit, focused on people (``paint_kind``): a person about four times in five, now and then a
+dog, a cat or a robot. A ghost appears only when the author asks for one.
 
-**Painted by GPT** (``paint_kind``): the house cast of the author's character kit, focused on people: a person about
-four times in five, now and then a dog, a cat or a robot. A ghost appears only when the author asks for one.
-
-Either way the author can ask for a kind (a Redraw options cast pin, an image note, an Edit that stays with the image
-such as "make it a human", or a ``cast:`` priority), and every character is original: no real person's likeness and nobody else's character.
+The author can ask for a kind (a Redraw options cast pin, an image note, or an Edit that stays with the image, such as
+"make it a human"), and every character is original: no real person's likeness and nobody else's character.
 
 **The one exception is a famous meme format**, which is recognized by its original: its cast is pinned to the
-original's (``memes.scenes.PINNED_CAST``: people, and the dog of This is fine; no roll), and a painting draws them as a
+original's (``memes.scenes.PINNED_CAST``: people, and the dog of This is fine; no roll), and it is painted as a
 stylized cartoon homage (``HOMAGE``, ``homage_cast_line``): the original's wardrobe, hair, build, pose and expression,
 never photoreal. The author can still ask for another kind, which then wears the original's wardrobe."""
 
@@ -23,24 +21,17 @@ from collections.abc import Iterable
 from inferno_ghostwriter.images import raster
 from inferno_ghostwriter.images.likeness import HOMAGE as HOMAGE
 
-PERSON_SHARE = 0.75
-DEFAULT_KINDS = ("person", "dog")
-# Cast tweak ids (images/remix.py) and the words an author uses, mapped to a drawable kind.
-_TWEAK_KINDS = {"dogs": "dog", "people": "person"}
-_WORDS = (
-    ("dog", re.compile(r"\b(dogs?|pupp(y|ies))\b", re.I)),
-    ("person", re.compile(r"\b(people|persons?|humans?)\b", re.I)),
-)
-
-# The painted house cast and its shares (they sum to 1); ghosts only when asked.
+# The house cast and its shares (they sum to 1); ghosts only when asked.
 PAINT_CAST: tuple[tuple[str, float], ...] = (("person", 0.80), ("dog", 0.08), ("cat", 0.06), ("robot", 0.06))
 PAINT_KINDS = ("person", "dog", "cat", "robot", "ghost")
-_PAINT_TWEAKS = {**_TWEAK_KINDS, "cats": "cat", "robots": "robot", "ghosts": "ghost"}
-_PAINT_WORDS = (
+# Cast tweak ids (images/remix.py) and the words an author uses, mapped to a kind.
+_TWEAK_KINDS = {"dogs": "dog", "people": "person", "cats": "cat", "robots": "robot"}
+_WORDS = (
     ("ghost", re.compile(r"\bghosts?\b", re.I)),
     ("robot", re.compile(r"\b(robots?|bots?|androids?)\b", re.I)),
     ("cat", re.compile(r"\b(cats?|kittens?|kitty)\b", re.I)),
-    *_WORDS,
+    ("dog", re.compile(r"\b(dogs?|pupp(y|ies))\b", re.I)),
+    ("person", re.compile(r"\b(people|persons?|humans?)\b", re.I)),
 )
 # How each painted kind looks, after the author's character kit (bold inked comic style).
 PAINT_LOOKS = {
@@ -78,7 +69,7 @@ _SENTENCE_END = re.compile(r"[.!?;\n]")
 # An edit often quotes the picture's own words ("people who like pie charts"), so a kind counts from an edit only in a
 # sentence that is about the cast.
 _CAST_CUE = re.compile(
-    r"\b(characters?|figures?|cast|into|turn|swap|replace|make\s+(it|this|that|them|him|her|the\s+\w+)\s+(an?|into)|do\s+an?|as\s+an?|played\s+by)\b",
+    r"\b(characters?|figures?|cast|into|turn|swap|replace|add\s+(an?|some|two|three)|make\s+(it|this|that|them|him|her|the\s+\w+)\s+(an?|into)|do\s+an?|as\s+an?|played\s+by)\b",
     re.I,
 )
 
@@ -110,41 +101,24 @@ def requested_kind(
     cast: str = "",
     note: str = "",
     tweak_ids: Iterable[str] = (),
-    priorities: dict[str, str] | None = None,
-    painted: bool = False,
     edits: Iterable[str] = (),
 ) -> str:
     """The kind the author asked for ("" = no ask, use the default mix). A pin beats a note beats the author's standing
-    edits (newest first: "make it a human" keeps holding on the next redraw) beats a preference.
-
-    ``painted`` also understands cats, robots and ghosts (GPT paints them; the figure library does not)."""
-    tweaks, words = (_PAINT_TWEAKS, _PAINT_WORDS) if painted else (_TWEAK_KINDS, _WORDS)
+    edits (newest first: "make it a human" keeps holding on the next redraw)."""
     for tid in tweak_ids:
-        if tid in tweaks:
-            return tweaks[tid]
+        if tid in _TWEAK_KINDS:
+            return _TWEAK_KINDS[tid]
     for text in (cast, note):
-        if kind := asked_in(text, words):
+        if kind := asked_in(text, _WORDS):
             return kind
     for text in reversed(list(edits)):
-        if kind := asked_in(text, words, cue=True):
+        if kind := asked_in(text, _WORDS, cue=True):
             return kind
-    for tag, level in (priorities or {}).items():
-        if level == "prefer" and tag.startswith("cast:") and tag[5:] in tweaks:
-            return tweaks[tag[5:]]
     return ""
 
 
-def pick_kind(seed: str, requested: str = "") -> str:
-    """For code drawing: ``requested`` if the author asked (person or dog), else person or dog by a stable roll of
-    ``seed`` and the redraw round. Any other kind is ignored (the figure library draws only people and dogs)."""
-    if requested in DEFAULT_KINDS:
-        return requested
-    roll = _roll(f"cast:{seed}:{raster.current_round()}")
-    return "person" if roll < PERSON_SHARE else "dog"
-
-
 def paint_kind(seed: str, requested: str = "") -> str:
-    """For a painting: ``requested`` if the author asked (any painted kind, a ghost included), else the house cast by
+    """Who leads a painting: ``requested`` if the author asked (any painted kind, a ghost included), else the house cast by
     a stable roll of ``seed`` and the redraw round: mostly people, sometimes a dog, a cat or a robot, never a ghost."""
     if requested in PAINT_KINDS:
         return requested
