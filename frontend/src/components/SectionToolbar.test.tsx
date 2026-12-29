@@ -37,6 +37,13 @@ describe('SectionActions', () => {
     expect(screen.queryByRole('button', { name: 'Compact' })).toBeNull()
   })
 
+  it('can be stopped while it runs', async () => {
+    const onStop = vi.fn()
+    render(<SectionActions onRun={vi.fn()} onStop={onStop} pending="expand" />)
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(onStop).toHaveBeenCalledOnce()
+  })
+
   it('offers Add image only when the page can add one, and calls it with no brief', async () => {
     const { rerender } = render(<SectionActions onRun={vi.fn()} pending={null} />)
     expect(screen.queryByRole('button', { name: 'Add image' })).toBeNull()

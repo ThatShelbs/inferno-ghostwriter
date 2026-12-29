@@ -78,7 +78,7 @@ In the editor, every reference link has a small chip; click it for **Redraw**, *
 | Add a link you paste | `POST /api/projects/{id}/references/url` `{url, kind?, note?}` | Job `add_reference_url`. See below. |
 | Add references to an existing post | `POST /api/projects/{id}/references` `{count?, kinds?}` | Job `enrich_post`; for older posts or posts written with references off. |
 
-Both jobs are text jobs (`TEXT_JOBS`), so they never run alongside a tweak or another rewrite. *Undo last change* reverses any of them. A full regeneration replaces all references.
+Both jobs are text jobs (`TEXT_JOBS`), so they never run alongside a tweak or another rewrite. *Undo last change* reverses any of them. A full regeneration replaces all references; undoing it brings them back.
 
 *Add source* and *Add quote* from the section toolbar use the same checks, and what they add appears in the References card with **Redraw** too.
 

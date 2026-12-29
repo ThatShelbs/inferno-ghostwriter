@@ -237,7 +237,9 @@ function NavItems({ onNavigate }: { onNavigate?: () => void }) {
 
 const SHORTCUTS: [string, string][] = [
   ['Ctrl/Cmd + K', 'Open the command palette'],
-  ['Ctrl/Cmd + S', 'Save your Markdown edits (post editor)'],
+  ['Ctrl/Cmd + S', 'Save your edits (post editor)'],
+  ['Ctrl/Cmd + Z', 'Undo the last change to the post'],
+  ['Ctrl/Cmd + Shift + Z', 'Redo it'],
   ['Ctrl/Cmd + Enter', 'Write the post (New post page)'],
   ['?', 'Show this list'],
   ['Esc', 'Close a menu or dialog'],

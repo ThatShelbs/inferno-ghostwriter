@@ -1,8 +1,9 @@
-import { FlaskConical, History, MessageSquareText, RefreshCw, SlidersHorizontal, Undo2 } from 'lucide-react'
+import { FlaskConical, History, MessageSquareText, Redo2, RefreshCw, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 
 import { errorText } from '../../api/client'
 import { useProjectMutations } from '../../api/hooks'
+import { useUndoRedo } from './useUndoRedo'
 import type { JobOut, ProjectOut } from '../../api/types.gen'
 import { Button, Card, Field, Notice, Textarea } from '../../components/ui'
 
@@ -87,7 +88,7 @@ export function ReviseCard({
         </Button>
       </form>
       <div className="space-y-2 border-t border-line pt-3">
-        <p className="text-sm text-muted">Or write it again. The current text and images are replaced; pinned titles are kept.</p>
+        <p className="text-sm text-muted">Or write it again. The current text and images are replaced (Undo brings them back); pinned titles are kept.</p>
         <div className="flex flex-wrap gap-2">
           <Button size="sm" variant="secondary" icon={<SlidersHorizontal className="size-4" />} onClick={onOpenSettings} disabled={busy}>
             Change settings & regenerate
@@ -98,7 +99,7 @@ export function ReviseCard({
             icon={<RefreshCw className="size-4" />}
             disabled={busy}
             onClick={() => {
-              if (confirm('Regenerate the whole post? The current text and images will be replaced.')) onRegenerate()
+              if (confirm('Regenerate the whole post? The current text and images are replaced; Undo brings them back.')) onRegenerate()
             }}
           >
             Regenerate post
@@ -128,6 +129,10 @@ const KIND_LABEL: Record<string, string> = {
   edit: 'Before edit',
   restore: 'Before restore',
   image: 'Before image change',
+  reference: 'Before reference change',
+  title: 'Before new title',
+  sync: 'Before sync',
+  generate: 'Before regenerating',
 }
 
 function when(iso: string): string {
@@ -135,26 +140,38 @@ function when(iso: string): string {
   return Number.isNaN(date.getTime()) ? '' : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-/** Earlier text versions: undo the last change or restore any of the last ten. */
+/** The post's changes: step back and forth, or jump straight to an earlier version. */
 export function HistoryCard({ project, busy, dirty }: { project: ProjectOut; busy: boolean; dirty: boolean }) {
   const { restoreRevision } = useProjectMutations(project.id)
+  const history = useUndoRedo(project, { blocked: busy || dirty || restoreRevision.isPending })
   const revisions = project.revisions
-  if (!revisions.length) return null
-  const disabled = busy || dirty || restoreRevision.isPending
+  if (!revisions.length && !project.undone?.length) return null
+  const disabled = busy || dirty || restoreRevision.isPending || history.undoing || history.redoing
   return (
     <Card className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-bold">History</h2>
+      <h2 className="font-bold">History</h2>
+      <div className="flex flex-wrap gap-2">
         <Button
           size="sm"
           variant="secondary"
           icon={<Undo2 className="size-4" />}
-          disabled={disabled}
-          loading={restoreRevision.isPending && restoreRevision.variables === 0}
-          onClick={() => restoreRevision.mutate(0)}
-          title={dirty ? 'Save or discard your edits first' : 'Restore the text as it was before the last change'}
+          disabled={!history.canUndo}
+          loading={history.undoing}
+          onClick={history.undo}
+          title={dirty ? 'Save or discard your edits first' : history.undoName ? `Undo ${history.undoName}` : 'Nothing left to undo'}
         >
           Undo last change
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Redo2 className="size-4" />}
+          disabled={!history.canRedo}
+          loading={history.redoing}
+          onClick={history.redo}
+          title={history.redoName ? `Redo ${history.redoName}` : 'Nothing to redo'}
+        >
+          Redo last change
         </Button>
       </div>
       <details className="text-sm">
@@ -182,7 +199,10 @@ export function HistoryCard({ project, busy, dirty }: { project: ProjectOut; bus
           ))}
         </ul>
       </details>
-      <p className="text-xs text-muted">Restoring keeps the current text as a version too. Images are not affected; each image has its own history.</p>
+      <p className="text-xs text-muted">
+        Undo and redo also bring images back that a change added, removed or replaced. Restore jumps straight to a version; the current one is kept too.
+        Redrawing one image is undone on its card.
+      </p>
       {restoreRevision.error && <Notice tone="error">{errorText(restoreRevision.error)}</Notice>}
     </Card>
   )

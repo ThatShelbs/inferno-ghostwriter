@@ -141,8 +141,10 @@ class Project(SQLModel, table=True):
     # Title options the author pinned: kept when new options are generated and across regenerations.
     # The SQL default lets add_missing_columns backfill existing rows with [].
     pinned_titles: list[str] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
-    # Earlier text versions, newest first (see writer.revisions): what "Undo" restores. Cleared by a full regeneration.
+    # Earlier versions, newest first (see writer.undo): what "Undo" goes back to.
     revisions: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
+    # Versions taken back by "Undo", the next one to redo first. Any new change to the text clears it.
+    undone: list[dict[str, Any]] = Field(default_factory=list, sa_column=Column(JSON, default=[]))
     # This post's image look (see images.brand): palette, font, motif, style; empty = the persona's visual style.
     brand_kit: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON, default={}))
     # Styles, formats and looks this post's images favor or avoid ({tag_id: "prefer" | "avoid"}); wins over the persona's.

@@ -1,24 +1,26 @@
 import type { ImageOut } from '../api/types.gen'
 
-export type ArticlePart = { type: 'text'; text: string } | { type: 'image'; slot: string }
+/** `start`/`end` say which slice of the given Markdown a text chunk is. */
+export type ArticlePart = { type: 'text'; text: string; start: number; end: number } | { type: 'image'; slot: string }
 
 const PLACEHOLDER = /^[ \t]*\{\{image:([A-Za-z0-9_-]+)\}\}[ \t]*$/gm
 
 /** Split post Markdown into text chunks and image slots, in order. */
 export function splitArticle(markdown: string): ArticlePart[] {
   const parts: ArticlePart[] = []
+  const text = (start: number, end: number) => parts.push({ type: 'text', text: markdown.slice(start, end), start, end })
   let last = 0
   for (const match of markdown.matchAll(PLACEHOLDER)) {
     const index = match.index ?? 0
-    if (index > last) parts.push({ type: 'text', text: markdown.slice(last, index) })
+    if (index > last) text(last, index)
     parts.push({ type: 'image', slot: match[1] })
     last = index + match[0].length
   }
-  if (last < markdown.length) parts.push({ type: 'text', text: markdown.slice(last) })
+  if (last < markdown.length) text(last, markdown.length)
   return parts.filter((p) => p.type === 'image' || p.text.trim())
 }
 
-/** Pull "# Title" and an italic subtitle line off the top of the post. */
+/** Pull "# Title" and an italic subtitle line off the top of the post (`body` is the rest, to the last character). */
 export function splitHeader(markdown: string): { title: string; subtitle: string; body: string } {
   const lines = markdown.replace(/^\s+/, '').split('\n')
   let title = ''

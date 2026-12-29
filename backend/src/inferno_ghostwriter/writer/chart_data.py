@@ -10,6 +10,7 @@ history: restoring it also brings back the chart's previous picture and kind (``
 
 from __future__ import annotations
 
+import asyncio
 import re
 from typing import Any, Literal
 
@@ -108,6 +109,19 @@ def undo_switch(session: Session, project: Project, entry: dict[str, Any]) -> No
     image.kind = kind
     image.edits, image.ideas, image.finalists, image.remix = [], {}, [], {}
     session.add(image)
+
+
+def _take_back_switch(engine: Engine, images: ImageService, project_id: int, label: str) -> None:
+    from inferno_ghostwriter.writer.undo import go_back  # it imports this module
+
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        if project is None or not project.revisions or project.revisions[0].get("label") != label:
+            return
+        entry, *rest = project.revisions
+        go_back(session, images.storage, project, entry)
+        project.revisions = rest
+        session.commit()
 
 
 def _context_around(markdown: str, slot_id: str) -> str:
@@ -310,17 +324,22 @@ async def switch_chart_data(
         extra={"switched_image": switched},
     )
     await ctx.progress(0.55, "Running the code on the dataset" if mode == "real" else "Drawing the chart")
-    drawn = await images.create(
-        image_id,
-        persona=persona,
-        title=project.title,
-        markdown=final,
-        voice_profile=voice_profile.markdown,
-        brand_kit=project.brand_kit,
-        usage=ctx.add_usage,
-        # The text already changed for the other kind of chart: a failure must not leave the old picture looking right.
-        keep_on_failure=False,
-    )
+    try:
+        drawn = await images.create(
+            image_id,
+            persona=persona,
+            title=project.title,
+            markdown=final,
+            voice_profile=voice_profile.markdown,
+            brand_kit=project.brand_kit,
+            usage=ctx.add_usage,
+            # The text already changed for the other kind of chart: a failure must not leave the old picture looking right.
+            keep_on_failure=False,
+        )
+    except asyncio.CancelledError:
+        # Stopped half way: the text and the chart's kind go back, so the chart on show is the one the post describes.
+        _take_back_switch(engine, images, project_id, label)
+        raise
     await ctx.emit("image_ready", {"image_id": image_id})
     synced: dict[str, Any] = {"text_edits": 0, "text_summary": ""}
     if drawn.status != "error":

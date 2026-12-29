@@ -128,7 +128,7 @@ npm run e2e          # Playwright, against the real backend in demo mode
 - **Exemplars**: the most similar of your own posts, included in full as examples when drafting.
 - **Project**: one post. Its **brief** is the sentence or outline you gave it.
 - **Tweak, rewrite, regenerate**: the three ways to revise a post. A tweak is a list of small edits, never a full rewrite.
-- **Revisions**: the last ten text versions, for Undo. Images keep their own history.
+- **Revisions**: the last 30 steps of a post, for Undo and Redo (`writer/undo.py`). A step that added, removed or replaced images brings those back too; redraws of one image have their own history on its card.
 - **Stage and outcome**: where a post is (Draft, Ready, Published) and how a published one did (Too early, Small hit, Medium hit, Big hit).
 - **Baseline**: the text exactly as Inferno Ghostwriter last generated it. Publishing compares your final text with it.
 - **Evolution**: proposals learned from published posts (from your edits, or a hit's secret sauce). You review and apply them.

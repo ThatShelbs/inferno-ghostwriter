@@ -48,7 +48,7 @@ export function PublishedSyncDialog({ project, open, onClose }: { project: Proje
       {done ? (
         <div className="space-y-3">
           <Notice tone="success" title="Synced">
-            The post now matches the published version. To undo, restore the newest version in the text history.
+            The post now matches the published version. Undo takes it back.
           </Notice>
           <div className="flex justify-end">
             <Button onClick={close}>Done</Button>

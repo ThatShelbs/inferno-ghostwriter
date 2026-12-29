@@ -12,6 +12,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any
 
 from sqlalchemy import Engine
@@ -22,7 +23,11 @@ from inferno_ghostwriter.llm.ledger import UsageLedger, using
 
 log = logging.getLogger(__name__)
 
-TERMINAL = {"succeeded", "failed"}
+# What a job the author stopped says. It ends as "failed" with ``result = {"stopped": True}``, so everything that follows a
+# job sees it end, and whoever words the outcome can tell a stop from a failure.
+STOPPED = "Stopped."
+# How long a stop request waits for the job to clean up before it answers (the clean-up goes on regardless).
+STOP_WAIT_S = 15.0
 
 
 @dataclass
@@ -68,7 +73,10 @@ class JobManager:
         self._channels: dict[str, _Channel] = {}
         # The images a running job is drawing (in memory: after a restart those jobs are failed anyway).
         self._images: dict[str, list[int]] = {}
-        self._tasks: set[asyncio.Task[None]] = set()
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+        self._stopping: set[str] = set()
+        # Tidies up after a stopped job (e.g. images it had still to draw), before anyone hears that it ended.
+        self.on_stopped: Callable[[Job], None] | None = None
         self._mark_interrupted()
 
     async def start(
@@ -93,9 +101,25 @@ class JobManager:
             await self._run(job.id, fn)
         else:
             task = asyncio.create_task(self._run(job.id, fn))
-            self._tasks.add(task)
-            task.add_done_callback(self._tasks.discard)
+            self._tasks[job.id] = task
+            task.add_done_callback(partial(self._forget, job.id))
         return self.get(job.id)
+
+    def _forget(self, job_id: str, _task: asyncio.Task[None]) -> None:
+        self._tasks.pop(job_id, None)
+
+    async def stop(self, job_id: str) -> Job:
+        """Stop a running job: its model calls are cancelled, the job function tidies up after itself, and the job ends
+        as stopped. A job that already ended is left as it is."""
+        task = self._tasks.get(job_id)
+        if task is not None and not task.done():
+            self._stopping.add(job_id)
+            task.cancel()
+            await asyncio.wait({task}, timeout=STOP_WAIT_S)
+            if task.done() and self.get(job_id).status in ("queued", "running"):
+                self._end_stopped(job_id, {})  # cancelled before its first step: ``_run`` never started
+                self._close(job_id)
+        return self.get(job_id)
 
     def get(self, job_id: str) -> Job:
         with Session(self.engine) as session:
@@ -153,10 +177,11 @@ class JobManager:
             await channel.changed.wait()
 
     async def shutdown(self) -> None:
-        for task in list(self._tasks):
+        tasks = list(self._tasks.values())
+        for task in tasks:
             task.cancel()
-        if self._tasks:
-            await asyncio.gather(*self._tasks, return_exceptions=True)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     # -- internals -------------------------------------------------------
 
@@ -170,7 +195,10 @@ class JobManager:
             with using(ledger):
                 result = await fn(ctx)
         except asyncio.CancelledError:
-            self._update(job_id, status="failed", error="Cancelled", usage=_usage(ctx, ledger))
+            if job_id in self._stopping:
+                self._end_stopped(job_id, _usage(ctx, ledger))
+            else:
+                self._update(job_id, status="failed", error="Cancelled", usage=_usage(ctx, ledger))
             raise
         except Exception as exc:
             log.exception("Job %s failed", job_id)
@@ -178,10 +206,24 @@ class JobManager:
         else:
             self._update(job_id, status="succeeded", progress=1.0, result=result or {}, usage=_usage(ctx, ledger))
         finally:
-            self._images.pop(job_id, None)
-            channel.push("status", _status_payload(self.get(job_id)))
-            channel.done = True
-            channel.changed.set()
+            self._close(job_id)
+
+    def _end_stopped(self, job_id: str, usage: dict[str, Any]) -> None:
+        if self.on_stopped is not None:
+            try:
+                self.on_stopped(self.get(job_id))
+            except Exception:
+                log.exception("Tidying up after stopped job %s failed", job_id)
+        self._update(job_id, status="failed", error=STOPPED, result={"stopped": True}, usage=usage)
+
+    def _close(self, job_id: str) -> None:
+        """Tell every follower how the job ended."""
+        self._stopping.discard(job_id)
+        self._images.pop(job_id, None)
+        channel = self._channel(job_id)
+        channel.push("status", _status_payload(self.get(job_id)))
+        channel.done = True
+        channel.changed.set()
 
     def _channel(self, job_id: str) -> _Channel:
         return self._channels.setdefault(job_id, _Channel())
