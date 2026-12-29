@@ -536,15 +536,17 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
         <div className="mt-2">
           <Notice tone="warn" title="Drawn by code this time">
             {image.room.paint_note}, so code drew this picture.
-            <Button
-              size="sm"
-              variant="secondary"
-              className="mt-2"
-              icon={<Dices className="size-4" />}
-              onClick={() => redraw(image.kind === 'meme', { model: 'codex-paint', improve: false }, 'Painting it…')}
-            >
-              Paint it now
-            </Button>
+            {!image.paint_blocked && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="mt-2"
+                icon={<Dices className="size-4" />}
+                onClick={() => redraw(image.kind === 'meme', { model: 'codex-paint', improve: false }, 'Painting it…')}
+              >
+                Paint it now
+              </Button>
+            )}
           </Notice>
         </div>
       )}
@@ -721,7 +723,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
           onClose={() => setOpen(null)}
           room={room}
           formats={forPainter(formats.data ?? [], models)}
-          kind={image.kind}
+          paintBlocked={image.ideas_paint_blocked}
           busy={busy}
           busyLabel={(jobId && job.message) || action}
           onPick={(pitch, model, edit?: PitchEdit) =>

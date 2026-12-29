@@ -8,7 +8,7 @@ import type { ImageFormatOut, ImageOut, ProjectOut, RemixDimensionOut } from '..
 import { Button, Dialog, Field, Input, Notice, Select, Spinner, Switch, Textarea } from '../../components/ui'
 import { Tabs } from '../../components/tabs'
 import { cx } from '../../lib/cx'
-import { makerChoices } from '../../lib/makers'
+import { type MakerImage, makerChoices } from '../../lib/makers'
 import { forPainter, isSwitchableChart } from '../../lib/imageRoom'
 import { panelDomId } from '../../lib/tabs'
 import {
@@ -297,16 +297,19 @@ function PaletteSelect({
   )
 }
 
-/** Who makes the images: every way is listed; one that needs a model not signed in is shown, but cannot be picked. */
+/** Who makes the images: every way is listed; one that cannot be used is shown greyed out with the reason. */
 function ModelSelect({
   id,
   online,
   value,
   onChange,
   unset,
+  image,
   aria = 'Model',
 }: {
   id: string
+  /** The one image it is for (left out for a choice over many: code draws what ChatGPT may not paint). */
+  image?: MakerImage | null
   online: readonly string[]
   value: Maker | ''
   onChange: (m: Maker | '') => void
@@ -317,8 +320,8 @@ function ModelSelect({
   return (
     <Select id={id} aria-label={aria} value={value} onChange={(e) => onChange(e.target.value as Maker | '')}>
       {unset && <option value="">{unset}</option>}
-      {makerChoices(online).map((m) => (
-        <option key={m.id} value={m.id} disabled={!!m.unavailable} title={m.unavailable || m.hint}>
+      {makerChoices(online, image).map((m) => (
+        <option key={m.id} value={m.id} disabled={!!m.unavailable} title={m.blocked || m.unavailable || m.hint}>
           {m.label}
           {m.unavailable ? ` (${m.unavailable})` : ''}
         </option>
@@ -494,7 +497,14 @@ function SlotRow({
           value={draft.look.palette ?? AUTO}
           onChange={(value) => onChange({ look: { ...draft.look, palette: value } })}
         />
-        <ModelSelect id={`${id}-model`} online={models} value={draft.model} unset="Model: the run’s" onChange={(m) => onChange({ model: m })} />
+        <ModelSelect
+          id={`${id}-model`}
+          image={memeLike ? null : image}
+          online={models}
+          value={draft.model}
+          unset="Model: the run’s"
+          onChange={(m) => onChange({ model: m })}
+        />
       </div>
       {more && (
         <div className="mt-2 grid gap-2 border-t border-line pt-2 sm:grid-cols-3">

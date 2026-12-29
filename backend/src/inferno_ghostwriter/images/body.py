@@ -36,7 +36,19 @@ from pydantic import BaseModel, Field, create_model
 
 from inferno_ghostwriter.config import Settings, fanout
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import briefs, cards, casting, chart_lint, charts, houserules, medium, paint_refs, raster, slides
+from inferno_ghostwriter.images import (
+    briefs,
+    cards,
+    casting,
+    chart_lint,
+    charts,
+    houserules,
+    medium,
+    paint_refs,
+    paint_rules,
+    raster,
+    slides,
+)
 from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images.base import (
     REPAIR_MAX_TOKENS,
@@ -52,7 +64,7 @@ from inferno_ghostwriter.images.diagrams import TEMPLATES, DiagramSpec, layout_n
 from inferno_ghostwriter.images.diagrams import menu as diagram_menu
 from inferno_ghostwriter.images.diagrams import variants as diagram_layouts
 from inferno_ghostwriter.images.diagrams.origin import VALUE_LISTS
-from inferno_ghostwriter.images.judge import alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
+from inferno_ghostwriter.images.judge import Sheet, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.kinds import BODY_KINDS, KINDS
 from inferno_ghostwriter.images.lint import lint
 from inferno_ghostwriter.images.palettes import Scheme
@@ -65,6 +77,7 @@ from inferno_ghostwriter.images.specs import ChartSpec, SvgSpec
 from inferno_ghostwriter.images.story import anchored, deal, post_block, with_post
 from inferno_ghostwriter.llm import LLM, LLMError, SystemBlock
 from inferno_ghostwriter.llm.base import LLMImagesUnsupportedError, LLMLimitError, LLMNotConfiguredError, UsageSink
+from inferno_ghostwriter.llm.router import chosen_medium
 from inferno_ghostwriter.prompts import raw, render
 
 log = logging.getLogger(__name__)
@@ -79,6 +92,8 @@ KIND_OPTIONS = {k: KINDS[k].redraw_as for k in BODY_KINDS}
 PITCHES = 4
 # Ideas tried one by one after every picked candidate failed to draw (with 2 candidates, all 4 pitches get a go).
 RESCUE_TRIES = 2
+# How wide the judge sees a painted diagram, so its lettering can be read (as painted cheat sheets are).
+LETTERED_WIDTH = 1200
 DIAGRAM = "claude-diagram"
 SLIDE = slides.PROVIDER
 
@@ -141,6 +156,17 @@ class BodyIdeas(BaseModel):
     concepts: list[BodyIdea] = Field(description="Distinct ideas, as many as asked, each a different way to show it.")
 
 
+@dataclass(frozen=True)
+class OnShow:
+    """The code-drawn diagram on show, when the author asks ChatGPT to paint that same idea."""
+
+    png: bytes
+    # The words it shows, which the painting letters exactly.
+    words: tuple[str, ...] = ()
+    # The redraw's critique and twist, worded for a painter (no design source).
+    note: str = ""
+
+
 @dataclass
 class BodyContext:
     kind: str
@@ -181,6 +207,8 @@ class BodyContext:
     sibling_shapes: tuple[str, ...] = ()
     # Makers the author's Priorities rule out ("paint", "python", "recipe"; ``images/priorities.MAKERS``).
     makers_avoided: tuple[str, ...] = ()
+    # Set only when a plain redraw has ChatGPT paint the code-drawn diagram on show.
+    on_show: OnShow | None = None
 
 
 _SOURCE_CLAIM = re.compile(
@@ -428,6 +456,25 @@ class BodyRoom:
             return False
         return ctx.kind in PAINTABLE and await raster.use_native(self.llm, self.settings, self.paint_seed(ctx), kind)
 
+    async def paints_on_request(self, ctx: BodyContext, idea: dict[str, Any] | None) -> bool:
+        """Whether the author asked for a painting ("Who makes it") that this slot's shares would not make by
+        themselves: a diagram, or an idea of another kind than its slot. Never a chart, a screen or a diagram that
+        prints numbers (``paint_rules``); the picture on show was already checked by what it really shows."""
+        if chosen_medium() != "paint" or ctx.kind not in paint_rules.ON_REQUEST:
+            return False
+        idea = idea or {}
+        kind = str(idea.get("kind") or ctx.kind)
+        template = str(idea.get("template") or "") or (form_template(ctx.form) if ctx.form else "")
+        if ctx.on_show is None and paint_rules.idea_refusal(kind, template, builds_on=bool(ctx.builds_on)):
+            return False
+        return await raster.can_paint(self.llm)
+
+    async def _paint_asked(self, idea: dict[str, Any] | None, ctx: BodyContext, usage: UsageSink | None, note: str = "") -> Drawn | None:
+        """The painting the author asked for: an infographic for a diagram idea, else a wordless illustration."""
+        if str((idea or {}).get("kind") or ctx.kind) == "diagram":
+            return await self._infographic(idea or {}, ctx, usage, note=ctx.on_show.note if ctx.on_show else note)
+        return await self._painted(idea, ctx, usage, note=note)
+
     async def paints_infographic(self, ctx: BodyContext, idea: dict[str, Any]) -> bool:
         """Whether one more candidate is painted by GPT as an infographic, words included: only for a diagram with no
         numbers (a value diagram's numbers may be the post's, and a chart's always matter), no exact form to match and
@@ -449,8 +496,23 @@ class BodyRoom:
             f"An explainer infographic for the blog post '{ctx.title}'. Its job: {ctx.purpose}",
             f"The diagram: {idea.get('concept') or ctx.brief}",
         ]
+        if ctx.form:
+            subject.append(f"Its form: {ctx.form}; a picture of another form is wrong here.")
+        elif (template := TEMPLATES.get(str(idea.get("template") or ""))) is not None:
+            subject.append(f"Its form: {template.name}.")
         if idea.get("reader_takeaway"):
             subject.append(f"What a reader should get at a glance: {idea['reader_takeaway']}")
+        rules = ""
+        if ctx.on_show is not None and ctx.on_show.words:
+            quoted = "; ".join(f'"{w}"' for w in ctx.on_show.words)
+            subject.append(f"Every word in it, lettered exactly as quoted and placed as in the attached diagram: {quoted}")
+            parts, words = [], []
+        elif not parts:
+            rules = (
+                "Label each part with one to three plain words taken from the description above, spelled correctly, each "
+                "label once. Add no other words, numbers, logos or placeholder text, and no words inside the icons. No title "
+                f"bar, footer or source line. {raster.NO_COPIES}"
+            )
         if parts:
             subject.append("Its parts, lettered exactly as quoted: " + "; ".join(f'"{p}"' for p in parts))
         if words:
@@ -466,12 +528,15 @@ class BodyRoom:
             taste=ctx.taste,
             art_direction=str(idea.get("art_direction") or ""),
             extra=f"The author asked: {ctx.note}" if ctx.note else "",
+            rules=rules,
         )
 
-    async def _infographic(self, idea: dict[str, Any], ctx: BodyContext, usage: UsageSink | None) -> Drawn | None:
-        """One painted infographic candidate (None when painting fails: the code-drawn candidates stand)."""
+    async def _infographic(self, idea: dict[str, Any], ctx: BodyContext, usage: UsageSink | None, note: str = "") -> Drawn | None:
+        """One painted infographic (None when painting fails: the code-drawn candidates stand). A diagram already on
+        show is attached, so the painting keeps its parts, words and connections."""
         brief = self.infographic_brief(idea, ctx)
-        text, shown = raster.change_request(brief, reference=ctx.reference)
+        content = [raster.Attachment(ctx.on_show.png, "content", "diagram on show")] if ctx.on_show is not None else []
+        text, shown = raster.change_request(brief, note=note, reference=ctx.reference, library=content)
         painted = await raster.paint(self.llm, text, attachments=shown, usage=usage)
         if painted is None:
             return None
@@ -479,6 +544,31 @@ class BodyRoom:
         alt = str(idea.get("reader_takeaway") or idea.get("concept") or ctx.purpose)
         spec_text = raster.spec(brief, alt=alt, size=[width, height], look="infographic", seed=self.paint_seed(ctx))
         return Drawn(png, width, height, raster.PROVIDER, spec_text, alt, "")
+
+    async def with_right_words(
+        self, idea: dict[str, Any] | None, painting: Drawn, ctx: BodyContext, usage: UsageSink | None
+    ) -> Drawn | None:
+        """A painted diagram whose lettering the judge has read: misspelled words are painted again once, and None means
+        they are still wrong. With no judge that can see it, the painting stands unchecked."""
+        for attempt in range(2):
+            await stage(*(REFINING if attempt else JUDGING))
+            sheet = await self._look(painting, idea, ctx, usage)
+            if sheet is None:
+                return painting
+            painting.score, painting.reads_as, painting.fix = round(sheet.scores[0], 2), sheet.reads_as[0], sheet.fixes[0]
+            painting.alt = alt_from(painting.reads_as, painting.alt)
+            if sheet.words_ok(0):
+                return painting
+            if attempt:
+                break
+            fix = "Correct the lettering: every word spelled exactly as quoted in the brief, each once, and no other words."
+            try:
+                again = await self.repaint(painting.spec, f"{fix} {sheet.fixes[0]}".strip(), painting.png, usage)
+            except ImageProviderError:
+                break
+            again.reads_as, painting = painting.reads_as, again
+        raster.note_miss("ChatGPT misspelled words in this diagram, even after a fix")
+        return None
 
     async def pitch(self, ctx: BodyContext, exclude: list[str], usage: UsageSink | None) -> dict[str, Any]:
         await stage(*PITCHING)
@@ -502,7 +592,7 @@ class BodyRoom:
             templates=templates_line(kinds),
             siblings=ctx.siblings,
             context=ctx.context,
-            medium=medium.body_note(await self.paints(ctx), ctx.kind),
+            medium=medium.body_note(await self.paints(ctx) or await self.paints_on_request(ctx, None), ctx.kind),
         )
         system = with_post(self.system, ctx.markdown)
         ideas = await self.llm.structured(
@@ -582,7 +672,16 @@ class BodyRoom:
         options: list[tuple[int, Drawn]] = []
         blocked: list[LLMError] = []
         await drawing(len(picks))
-        if await self.paints(ctx):
+        asked = not await self.paints(ctx) and await self.paints_on_request(ctx, None)
+        if asked:
+            # The author asked for a painted diagram: the best ideas that can be painted (no chart, no numbers).
+            free = [i for i in (untried or pool) if await self.paints_on_request(ctx, concepts[i])]
+            ok = ([i for i in free if not ruled_out(concepts[i])] or free)[:count]
+            made = await gather_with_grace([self._paint_asked(concepts[i], ctx, usage) for i in ok])
+            options = [(i, d) for i, d in zip(ok, made, strict=True) if d is not None]
+            if not ok:
+                raster.note_miss("The new ideas all show numbers or charts")
+        elif await self.paints(ctx):
             # GPT paints this slot instead of code drawing it: the same number of candidates, all painted, from the
             # ideas of the slot's own kind (a diagram pitch stays a drawing).
             matching = [i for i in pool if concepts[i].get("kind", ctx.kind) == ctx.kind]
@@ -595,7 +694,7 @@ class BodyRoom:
             results = await asyncio.gather(*(self._safe_draw(concepts[i], ctx, "", usage, blocked) for i in picks))
             options = [(i, d) for i, d in zip(picks, results, strict=True) if d is not None]
             # A diagram may also get one painted infographic of its best idea, judged beside the drawings.
-            if options and await self.paints_infographic(ctx, concepts[options[0][0]]):
+            if options and not asked and await self.paints_infographic(ctx, concepts[options[0][0]]):
                 info = await self._infographic(concepts[options[0][0]], ctx, usage)
                 if info is not None:
                     options.append((options[0][0], info))
@@ -624,7 +723,7 @@ class BodyRoom:
             self.settings,
             context=context,
             candidates=labels,
-            pngs=[thumbnail_png(d.png) for _, d in options],
+            pngs=[thumbnail_png(d.png, LETTERED_WIDTH) if asked else thumbnail_png(d.png) for _, d in options],
             references=[*(load_png(refs, 512) if refs else []), *([ctx.reference] if ctx.reference else [])],
             reference_note="the author's own diagrams: the quality and style to aim for",
             kinds=slide_kinds(painted_kinds(kinds, [d.provider == raster.PROVIDER for _, d in options]), [d.provider for _, d in options]),
@@ -692,7 +791,16 @@ class BodyRoom:
             ideas["review"] = {"skipped": True, "note": skip_note()}  # the card says the pictures were not compared
         if sheet is not None:
             ideas.pop("review", None)
-        if sheet is not None and order:
+        lettered = sheet is None or sheet.words_ok(order[0])
+        if asked and not lettered and options[order[0]][1].provider == raster.PROVIDER:
+            i, painting = options[order[0]]
+            good = await self.with_right_words(concepts[i], painting, ctx, usage)
+            if good is not None:
+                options[order[0]] = (i, good)
+            elif (drawn := await self._safe_draw(concepts[i], ctx, "", usage)) is not None:
+                options.append((i, drawn))
+                order = [len(options) - 1, *order][:keep]
+        elif sheet is not None and order and not asked:
             swapped = await self.escalate(concepts, ideas, options, order[0], ctx, usage, context=context, post=post, claim=claim)
             if swapped is not None:
                 options.append(swapped)
@@ -810,20 +918,30 @@ class BodyRoom:
         fixed.layout = current.layout
         return fixed
 
-    async def score(self, drawn: Drawn, ctx: BodyContext, usage: UsageSink | None) -> Drawn:
-        """Judge a picture drawn with no room (an image that builds on another, or a one-candidate setting), so it
-        ships with a score, a fix for the next Redraw and alt text from what the judge saw. Never fails the image."""
-        sheet = await judge_sheet(
+    async def _look(self, drawn: Drawn, idea: dict[str, Any] | None, ctx: BodyContext, usage: UsageSink | None) -> Sheet | None:
+        """The judge's look at one picture on its own (None when no model could see it). A painted diagram is shown
+        larger, with the words it was asked for, so its spelling can be read."""
+        painted = drawn.provider == raster.PROVIDER
+        said = concept_text(idea) if idea else ctx.brief
+        lettered = painted and ctx.kind == "diagram"
+        if lettered:
+            said += "\nThe painter's brief, with its words quoted:\n" + str((raster.load(drawn.spec) or {}).get("prompt") or "")[:3000]
+        return await judge_sheet(
             self.llm,
             self.settings,
             context=f"An in-body {ctx.kind} for the post '{ctx.title}'. Its job: {ctx.purpose}\nAround it:\n{ctx.context[:3000]}",
-            candidates=[ctx.brief],
-            pngs=[thumbnail_png(drawn.png)],
-            kinds=[ctx.kind],
+            candidates=[said],
+            pngs=[thumbnail_png(drawn.png, LETTERED_WIDTH) if lettered else thumbnail_png(drawn.png)],
+            kinds=painted_kinds([ctx.kind], [painted]),
             usage=usage,
             post=post_block(ctx.markdown),
             claim=self.claim(ctx),
         )
+
+    async def score(self, drawn: Drawn, ctx: BodyContext, usage: UsageSink | None) -> Drawn:
+        """Judge a picture drawn with no room (an image that builds on another, or a one-candidate setting), so it
+        ships with a score, a fix for the next Redraw and alt text from what the judge saw. Never fails the image."""
+        sheet = await self._look(drawn, None, ctx, usage)
         if sheet is not None:
             drawn.score, drawn.reads_as, drawn.fix = round(sheet.scores[0], 2), sheet.reads_as[0], sheet.fixes[0]
             drawn.alt = alt_from(drawn.reads_as, drawn.alt)
@@ -881,6 +999,19 @@ class BodyRoom:
             painted = await self._painted(idea, ctx, usage, note=variation)
             if painted is not None:
                 return painted
+        elif await self.paints_on_request(ctx, idea):
+            painted = await self._paint_asked(idea, ctx, usage, note=variation)
+            if painted is not None and kind != "diagram":
+                return painted
+            if painted is not None:
+                if (good := await self.with_right_words(idea, painted, ctx, usage)) is not None:
+                    return good
+                # Code draws the same idea; the painting stays beside it for the author to pick anyway.
+                drawn = await self.draw(idea, ctx, variation, usage)
+                hook = str((idea or {}).get("hook") or (idea or {}).get("concept") or ctx.purpose)
+                drawn.label, painted.label = raster.shown_label(hook, drawn.provider), raster.shown_label(hook, painted.provider)
+                drawn.finalists = [drawn, painted]
+                return drawn
         return await self.draw(idea, ctx, variation, usage)
 
     async def repaint(

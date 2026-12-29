@@ -94,10 +94,27 @@ describe('RedrawDialog', () => {
       <RedrawDialog open onClose={() => {}} image={image('img2', 1, { kind: 'illustration' })} dimensions={DIMENSIONS} onRedraw={onRemix} online={['codex']} />,
     )
     // Gemini is listed (so the author knows it exists) but cannot be picked until it is signed in.
-    expect(screen.getByRole('option', { name: /Gemini designs, code draws \(Sign in to Gemini/ })).toBeDisabled()
+    expect(screen.getByRole('option', { name: /Gemini: precise drawing \(Sign in to Gemini/ })).toBeDisabled()
     await userEvent.selectOptions(screen.getByLabelText('Who makes it'), 'codex-paint')
     await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
     expect(onRemix).toHaveBeenCalledWith({}, true, '', 'codex-paint', undefined)
+  })
+
+  it('offers painting for a diagram, and greys it out with the reason where numbers must stay exact', async () => {
+    const onRemix = vi.fn()
+    const diagram = image('img2', 1, { kind: 'diagram', paint_blocked: '' })
+    const { unmount } = render(<RedrawDialog open onClose={() => {}} image={diagram} dimensions={DIMENSIONS} onRedraw={onRemix} online={['codex']} />)
+    await userEvent.selectOptions(screen.getByLabelText('Who makes it'), 'codex-paint')
+    await userEvent.click(screen.getByRole('button', { name: 'Redraw' }))
+    expect(onRemix).toHaveBeenCalledWith({}, true, '', 'codex-paint', undefined)
+    unmount()
+
+    const why = 'Charts are drawn by code so every value stays exact.'
+    const chart = image('img3', 2, { kind: 'chart', paint_blocked: why })
+    render(<RedrawDialog open onClose={() => {}} image={chart} dimensions={DIMENSIONS} onRedraw={onRemix} online={['codex']} />)
+    expect(screen.getByRole('option', { name: 'ChatGPT: painted picture (not for this image)' })).toBeDisabled()
+    expect(screen.getByRole('option', { name: 'ChatGPT: precise drawing' })).toBeEnabled()
+    expect(screen.getByText(new RegExp(why))).toBeInTheDocument()
   })
 
   it('compares models: the same idea once per ticked model', async () => {
@@ -108,8 +125,8 @@ describe('RedrawDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: /^More options/ }))
     await userEvent.click(screen.getByRole('switch', { name: 'Compare models' }))
     const models = screen.getByRole('group', { name: 'Models to compare' })
-    await userEvent.click(within(models).getByRole('button', { name: 'Claude designs, code draws' }))
-    await userEvent.click(within(models).getByRole('button', { name: 'ChatGPT paints it' }))
+    await userEvent.click(within(models).getByRole('button', { name: 'Claude: precise drawing' }))
+    await userEvent.click(within(models).getByRole('button', { name: 'ChatGPT: painted picture' }))
     await userEvent.click(screen.getByRole('button', { name: 'Draw with 2 models' }))
     expect(onRemix).toHaveBeenCalledWith({}, false, '', 'auto', undefined, ['claude', 'codex-paint'])
   })

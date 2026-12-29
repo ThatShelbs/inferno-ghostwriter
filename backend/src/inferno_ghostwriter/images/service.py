@@ -31,13 +31,27 @@ from inferno_ghostwriter.experiments.models import MONTAGE_SLOT, Scenario
 from inferno_ghostwriter.experiments.models import load as load_experiment
 from inferno_ghostwriter.experiments.models import measure as measure_code
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import board, cards, casting, charts, handson, houserules, kinds, medium, pychart, raster, signals, slides
+from inferno_ghostwriter.images import (
+    board,
+    cards,
+    casting,
+    charts,
+    handson,
+    houserules,
+    kinds,
+    medium,
+    paint_rules,
+    pychart,
+    raster,
+    signals,
+    slides,
+)
 from inferno_ghostwriter.images import briefs as slot_briefs
 from inferno_ghostwriter.images import priorities as priorities_
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.art import DataArtSpec, render_art
 from inferno_ghostwriter.images.base import PLACEHOLDER_RE, Drawn, ImageProviderError, thumbnail_png
-from inferno_ghostwriter.images.body import CARD_PROVIDER, RENDER_WIDTH, BodyContext, BodyRoom
+from inferno_ghostwriter.images.body import CARD_PROVIDER, RENDER_WIDTH, BodyContext, BodyRoom, OnShow
 from inferno_ghostwriter.images.body import usable_first as body_ruled_last
 from inferno_ghostwriter.images.body import way_to_draw as body_way
 from inferno_ghostwriter.images.codeblocks import code_before, replace_code
@@ -744,7 +758,8 @@ class ImageService:
         remix = {k: v for k, v in (updates.get("remix", image.remix) or {}).items() if k != "paint_note"}
         provider = updates.get("provider") or image.provider
         kind = updates.get("kind") or image.kind
-        if misses and provider != raster.PROVIDER and (kind in ("hero", "meme") or kinds.KINDS[kind].paintable):
+        asked = chosen_medium() == "paint" and kind in paint_rules.ON_REQUEST
+        if misses and provider != raster.PROVIDER and (kind in ("hero", "meme") or kinds.KINDS[kind].paintable or asked):
             remix["paint_note"] = {"file": updates.get("file_name") or image.file_name, "why": "; ".join(misses)}
         if remix != (updates.get("remix", image.remix) or {}):
             updates["remix"] = remix
@@ -797,7 +812,11 @@ class ImageService:
                 entry = {k: getattr(saved, k) for k in FINALIST_FIELDS}
                 if saved.ideas:
                     entry["ideas"] = saved.ideas
-                results.append({**entry, "label": choice_label(model, how), "score": None, "reads_as": "", "fix": ""})
+                # A painting that had to be drawn by code says so: the label is what the author got, not what they asked.
+                label = choice_label(model, how)
+                if how == "paint" and saved.provider != raster.PROVIDER:
+                    label = f"{choice_label(model, 'draw')} (ChatGPT could not paint it)"
+                results.append({**entry, "label": label, "score": None, "reads_as": "", "fix": ""})
             else:
                 errors.append(f"{choice_label(model, how)}: {saved.error or 'failed'}")
         if not results:
@@ -1394,7 +1413,11 @@ class ImageService:
                 way = named
             else:
                 way = {"kind": format, "template": "" if base.get("kind") != format else base.get("template", "")}
-            drawn = await self.body.draw({**base, **way}, ctx, variation, usage)
+            asked = {**base, **way}
+            if await self.body.paints_on_request(ctx, asked):
+                drawn = await self.body.draw_one(asked, ctx, variation, usage)
+            else:
+                drawn = await self.body.draw(asked, ctx, variation, usage)
             # No stored idea is on show any more (the board stops marking the old one).
             return drawn, ({"ideas": {**ideas, "chosen": None}} if ideas else {})
         fresh_room = fanout(self.settings).body_candidates > 1 and not image.builds_on
@@ -1402,13 +1425,19 @@ class ImageService:
             # A painting is painted again from its prompt, with the redraw's critique and twist; Claude draws it
             # instead only when painting is unavailable.
             try:
-                return await self.body.repaint(image.spec, variation, None, usage, aspect=ctx.aspect, kept=tuple(art.edits)), {}
+                again = await self.body.repaint(image.spec, variation, None, usage, aspect=ctx.aspect, kept=tuple(art.edits))
+                if image.kind == "diagram":  # it carries words: the judge reads them, and a misspelling is painted again once
+                    again = await self.body.with_right_words(None, again, ctx, usage) or again
+                return again, {}
             except ImageProviderError:
                 pass
         if redraw and not rethink and stored and isinstance(stored.get("chosen"), int):
             # Redraw the idea on show (with the redraw's critique and twist). An image that builds on another has no
             # room to judge it, so the judge looks at it alone (score, fix, alt text).
-            drawn = await self.body.draw_one(concepts[stored["chosen"]], ctx, variation, usage)
+            ctx.on_show = self._diagram_on_show(image, art)
+            # A picture that shows numbers stays drawn when a whole-post run asks for paintings.
+            stays_drawn = chosen_medium() == "paint" and bool(paint_rules.refusal(image))
+            drawn = await (self.body.draw if stays_drawn else self.body.draw_one)(concepts[stored["chosen"]], ctx, variation, usage)
             return (await self.body.score(drawn, ctx, usage) if image.builds_on else drawn), {}
         if rethink and stored and not pitch:
             untried = body_ruled_last(concepts, [i for i in range(len(concepts)) if i not in set(stored.get("tried", []))])
@@ -1429,6 +1458,18 @@ class ImageService:
         drawn, index = await self.body.run(pitched, ctx, usage, among=new)
         pitched["chosen"] = index
         return drawn, {"ideas": pitched}
+
+    def _diagram_on_show(self, image: ProjectImage, art: ArtDirection) -> OnShow | None:
+        """The code-drawn diagram ChatGPT is asked to paint, or None when it is not asked to or may not."""
+        if chosen_medium() != "paint" or image.kind != "diagram" or paint_rules.refusal(image):
+            return None
+        png = self._current_png(image)
+        if png is None or image.provider in ("upload", "placeholder", "", raster.PROVIDER):
+            return None
+        note = remixing.variation_for(art, remixing.dimensions_for(image.kind), kind=image.kind)
+        if art.edits:
+            note += remixing.painted_edit_note(art.edits)
+        return OnShow(png, paint_rules.words_of(image.provider, image.spec), note)
 
     def _redraws_current(self, image: ProjectImage) -> bool:
         """Whether a plain Redraw draws the picture on show again (so a critique of it is worth a call)."""
@@ -1883,6 +1924,19 @@ class ImageService:
                 edit=True,
                 painted_only=True,
             )
+        if chosen_medium() == "paint" and image.provider != raster.PROVIDER and image.kind in paint_rules.ON_REQUEST:
+            # The author picked ChatGPT for this change: it paints it over the picture on show (``edit``), words kept.
+            return await self._adopt(
+                image,
+                persona=persona,
+                title=title,
+                markdown=markdown,
+                instruction=instruction,
+                brand_kit=brand_kit,
+                usage=usage,
+                edit=True,
+                painted_only=True,
+            )
         if image.provider == raster.PROVIDER and raster.load(image.spec):
             current = self._current_png(image)
             kept = tuple(image.edits or ())
@@ -2021,9 +2075,13 @@ class ImageService:
                 alt = image.alt or image.purpose
                 drawn = Drawn(png, width, height, raster.PROVIDER, raster.spec(base, alt=alt, size=[width, height]), alt, image.caption)
                 return self._result(image, drawn, persona)
-        elif not painted_only and image.kind in ADOPT_PAINT and await raster.can_paint(self.llm):
-            width, height = ADOPT_PAINT[image.kind] or _scaled(image.width, image.height)
-            look = raster.look_for("meme" if image.kind == "meme" else image.kind)
+        elif (
+            not painted_only
+            and (image.kind in ADOPT_PAINT or (image.kind == "diagram" and chosen_medium() == "paint"))
+            and await raster.can_paint(self.llm)
+        ):
+            width, height = ADOPT_PAINT.get(image.kind) or _scaled(image.width, image.height)
+            look = "infographic" if image.kind == "diagram" else raster.look_for(image.kind)
             base = raster.prompt_for(
                 f"{label} for a blog post titled '{title}'. Its job: {image.purpose}",
                 shape=raster.aspect(width, height),
@@ -2041,6 +2099,8 @@ class ImageService:
                 drawn = Drawn(png, width, height, raster.PROVIDER, raster.spec(base, alt=alt, size=[width, height]), alt, image.caption)
                 return self._result(image, drawn, persona)
         if painted_only:
+            if not casting.requested_kind(edits=[instruction]):
+                raise ImageProviderError(raster.failed("You asked ChatGPT to paint this change", "Try again later, or pick another maker."))
             raise ImageProviderError(raster.nobody_drawn())
         kind = {"hero": "illustration", "meme": "illustration"}.get(image.kind, image.kind)
         target = {

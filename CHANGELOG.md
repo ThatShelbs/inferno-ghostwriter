@@ -19,6 +19,8 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Added
 
+- **ChatGPT can paint your diagrams.** Pick *ChatGPT: painted picture* under *Who makes it* and a diagram is painted as an infographic with the same parts and words. The spelling is checked, fixed once, and code draws the diagram if it is still wrong. *Compare models* puts the painted and drawn versions side by side, and *Edit* can paint a change too. Diagrams with numbers, charts and screens stay drawn by code.
+- **Who makes it is easier to read.** Choices now say what you get (*precise drawing* or *painted picture*), and painting is greyed out with the reason where it is not possible instead of going missing.
 - **Download the article as PDF, Word or HTML.** The export dialog now starts with three one-click files that work whatever the platform: a PDF with page numbers, bookmarks and links, a Word document (which Google Docs opens) and a self-contained web page. The platform copy-and-paste options and bundles are unchanged. See `docs/exporting.md#one-file-pdf-word-or-html`.
 - **Body images with far more range.** In-body images are now the picture each passage actually needs:
   - **Roundup posts** ("Top 10 data visualizations", "7 bar chart types") are spotted from the brief and get one image per example, each the exact chart or diagram the text names, plus the opening and closing images. They are Real-data charts with code when *Run example code* is on, Illustrative charts otherwise. The post says how many images it gets and why.

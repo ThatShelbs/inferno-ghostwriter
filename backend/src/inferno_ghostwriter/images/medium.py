@@ -80,6 +80,13 @@ def body_note(painted: bool, kind: str) -> str:
         return (
             "\nPictures here are drawn in code, so pitch ideas told through objects, systems and data: no people, animals or creatures.\n"
         )
+    if kind == "diagram":
+        return (
+            "\nThis `diagram` will be painted by an image model (GPT) as an explainer infographic, lettering included. Pitch "
+            "at least three `diagram` ideas with no numbers in them (no value template, no chart): 3-7 parts with labels of "
+            "one to three words, named in the idea, and one clear reading path. Fill `art_direction` for each (up to 300 "
+            "characters: layout, focal point, what each part's small icon shows).\n"
+        )
     what = "a bold, simple icon" if kind == "icon" else "a rich illustration"
     return (
         f"\nThis `{kind}` will be painted by an image model (GPT) as {what} from your words, with no words in the picture. "
