@@ -29,7 +29,7 @@ export const MAKERS: MakerInfo[] = [
     id: 'auto',
     label: 'Auto',
     short: 'Auto',
-    hint: 'Settings → Image work decide who designs it and how often ChatGPT paints.',
+    hint: 'The app picks, following Settings → Image work.',
     needs: [],
     paints: false,
     model: 'auto',
@@ -37,9 +37,9 @@ export const MAKERS: MakerInfo[] = [
   },
   {
     id: 'claude',
-    label: 'Claude designs, code draws',
+    label: 'Claude: precise drawing',
     short: 'Claude',
-    hint: 'Claude pitches and designs; code draws it crisp, in the post’s colors.',
+    hint: 'Claude designs it and the app draws it: sharp text, exact labels, the post’s colors. No people or animals.',
     needs: [],
     paints: false,
     model: 'claude',
@@ -47,9 +47,9 @@ export const MAKERS: MakerInfo[] = [
   },
   {
     id: 'codex-paint',
-    label: 'ChatGPT paints it',
+    label: 'ChatGPT: painted picture',
     short: 'ChatGPT painted',
-    hint: 'ChatGPT pitches and paints the picture itself with GPT image generation.',
+    hint: 'ChatGPT’s image generator makes it: richer and more illustrated, but small details and words can come out wrong.',
     needs: ['codex'],
     paints: true,
     model: 'codex',
@@ -57,9 +57,9 @@ export const MAKERS: MakerInfo[] = [
   },
   {
     id: 'codex',
-    label: 'ChatGPT designs, code draws',
+    label: 'ChatGPT: precise drawing',
     short: 'ChatGPT drawn',
-    hint: 'ChatGPT pitches and designs; code draws it.',
+    hint: 'ChatGPT designs it and the app draws it: sharp text and exact labels. No people or animals.',
     needs: ['codex'],
     paints: false,
     model: 'codex',
@@ -67,9 +67,9 @@ export const MAKERS: MakerInfo[] = [
   },
   {
     id: 'gemini',
-    label: 'Gemini designs, code draws',
+    label: 'Gemini: precise drawing',
     short: 'Gemini',
-    hint: 'Gemini pitches and designs; code draws it.',
+    hint: 'Gemini designs it and the app draws it: sharp text and exact labels. No people or animals.',
     needs: ['gemini'],
     paints: false,
     model: 'gemini',
@@ -77,9 +77,9 @@ export const MAKERS: MakerInfo[] = [
   },
   {
     id: 'gemini-paint',
-    label: 'Gemini pitches, ChatGPT paints',
+    label: 'Gemini’s idea, ChatGPT paints',
     short: 'Gemini + ChatGPT painted',
-    hint: 'Gemini pitches the idea; ChatGPT paints it.',
+    hint: 'New ideas come from Gemini; ChatGPT’s image generator makes the picture.',
     needs: ['gemini', 'codex'],
     paints: true,
     model: 'gemini',
@@ -99,30 +99,31 @@ export function makerRequest(id: Maker): { model: ImageRoute; medium: ImageMediu
   return { model, medium }
 }
 
-/** Kinds GPT can paint; charts, diagrams, screenshots and real-data charts are always drawn by code. */
-export function paintable(image: Pick<ImageOut, 'kind'> | null | undefined): boolean {
-  return !image || ['hero', 'meme', 'illustration', 'icon'].includes(image.kind)
-}
+/** What a maker menu needs to know about the image: why ChatGPT may not paint it ('' or missing = it may). */
+export type MakerImage = Pick<ImageOut, 'paint_blocked'>
 
 export interface MakerChoice extends MakerInfo {
-  /** Why it cannot be picked now ('' when it can). */
+  /** Why it cannot be picked now, short enough for a menu ('' when it can). */
   unavailable: string
+  /** It is ruled out for this image (not just waiting for a sign-in): the full reason. */
+  blocked: string
 }
 
 /**
  * Every way to make this picture, with the ones that cannot be used now kept in the list and saying why (so the
  * author always sees what else could make it). `online` is `useImageModels()`.
  */
-export function makerChoices(online: readonly string[], image?: Pick<ImageOut, 'kind'> | null): MakerChoice[] {
-  const canPaint = paintable(image)
-  return MAKERS.filter((m) => canPaint || !m.paints).map((m) => {
+export function makerChoices(online: readonly string[], image?: MakerImage | null): MakerChoice[] {
+  return MAKERS.map((m) => {
+    const blocked = m.paints ? (image?.paint_blocked ?? '') : ''
+    if (blocked) return { ...m, blocked, unavailable: 'not for this image' }
     const missing = m.needs.filter((p) => !online.includes(p))
     const names = missing.map((p) => (p === 'codex' ? 'ChatGPT' : 'Gemini')).join(' and ')
-    return { ...m, unavailable: missing.length ? `Sign in to ${names} in Settings` : '' }
+    return { ...m, blocked: '', unavailable: missing.length ? `Sign in to ${names} in Settings` : '' }
   })
 }
 
 /** The choices that can be used now. */
-export function readyMakers(online: readonly string[], image?: Pick<ImageOut, 'kind'> | null): MakerChoice[] {
+export function readyMakers(online: readonly string[], image?: MakerImage | null): MakerChoice[] {
   return makerChoices(online, image).filter((m) => !m.unavailable)
 }

@@ -105,7 +105,8 @@ If the brief lists attached pictures, they are given to you in that order:
 - the original meme: match its composition, camera, poses, expressions and where the words sit, redrawn as the
   brief's stylized cartoon with the brief's own words; never trace it or copy it photographically;
 - a setting: stage the scene in that place, redrawn in the brief's look;
-- a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use.
+- a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use;
+- the diagram to paint: keep its parts, words, reading order and every connection exactly; replace only its look.
 Pass the attached pictures to your image tool when it can take them; otherwise describe in your prompt what you need
 from them.
 

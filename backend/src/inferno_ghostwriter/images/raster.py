@@ -190,7 +190,7 @@ def look_for(kind: str, *, characters: bool = False) -> Look:
     return "comic" if characters else "editorial"
 
 
-AttachRole = Literal["current", "author_style", "composition", "house_style", "setting", "layout"]
+AttachRole = Literal["current", "author_style", "composition", "house_style", "setting", "layout", "content"]
 ROLE_TEXT: dict[AttachRole, str] = {
     "current": "the current picture: change it as the brief asks and keep everything else exactly as it is",
     "author_style": "the author's style reference: match its look (line, shading, colour handling, light), never copy its content",
@@ -205,6 +205,10 @@ ROLE_TEXT: dict[AttachRole, str] = {
     ),
     "setting": "a setting: stage the scene in this place, redrawn in the brief's look",
     "layout": "a layout reference: borrow its structure and typographic hierarchy only; its words are not yours to use",
+    "content": (
+        "the diagram to paint: keep its parts, words, reading order and every connection exactly as they are; its look is "
+        "yours to replace with the brief's"
+    ),
 }
 MAX_ATTACHED = 3
 
@@ -560,7 +564,11 @@ def nobody_drawn() -> str:
 
 
 def _missed(exc: Exception) -> None:
-    reason = miss_reason(exc)
+    note_miss(miss_reason(exc))
+
+
+def note_miss(reason: str) -> None:
+    """Remember why a painting is not on show, in words that read before "so code drew this picture"."""
     log.warning("A painting was not made: %s", reason)
     if (found := _misses.get()) is not None and reason not in found:
         found.append(reason)

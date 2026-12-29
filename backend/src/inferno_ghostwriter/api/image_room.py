@@ -20,7 +20,7 @@ from inferno_ghostwriter.api.schemas import (
 )
 from inferno_ghostwriter.db import ProjectImage
 from inferno_ghostwriter.images import aspect as shapes
-from inferno_ghostwriter.images import charts, handson, kinds, raster, slides
+from inferno_ghostwriter.images import charts, handson, kinds, paint_rules, raster, slides
 from inferno_ghostwriter.images.body import KIND_OPTIONS
 from inferno_ghostwriter.images.body import ruled_out as body_ruled_out
 from inferno_ghostwriter.images.diagrams import TEMPLATES
@@ -107,6 +107,8 @@ def image_out(image: ProjectImage, markdown: str | None = None) -> ImageOut:
         data_origin=data_origin(image, markdown),
         # Only the last slot is the closing meme; a meme in the middle of the post (made in Image studio) is just a meme.
         kind_label=kind_label(image),
+        paint_blocked=paint_rules.refusal(image),
+        ideas_paint_blocked=paint_rules.slot_refusal(image),
         has_svg=has_svg(image),
         has_pptx=has_pptx(image),
         asset=image.asset if image.provider == "upload" else "",
