@@ -13,7 +13,7 @@ import logging
 import random
 import re
 import traceback
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -104,6 +104,7 @@ log = logging.getLogger(__name__)
 MAX_EDIT_NOTES = 8
 MAX_EDIT_SPEC = 20000
 STALE_PENDING = "Generation stopped before this image was made. Click Redraw to create it."
+STOPPED_PENDING = "Stopped before this image was drawn. Click Redraw to draw it."
 # ``kind`` is kept because a body slot can become a meme (and back), so restoring a version restores what it was.
 HISTORY_FIELDS = (
     "file_name",
@@ -948,13 +949,14 @@ class ImageService:
             session.add(project)
             session.commit()
 
-    def fail_pending(self, project_id: int | None = None, reason: str = STALE_PENDING) -> int:
-        """Mark images still waiting to be drawn as errors (their job is gone); returns how many."""
+    def fail_pending(self, project_id: int | None = None, reason: str = STALE_PENDING, *, skip: Collection[int] = ()) -> int:
+        """Mark images still waiting to be drawn as errors (their job is gone); returns how many. ``skip`` names images
+        another job is still going to draw."""
         with Session(self.engine) as session:
             query = select(ProjectImage).where(ProjectImage.status == "pending")
             if project_id is not None:
                 query = query.where(col(ProjectImage.project_id) == project_id)
-            rows = list(session.exec(query))
+            rows = [row for row in session.exec(query) if row.id not in skip]
             for row in rows:
                 row.status = "error"
                 row.error = reason

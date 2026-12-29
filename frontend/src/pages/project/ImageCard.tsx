@@ -41,7 +41,8 @@ import {
   useSwapRepoFigure,
 } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
-import { useJob } from '../../api/useJob'
+import { isStopped, useJob } from '../../api/useJob'
+import { StopButton } from '../../components/StopButton'
 import { Badge, Button, Dialog, Menu, Notice, Spinner, type MenuItem } from '../../components/ui'
 import { fullCaption } from '../../lib/article'
 import { cx } from '../../lib/cx'
@@ -108,11 +109,12 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   const swapFigure = useSwapRepoFigure(projectId)
   const job = useJob(jobId, (state) => {
     setJobId(null)
-    setJobError(state.status === 'failed' ? state.error || 'Something went wrong. Try again.' : null)
+    setJobError(state.status === 'failed' && !isStopped(state) ? state.error || 'Something went wrong. Try again.' : null)
     const switched = state.result?.undo === 'revision'
     setTextNote(textSyncNote(state, switched ? 'Use Undo below.' : undefined))
     setUnmatched(((state.result?.dependents as string[] | undefined) ?? []).length > 0)
-    setUndoTo(state.status === 'succeeded' && before >= 0 ? before : null)
+    // A stop may come after the new picture was already on show (while the text was being matched to it).
+    setUndoTo((state.status === 'succeeded' || isStopped(state)) && before >= 0 ? before : null)
     setUndoRevision(switched && state.status === 'succeeded' ? Math.max(0, Number(state.result?.undo_revisions ?? 1) - 1) : null)
     void qc.invalidateQueries({ queryKey: keys.project(projectId) })
   })
@@ -140,6 +142,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
   // Busy from the click on (not only once a job runs), so a double click never starts two jobs.
   const busy = !!jobId || !!elsewhere || tracked.some((m) => m.isPending)
   const busyLabel = (jobId && job.message) || (elsewhere && (elsewhere.stages?.[image.id] || elsewhere.message)) || action || 'Working…'
+  const stoppable = jobId ?? elsewhere?.id
   const busyProgress = jobId ? job.progress : elsewhere ? elsewhere.progress : 0
   // Any refused request is shown on the card (a refused redraw used to vanish).
   // Words and Source show a refusal inside their own dialog, beside what the author typed.
@@ -353,7 +356,7 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
     more.push({
       label: 'Remove image',
       icon: <Trash2 className="size-4" />,
-      hint: 'Take it out of the post (undo from the text history)',
+      hint: 'Take it out of the post (Undo brings it back)',
       danger: true,
       onSelect: () => {
         mutations.remove.reset()
@@ -486,11 +489,11 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
         )}
         {busy && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="rounded-full bg-surface px-4 py-2 shadow">
+            <span className="flex flex-col items-center gap-2 rounded-2xl bg-surface px-4 py-2 shadow">
               <Spinner label={busyLabel} />
               {busyProgress > 0 && (
                 <span
-                  className="mt-1.5 block h-1 overflow-hidden rounded-full bg-surface-2"
+                  className="block h-1 w-full overflow-hidden rounded-full bg-surface-2"
                   role="progressbar"
                   aria-label="Image progress"
                   aria-valuenow={Math.round(busyProgress * 100)}
@@ -500,6 +503,14 @@ export function ImageCard({ projectId, image, images = [] }: { projectId: number
                     style={{ width: `${Math.round(busyProgress * 100)}%` }}
                   />
                 </span>
+              )}
+              {stoppable && (
+                <StopButton
+                  key={stoppable}
+                  jobId={stoppable}
+                  label={(elsewhere?.image_ids.length ?? 0) > 1 ? 'Stop all images' : 'Stop'}
+                  title="Stop drawing and keep the picture that was here"
+                />
               )}
             </span>
           </div>

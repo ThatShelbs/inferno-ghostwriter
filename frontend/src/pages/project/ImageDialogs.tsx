@@ -227,8 +227,8 @@ export function RemoveDialog({ image, mutations, onClose }: { image: ImageOut; m
     <Dialog open onClose={onClose} title="Remove this image?">
       <div className="space-y-4">
         <p className="text-sm">
-          The {kindLabel(image).toLowerCase()} and its spot in the post are taken out; the paragraphs around it close up. Changed your mind? Restore
-          &ldquo;Before removing an image&rdquo; from the post&rsquo;s text history and it comes back with every version.
+          The {kindLabel(image).toLowerCase()} and its spot in the post are taken out; the paragraphs around it close up. Undo brings it back with every
+          version.
         </p>
         {mutations.remove.error && <Notice tone="error">{errorText(mutations.remove.error)}</Notice>}
         <div className="flex flex-wrap gap-2">

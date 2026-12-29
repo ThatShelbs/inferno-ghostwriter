@@ -41,7 +41,7 @@ flowchart TB
 | `config.py` | Settings with smart defaults; `INFERNO_GHOSTWRITER_*` env vars or `.env` override them. |
 | `services.py` | Builds the long-lived services (engine, storage, secrets, auth, LLM, image service, jobs, the link checker and the Idea Lab feed collector). Tests and demo mode inject fakes here. |
 | `db/` | SQLModel tables: `Persona`, `Sample`, `VoiceProfile`, `Project`, `ProjectImage`, `ProjectReference`, `PersonaEvolution`, `Formula`, `IdeaSignal`, `IdeaTrend`, `IdeaSession`, `Idea`, `Job`, `AppSetting`. `make_engine` adds columns that newer versions define to older databases (additive only). |
-| `jobs.py` | Runs long work as asyncio tasks, persists status, and keeps an in-memory event log per job that `/api/jobs/{id}/events` streams as Server-Sent Events (with sequence ids, so reconnects resume cleanly). |
+| `jobs.py` | Runs long work as asyncio tasks, persists status, and keeps an in-memory event log per job that `/api/jobs/{id}/events` streams as Server-Sent Events (with sequence ids, so reconnects resume cleanly). `stop` cancels a job (`POST /api/jobs/{id}/stop`). |
 | `llm/` | The `LLM` protocol; `RoutingLLM`, which sends each call to the connection chosen in Settings; `ClaudeLLM` for the Anthropic API (adaptive thinking, per-task effort, structured outputs, streaming, refusal fallbacks, prompt caching, retries); `ClaudeCodeLLM` for a Claude subscription, which runs the user's own `claude -p` with JSON output; and credential resolution. |
 | `ingest/` | Parsers, Medium clean-up and stylometrics. |
 | `voice/` | Sample analysis, best-practice research, voice profile synthesis, exemplar selection. |
@@ -70,7 +70,7 @@ backend/                           FastAPI + uv (Python 3.13)
     api/        HTTP routes (auth, settings, personas, samples, voice, projects, images, export, jobs/SSE)
     ingest/     Parsers, Medium clean-up, stylometrics
     voice/      Sample analysis, research, voice profile synthesis, exemplar selection, learning from edits
-    writer/     Dials, plan, draft, critique/revise, feedback tweaks, text history, LinkedIn feed post
+    writer/     Dials, plan, draft, critique/revise, feedback tweaks, undo and redo, LinkedIn feed post
     authenticity/  AI-generation detection: calibrated scan + Claude judge
     abtest/     A/B Test Mode: challenger tweaks, blending, deciding and adopting
     evolution/  Learn from published posts: edits vs. the generated baseline, secret sauce, playbook

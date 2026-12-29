@@ -587,11 +587,11 @@ async def run_next(services: Services, series_id: int, project_id: int, ctx: Job
         if series is None or project is None or persona is None:
             raise WriterError("This series no longer exists.")
         author = author_context(session, persona)
-    view = await load_view(services.engine, services.llm, services.settings, project, usage=ctx.add_usage)
-    if view is None:
-        raise WriterError("This post is no longer in the series.")
-    await ctx.progress(0.5, "Planning the next part")
     try:
+        view = await load_view(services.engine, services.llm, services.settings, project, usage=ctx.add_usage)
+        if view is None:
+            raise WriterError("This post is no longer in the series.")
+        await ctx.progress(0.5, "Planning the next part")
         part = await plan_next(
             llm=services.llm,
             settings=services.settings,
@@ -602,7 +602,7 @@ async def run_next(services: Services, series_id: int, project_id: int, ctx: Job
             note=note,
             usage=ctx.add_usage,
         )
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         with Session(services.engine) as session:
             row = session.get(Project, project_id)
             if row is not None and row.title == NEXT_TITLE:

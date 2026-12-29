@@ -6,6 +6,7 @@ import { keys, useProject } from '../../api/hooks'
 import type { ImageOut } from '../../api/types.gen'
 import type { JobState, SourceProgress } from '../../api/useJob'
 import { Article } from '../../components/Article'
+import { StopButton } from '../../components/StopButton'
 import { Badge, Card, ProgressBar, Spinner } from '../../components/ui'
 import { cx } from '../../lib/cx'
 import { kindLabel } from '../../lib/imageRoom'
@@ -54,7 +55,7 @@ function SlotPreview({ slot, image, job }: { slot: string; image: ImageOut | und
   )
 }
 
-export function GenerationView({ job, projectId }: { job: JobState; projectId?: number }) {
+export function GenerationView({ job, projectId, jobId }: { job: JobState; projectId?: number; jobId?: string | null }) {
   const qc = useQueryClient()
   // Each image shows up as soon as it is ready (the post is fetched again for its picture).
   const project = useProject(projectId ?? 0, !!projectId)
@@ -65,6 +66,10 @@ export function GenerationView({ job, projectId }: { job: JobState; projectId?: 
     if (projectId && drawing) void qc.invalidateQueries({ queryKey: keys.project(projectId), exact: true })
   }, [qc, projectId, drawing, ready])
   const images = project.data?.images ?? []
+  // The text is finished once its images are being drawn; before that a stop gives the new text up.
+  const stopQuestion = drawing
+    ? 'Stop drawing? The text and the images that are ready stay. You can draw the rest later.'
+    : 'Stop writing? If you are regenerating a post, it goes back to how it was. A new post keeps its draft, if it has one yet.'
   const steps = stepsFor(job)
   const active = steps.findIndex((s) => job.progress < s.until)
   const critique = job.critique
@@ -82,11 +87,13 @@ export function GenerationView({ job, projectId }: { job: JobState; projectId?: 
         )}
       </Card>
 
-      <div className="space-y-4">
+      {/* Progress and Stop stay in view while the draft grows. */}
+      <div className="order-first space-y-4 lg:sticky lg:top-4 lg:order-none lg:self-start">
         <Card className="space-y-4">
           <h2 className="font-bold">Writing your post</h2>
           <ProgressBar value={job.progress} label="Post progress" />
           <p className="text-sm text-muted">{job.message}</p>
+          {jobId && <StopButton jobId={jobId} question={stopQuestion} title="Stop here" />}
           <ol className="space-y-2">
             {steps.map((step, i) => (
               <li key={step.label} className="flex items-start gap-2 text-sm">

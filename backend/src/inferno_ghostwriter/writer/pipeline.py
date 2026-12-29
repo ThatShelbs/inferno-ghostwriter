@@ -26,6 +26,7 @@ from inferno_ghostwriter.images import mix as visual_mix
 from inferno_ghostwriter.images import priorities as image_priorities
 from inferno_ghostwriter.images.codeblocks import code_blocks
 from inferno_ghostwriter.images.schedule import ImageJob, draw_images, stage_events
+from inferno_ghostwriter.images.service import STOPPED_PENDING
 from inferno_ghostwriter.ingest import parse_markdown
 from inferno_ghostwriter.ingest.stylometrics import compute, fidelity
 from inferno_ghostwriter.jobs import JobContext
@@ -39,7 +40,7 @@ from inferno_ghostwriter.sources.types import SourceError
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons
 from inferno_ghostwriter.voice.playbook import format_playbook
-from inferno_ghostwriter.writer import handson_slots, roundup, verbatim
+from inferno_ghostwriter.writer import handson_slots, roundup, undo, verbatim
 from inferno_ghostwriter.writer.dials import Dials, ResolvedDials, resolve
 from inferno_ghostwriter.writer.examples import add_example_slots, format_missing_examples
 from inferno_ghostwriter.writer.humanize import humanize_post
@@ -57,6 +58,18 @@ BRIEFLESS = ("hero", "meme")
 
 class WriterError(ValueError):
     pass
+
+
+@dataclass
+class _Run:
+    """How far a generation got, and the post as it was before it: what a stop or a failure can go back to."""
+
+    before: dict[str, Any]
+    revisions: list[dict[str, Any]]
+    undone: list[dict[str, Any]]
+    # The first draft replaced the old text; the finished text (edited, with its references) replaced the draft.
+    drafted: bool = False
+    written: bool = False
 
 
 # A revision edits the draft. One much shorter than it lost sections, so the draft is kept.
@@ -332,6 +345,9 @@ async def generate_article(
         persona = session.get(Persona, project.persona_id)
         voice_profile = current_voice_profile(session, project.persona_id)
         samples = list(session.exec(select(Sample).where(Sample.persona_id == project.persona_id)))
+        # The whole post as it is now, images included: "Undo" after the new text is in, or a stop before it is.
+        before = undo.checkpoint(session, images.storage, project, label="Regenerate post", kind="generate", slots=undo.ALL)
+        run = _Run(before, list(project.revisions or []), list(project.undone or []))
         project.status = "generating"
         project.error = None
         session.add(project)
@@ -343,7 +359,7 @@ async def generate_article(
         raise WriterError("Generate a voice profile for this persona before writing a post.")
 
     try:
-        return await _generate(
+        result = await _generate(
             engine,
             llm,
             settings,
@@ -357,8 +373,15 @@ async def generate_article(
             variation,
             sandbox,
             sources,
+            run=run,
         )
+    except asyncio.CancelledError:
+        _stopped(engine, images, project_id, run)
+        raise
     except Exception as exc:
+        if not run.drafted and before["markdown"]:
+            # Nothing new was written: the old post (its title, plan and references too) stays as it was.
+            _put_back(engine, images, project_id, run)
         with Session(engine) as session:
             row = session.get(Project, project_id)
             if row is not None:
@@ -368,6 +391,10 @@ async def generate_article(
                 session.commit()
         images.fail_pending(project_id)
         raise
+    with Session(engine) as session:
+        if (row := session.get(Project, project_id)) is not None:
+            undo.prune(images.storage, row)
+    return result
 
 
 class Reporter(Protocol):
@@ -696,6 +723,8 @@ async def _generate(
     variation: Variation | None = None,
     sandbox: Sandbox | None = None,
     sources: SourceContext | None = None,
+    *,
+    run: _Run,
 ) -> dict[str, Any]:
     from inferno_ghostwriter.writer import references  # imports this module
 
@@ -782,6 +811,12 @@ async def _generate(
         experiments.save(engine, project_id, experiment)
         experiment_notes = "\n" + writer_notes(experiment) + "\n"
 
+    def save_draft(draft: str, measured: dict[str, Any]) -> None:
+        # The post being replaced is one step back in the history, with its images and references.
+        steps = [run.before, *run.revisions][: undo.MAX_REVISIONS] if run.before["markdown"] else run.revisions
+        _save(engine, project_id, markdown=draft, fidelity=measured, revisions=steps, undone=[])
+        run.drafted = True
+
     # Old references belong to the old text.
     references.replace_references(engine, project_id, [])
     post = await write_post(
@@ -803,8 +838,7 @@ async def _generate(
             subtitle=plan.subtitle,
             voice_profile_version=voice_profile.version,
         ),
-        # The old text versions belong to the old images, so a regeneration starts a fresh history.
-        on_draft=lambda draft, measured: _save(engine, project_id, markdown=draft, fidelity=measured, revisions=[]),
+        on_draft=save_draft,
         enrich=add_references,
         variation=variation,
         interview=project.interview or None,
@@ -840,8 +874,9 @@ async def _generate(
     )
 
     # 6. Images
-    await ctx.progress(0.7, f"Creating {len(slots)} images")
     image_ids = _create_image_rows(engine, project.id, slots)
+    run.written = True  # from here on a stop keeps the new post; only the images still to come are missing
+    await ctx.progress(0.7, f"Creating {len(slots)} images")
     finished = 0
     # An experiment's charts were already drawn by the code that ran; the side-by-side image waits for all of them.
     charts = {s.slot_id: s for s in experiment.scenarios if s.slot_id} if experiment is not None else {}
@@ -916,6 +951,42 @@ async def _generate(
         await _digest_part(engine, llm, settings, project.id, ctx)
     await ctx.progress(1.0, "Your post is ready")
     return {"project_id": project.id}
+
+
+def _put_back(engine: Engine, images: ImageService, project_id: int, run: _Run) -> None:
+    """Make the post what it was before this generation."""
+    with Session(engine) as session:
+        project = session.get(Project, project_id)
+        if project is None:
+            return
+        undo.go_back(session, images.storage, project, run.before)
+        project.revisions, project.undone = run.revisions, run.undone
+        session.commit()
+        undo.prune(images.storage, project)
+
+
+def _stopped(engine: Engine, images: ImageService, project_id: int, run: _Run) -> None:
+    """The author stopped a generation (or the app is closing). A finished text is kept, with only its missing images to
+    draw; before that a post that existed goes back to what it was, and a new one keeps its first draft if it has one."""
+    if not run.written and (run.before["markdown"] or not run.drafted):
+        _put_back(engine, images, project_id, run)
+    elif not run.written:
+        with Session(engine) as session:
+            row = session.get(Project, project_id)
+            slots = [ImageSlot.model_validate(s) for s in (row.plan or {}).get("image_slots") or []] if row is not None else []
+            draft = ensure_placeholders(row.markdown, slots) if row is not None else ""
+        _save(engine, project_id, markdown=draft, baseline_markdown=draft, baseline_title=split_title(draft)[0])
+        _create_image_rows(engine, project_id, slots)
+    images.fail_pending(project_id, STOPPED_PENDING)
+    with Session(engine) as session:
+        row = session.get(Project, project_id)
+        if row is None:
+            return
+        # A hidden post of an A/B test is written again from the start ("Try again"), so it counts as unfinished.
+        row.status = "error" if row.variant else "ready" if row.markdown else "new"
+        row.error = "Stopped." if row.variant else None
+        session.add(row)
+        session.commit()
 
 
 async def _place_repo_figure(

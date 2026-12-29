@@ -132,7 +132,9 @@ When the post finishes you get an editor with the finished post, its images and 
 - **Images.** Each image can be **Edited** (describe the change), **Redrawn** for a new take, or **Replaced** with your own.
 - **Reads-as-human score.** Shows how human the post reads, and one-click **Humanize** for a passage a detector would flag, or **Humanize all** for every one of them.
 - **A/B test.** Write a second version and compare them without knowing which is which.
-- **Undo.** The last ten versions are kept.
+- **Edit by typing.** Click any text in the preview and type. Click elsewhere (or press Esc) to save.
+- **Stop.** Anything that is running has a **Stop** button. Stop a regeneration while it writes and your old post comes back; stop it while it draws and you keep the new text.
+- **Undo and redo.** Step back and forth through your last 30 changes, a full regeneration included (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z).
 
 Finally, click **Export**, choose where the post is going (Medium, Substack, LinkedIn, X, Gumroad, Markdown or Word), and either download the bundle or copy the formatted text and paste it into the platform. Images come along, with credits.
 

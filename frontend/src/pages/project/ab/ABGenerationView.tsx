@@ -1,10 +1,11 @@
 import type { JobState, Lane } from '../../../api/useJob'
 import { Article } from '../../../components/Article'
+import { StopButton } from '../../../components/StopButton'
 import { Card, ProgressBar } from '../../../components/ui'
 import { SIDE_NAME } from '../../../lib/ab'
 
 /** Both posts of an A/B test being written at once, side by side (stacked on narrow screens). */
-export function ABGenerationView({ job }: { job: JobState }) {
+export function ABGenerationView({ job, jobId }: { job: JobState; jobId?: string | null }) {
   return (
     <div className="space-y-4">
       <Card className="space-y-2">
@@ -14,6 +15,7 @@ export function ABGenerationView({ job }: { job: JobState }) {
           which until you pick a favorite.
         </p>
         <ProgressBar value={job.progress} label="A/B test progress" />
+        {jobId && <StopButton jobId={jobId} question="Stop writing the two versions? You can try again or discard the test afterwards." title="Stop here" />}
       </Card>
       <div className="grid gap-6 lg:grid-cols-2">
         {(['left', 'right'] as Lane[]).map((lane) => (

@@ -310,7 +310,17 @@ async def run_ab_test(services: Services, test_id: int, ctx: JobContext) -> dict
         )
 
     await ctx.progress(0.01, "Writing two versions of your post")
-    results = await asyncio.gather(*(write(role, pid) for role, pid in todo.items()), return_exceptions=True)
+    try:
+        results = await asyncio.gather(*(write(role, pid) for role, pid in todo.items()), return_exceptions=True)
+    except asyncio.CancelledError:
+        # Stopped: "Try again" writes whichever post is unfinished; discarding the test keeps the author's post.
+        with Session(services.engine) as session:
+            row = session.get(ABTest, test_id)
+            if row is not None:
+                row.status, row.error = "error", "Stopped before both posts were written."
+                session.add(row)
+                session.commit()
+        raise
     failures = [r for r in results if isinstance(r, BaseException)]
     with Session(services.engine) as session:
         row = session.get(ABTest, test_id)
@@ -354,7 +364,7 @@ async def start_decision(services: Services, test_id: int, *, winner: str, take:
 async def decide(services: Services, test_id: int, *, role_side: str, take: list[str], notes: str, ctx: JobContext) -> dict[str, Any]:
     try:
         return await _decide(services, test_id, role_side=role_side, take=take, notes=notes, ctx=ctx)
-    except Exception:
+    except (Exception, asyncio.CancelledError):
         # Nothing was committed before the failure: the author can choose again.
         with Session(services.engine) as session:
             row = session.get(ABTest, test_id)
@@ -457,7 +467,7 @@ async def _decide(services: Services, test_id: int, *, role_side: str, take: lis
         host.authenticity = winner.authenticity
         host.dials, host.brand_kit = dict(winner.dials or {}), brand_kit
         host.voice_profile_version = winner.voice_profile_version
-        host.revisions, host.status, host.error = [], "ready", None
+        host.revisions, host.undone, host.status, host.error = [], [], "ready", None
         host.baseline_markdown, host.baseline_title = markdown, host.title
         host.updated_at = utcnow()
         session.add(host)
@@ -534,7 +544,7 @@ async def _decide(services: Services, test_id: int, *, role_side: str, take: lis
     with Session(engine) as session:
         row = session.get(Project, host_id)
         if row is not None:
-            row.baseline_markdown, row.baseline_title, row.revisions = row.markdown, row.title, []
+            row.baseline_markdown, row.baseline_title, row.revisions, row.undone = row.markdown, row.title, [], []
             session.add(row)
             session.commit()
     await ctx.progress(1.0, "Your post is ready")

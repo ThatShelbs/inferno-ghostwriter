@@ -58,7 +58,7 @@ Humanizing happens in five places:
 - **The Humanize button:** on a flagged passage in the report, or *Humanize* in the highlight toolbar, it rewrites one passage next to your own paragraphs. A rewrite that does not pass its check is tried again, up to three times, and each try is told what was wrong with the last one. If none is better, nothing changes and you are told why.
 - **Humanize all** (`writer/sweep.py`), on the *Reads as human* card and in the full report, does every flagged passage in one go:
   - It works on a copy: up to three rounds, with a twin test twice the usual size, and passages that were turned down are tried again with the reason.
-  - Your post changes only at the end, as one entry in *History*, so *Undo last change* takes all of it back. If nothing beats the text you have, it stays.
+  - Your post changes only at the end, as one entry in *History*, so *Undo last change* takes all of it back. If nothing beats the text you have, it stays. **Stop** ends it with nothing changed.
   - The result shows the score before and after, every passage before and after, and what was left alone and why.
   - It can take a few minutes: each round makes one to three writing calls (up to eight passages each) and at most two small checking calls.
 

@@ -434,6 +434,9 @@ export const useProject = (id: number, enabled = true) =>
     refetchInterval: (query) => (query.state.data?.evolutions?.some((e) => e.state === 'analyzing') ? 2000 : false),
   })
 
+/** Stop a job that is working on a post. Whoever follows the job sees it end (`isStopped`). */
+export const useStopJob = () => useMutation({ mutationFn: (jobId: string) => api.post<JobOut>(`/api/jobs/${jobId}/stop`) })
+
 export function useProjectMutations(projectId?: number) {
   const qc = useQueryClient()
   const setProject = (data: ProjectOut) => {
@@ -460,13 +463,17 @@ export function useProjectMutations(projectId?: number) {
     humanizeAll: useMutation({ mutationFn: () => api.post<JobOut>(`/api/projects/${projectId}/humanize`) }),
     /** Draw an image near a highlighted passage; Claude picks the spot and reworks adjacent text. Follow the job with `useJob`. */
     addImage: useMutation({ mutationFn: (body: AddImageIn) => api.post<JobOut>(`/api/projects/${projectId}/images`, body) }),
-    /** Bring back an earlier text version (index 0 = undo the last change). */
+    /** Take back the last change (text, title, an added or removed image, a whole regeneration); again goes one further. */
+    undo: useMutation({ mutationFn: () => api.post<ProjectOut>(`/api/projects/${projectId}/undo`), onSuccess: setProject }),
+    /** Make the last undone change again. */
+    redo: useMutation({ mutationFn: () => api.post<ProjectOut>(`/api/projects/${projectId}/redo`), onSuccess: setProject }),
+    /** Jump straight to an earlier version; one undo comes back from it. */
     restoreRevision: useMutation({
       mutationFn: (index: number) => api.post<ProjectOut>(`/api/projects/${projectId}/revisions/${index}/restore`),
       onSuccess: setProject,
     }),
     rewrite: useMutation({
-      mutationFn: (body: RewriteIn) => api.post<ProjectOut>(`/api/projects/${projectId}/rewrite`, body),
+      mutationFn: ({ signal, ...body }: RewriteIn & { signal?: AbortSignal }) => api.post<ProjectOut>(`/api/projects/${projectId}/rewrite`, body, signal),
       onSuccess: setProject,
     }),
     /** Replace the title options; the current and pinned titles are kept. */

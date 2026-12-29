@@ -10,9 +10,10 @@ from sqlalchemy import Engine
 from sqlmodel import Session
 
 from inferno_ghostwriter.config import ImageRouting, SecondaryProvider, SecondarySettings, Settings
-from inferno_ghostwriter.db import AppSetting, make_engine
+from inferno_ghostwriter.db import AppSetting, Job, make_engine
 from inferno_ghostwriter.idealab.collect import HttpSignalCollector, NoSignalCollector, SignalCollector
 from inferno_ghostwriter.images import ImageService
+from inferno_ghostwriter.images.service import STOPPED_PENDING
 from inferno_ghostwriter.jobs import JobContext, JobFn, JobManager
 from inferno_ghostwriter.kit import GitHubCLI, KitContext
 from inferno_ghostwriter.legacy import LEGACY_KEYRING_SERVICE, copy_legacy_secrets
@@ -154,6 +155,14 @@ def _local_sandbox() -> Sandbox:
     return LocalSandbox(uv) if uv else NoSandbox(unavailable="Running example code needs uv, which was not found on this computer.")
 
 
+def _tidy_stopped(jobs: JobManager, images: ImageService, job: Job) -> None:
+    """Images a stopped job had still to draw say so instead of waiting forever (unless another job will draw them)."""
+    if job.project_id is None:
+        return
+    others = {i for other, ids, _stages in jobs.images_in_progress(job.project_id) if other.id != job.id for i in ids}
+    images.fail_pending(job.project_id, STOPPED_PENDING, skip=others)
+
+
 def build_services(
     settings: Settings,
     *,
@@ -215,6 +224,7 @@ def build_services(
         engine=engine, llm=llm, settings=settings, storage=storage, sandbox=lambda: sandbox if settings.allow_code_execution else None
     )
     jobs = JobManager(engine, inline=inline_jobs)
+    jobs.on_stopped = lambda job: _tidy_stopped(jobs, images, job)
     return Services(
         settings=settings,
         engine=engine,

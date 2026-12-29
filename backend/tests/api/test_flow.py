@@ -481,7 +481,7 @@ def test_regenerate_with_settings_tweak_and_undo(client: TestClient, sample_docx
     assert restored["revisions"][0]["kind"] == "restore"
     assert client.post(f"{url}/revisions/99/restore").status_code == 404
 
-    # Regenerate with new settings and another persona; history starts fresh.
+    # Regenerate with new settings and another persona; the replaced post is one step back.
     other = create_persona(client, "Other")
     assert client.post(f"{url}/generate", json={"persona_id": other["id"]}).status_code == 422
     upload(client, other["id"], sample_docx)
@@ -498,7 +498,7 @@ def test_regenerate_with_settings_tweak_and_undo(client: TestClient, sample_docx
     out = client.get(url).json()
     assert out["persona_id"] == other["id"] and out["prompt"] == "Pie charts, refined"
     assert out["resolved_dials"]["platform"] == "x" and out["resolved_dials"]["audience"] == "analysts"
-    assert out["revisions"] == [] and out["active_job_kind"] is None
+    assert out["revisions"][0]["kind"] == "generate" and out["active_job_kind"] is None
 
     names = set(zipfile.ZipFile(io.BytesIO(client.get(f"{url}/export/x").content)).namelist())
     assert {"post.html", "post.md", "thumbnail.png", "teaser-post.txt", "README.txt"} <= names

@@ -204,6 +204,9 @@ async def fill_missing_examples(*, engine: Engine, images: ImageService, project
         row = session.get(Project, project_id)
         assert row is not None
         push_revision(row, "Before adding missing examples", "edit")
+        if row.revisions:
+            # Undoing this takes the new images out again (see writer.undo).
+            row.revisions = [{**row.revisions[0], "added_slots": [s.slot_id for s in added]}, *row.revisions[1:]]
         row.markdown = markdown
         plan = dict(row.plan or {})
         plan["image_slots"] = [s.model_dump() for s in new_slots]

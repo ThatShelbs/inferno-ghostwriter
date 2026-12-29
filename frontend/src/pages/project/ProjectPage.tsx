@@ -1,14 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { Dices, Eye, FileDown, PencilLine, Pin, RefreshCw, Save } from 'lucide-react'
-import { useRef, useState, type ReactNode } from 'react'
+import { Dices, Eye, FileDown, PencilLine, Pin, Redo2, RefreshCw, Save, Undo2, X } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 
 import { errorText } from '../../api/client'
 import { keys, useABTestMutations, usePersonas, useProject, useProjectMutations } from '../../api/hooks'
 import type { JobOut, ProjectOut } from '../../api/types.gen'
-import { useJob, type Critique, type JobState } from '../../api/useJob'
-import { Article } from '../../components/Article'
+import { isStopped, useJob, type Critique, type JobState } from '../../api/useJob'
+import { EditableArticle } from '../../components/EditableArticle'
 import { SectionActions, SectionToolbar, type SectionAction, type SectionRun } from '../../components/SectionToolbar'
+import { StopButton } from '../../components/StopButton'
 import { Tabs, type TabItem } from '../../components/tabs'
 import { useToast } from '../../components/useToast'
 import { panelDomId, tabDomId } from '../../lib/tabs'
@@ -32,6 +33,7 @@ import { ReferenceLink, ReferencesCard } from './ReferencesCard'
 import { SeriesCard } from './SeriesCard'
 import { SourcesCard } from './SourcesCard'
 import { useReferenceActions } from './useReferenceActions'
+import { useUndoRedo } from './useUndoRedo'
 import { PostSettingsDialog } from './PostSettingsDialog'
 import { BriefCard, HistoryCard, ReviseCard } from './RevisePanel'
 import { PublishedSyncDialog } from './PublishedSyncDialog'
@@ -42,7 +44,6 @@ const MODE_TABS: TabItem<'preview' | 'markdown'>[] = [
   { id: 'markdown', label: 'Edit Markdown', icon: <PencilLine className="size-4" aria-hidden /> },
 ]
 
-const REFERENCE_JOBS = ['enrich_post', 'redraw_reference']
 const FAILED_TITLE: Record<string, string> = {
   tweak_post: 'Could not apply your feedback',
   humanize_post: 'Could not humanize the post',
@@ -50,6 +51,35 @@ const FAILED_TITLE: Record<string, string> = {
   redraw_reference: 'Could not redraw that reference',
   add_image: 'Could not add the image',
   interview: 'Could not write the interview questions',
+  chart_data: 'Could not switch the charts',
+  add_reference_url: 'Could not add that link',
+  run_experiment: 'Could not run the experiment',
+  sync_published: 'Could not bring the published version back',
+  series_next: 'Could not plan the next part',
+}
+/** What a banner says while a job other than a full generation changes the post. */
+const RUNNING_TITLE: Record<string, string> = {
+  tweak_post: 'Applying your feedback…',
+  humanize_post: 'Humanizing the whole post…',
+  enrich_post: 'Finding references…',
+  redraw_reference: 'Finding a new reference…',
+  add_reference_url: 'Adding your link…',
+  add_image: 'Adding an image…',
+  interview: 'Thinking of a few questions for you…',
+  ab_decide: 'Making your pick the post…',
+  chart_data: 'Switching the charts…',
+  run_experiment: 'Running the experiment…',
+  sync_published: 'Bringing the published version back…',
+  series_next: 'Planning this part…',
+}
+const PROGRESS_LABEL: Record<string, string> = {
+  tweak_post: 'Feedback progress',
+  humanize_post: 'Humanize progress',
+  add_image: 'Image progress',
+  interview: 'Interview progress',
+  ab_decide: 'A/B decision progress',
+  enrich_post: 'References progress',
+  redraw_reference: 'References progress',
 }
 
 const SCORE_LABELS: [keyof Critique, string][] = [
@@ -261,7 +291,7 @@ interface EditorProps {
   project: ProjectOut
   /** Shown above the post, e.g. tweak progress or what the last tweak changed. */
   banner?: ReactNode
-  /** A tweak is running: the post stays visible but cannot be changed. */
+  /** A job is changing the post: it stays visible but cannot be changed. */
   busy: boolean
   onRegenerate: () => void
   /** Write the post twice and compare them blind (A/B Test Mode). */
@@ -271,6 +301,7 @@ interface EditorProps {
 }
 
 function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings, onTweakStarted }: EditorProps) {
+  const qc = useQueryClient()
   const { update, rewrite, addImage } = useProjectMutations(project.id)
   const referenceActions = useReferenceActions(project.id, { busy, onJobStarted: onTweakStarted })
   const [mode, setMode] = useState<'preview' | 'markdown'>('preview')
@@ -282,9 +313,28 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
   const textarea = useRef<HTMLTextAreaElement>(null)
   const preview = useRef<HTMLDivElement>(null)
   const dirty = text !== project.markdown
+  // Text is being edited right in the preview.
+  const [editing, setEditing] = useState(false)
   const toast = useToast()
+  const history = useUndoRedo(project, { blocked: busy || dirty || editing, hotkeys: !editing })
+  const stopRewrite = useRef<AbortController | null>(null)
+
+  // Unsaved Markdown: ask before the tab is closed or reloaded.
+  useEffect(() => {
+    if (!dirty) return
+    const onLeave = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', onLeave)
+    return () => window.removeEventListener('beforeunload', onLeave)
+  }, [dirty])
 
   const save = () => update.mutate({ markdown: text }, { onSuccess: () => toast.success('Saved your edits.') })
+  const discard = () => {
+    if (confirm('Drop your unsaved edits?')) setText(project.markdown)
+  }
+  const saveInPlace = async (markdown: string) => {
+    await update.mutateAsync({ markdown })
+    toast.success('Saved your edits.')
+  }
   // Ctrl/Cmd+S saves while editing Markdown; elsewhere it falls through to the browser.
   useHotkey(
     'mod+s',
@@ -324,9 +374,18 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
   /** Regenerate one highlighted section; `source` is the exact slice of the post's Markdown. */
   const regenerate = (source: string, { action, instruction }: SectionRun) => {
     setPendingAction(action)
+    const stop = new AbortController()
+    stopRewrite.current = stop
     rewrite.mutate(
-      { selection: source, action, instruction },
+      { selection: source, action, instruction, signal: stop.signal },
       {
+        onError: () => {
+          if (!stop.signal.aborted) return
+          rewrite.reset() // stopping is not a failure
+          toast.show('Stopped. Your text is as it was.')
+          // It may have been finished in the same moment: show what the server has.
+          void qc.invalidateQueries({ queryKey: keys.project(project.id) })
+        },
         onSuccess: () => {
           setSelection('')
           window.getSelection()?.removeAllRanges()
@@ -342,25 +401,60 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
         {banner}
         <div className="flex flex-wrap items-center justify-between gap-2">
           <Tabs tabs={MODE_TABS} value={mode} onChange={setMode} label="Editor mode" idPrefix="editor" variant="segmented" />
-          <div className="hidden flex-wrap gap-2 lg:flex">
-            {mode === 'markdown' && (
-              <Button size="sm" icon={<Save className="size-4" />} disabled={!dirty || busy} loading={update.isPending} onClick={save} title="Ctrl/Cmd + S">
-                Save
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex" role="group" aria-label="Undo and redo">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Undo2 className="size-4" />}
+                aria-label="Undo"
+                title={dirty ? 'Save or discard your edits first' : history.undoName ? `Undo ${history.undoName} (Ctrl/Cmd + Z)` : 'Nothing to undo yet'}
+                disabled={!history.canUndo}
+                loading={history.undoing}
+                onClick={history.undo}
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Redo2 className="size-4" />}
+                aria-label="Redo"
+                title={history.redoName ? `Redo ${history.redoName} (Ctrl/Cmd + Shift + Z)` : 'Nothing to redo'}
+                disabled={!history.canRedo}
+                loading={history.redoing}
+                onClick={history.redo}
+              />
+            </div>
+            {mode === 'markdown' && dirty && (
+              <Button size="sm" variant="ghost" icon={<X className="size-4" />} onClick={discard} disabled={update.isPending} title="Go back to the saved text">
+                Discard
               </Button>
             )}
-            <Button size="sm" variant="flame" icon={<FileDown className="size-4" />} onClick={() => setExportOpen(true)} disabled={dirty}>
-              Export
-            </Button>
+            <div className="hidden gap-2 lg:flex">
+              {mode === 'markdown' && (
+                <Button size="sm" icon={<Save className="size-4" />} disabled={!dirty || busy} loading={update.isPending} onClick={save} title="Ctrl/Cmd + S">
+                  Save
+                </Button>
+              )}
+              <Button size="sm" variant="flame" icon={<FileDown className="size-4" />} onClick={() => setExportOpen(true)} disabled={dirty}>
+                Export
+              </Button>
+            </div>
           </div>
         </div>
 
         <div role="tabpanel" id={panelDomId('editor', mode)} aria-labelledby={tabDomId('editor', mode)}>
           {mode === 'preview' ? (
             <Card padded={false} className="relative p-6 sm:p-10">
+              <p className="mb-6 font-sans text-xs text-muted">
+                {busy ? 'You can edit the text again when this is done.' : 'Click any text to edit it. Highlight a passage to rewrite, expand or humanize it.'}
+              </p>
               <div ref={preview}>
-                <Article
+                <EditableArticle
                   markdown={project.markdown}
                   images={project.images}
+                  disabled={busy || rewrite.isPending || addImage.isPending}
+                  onSave={saveInPlace}
+                  onEditing={setEditing}
                   renderImage={(_slot, image) => (image ? <ImageCard key={image.id} projectId={project.id} image={image} images={project.images} /> : null)}
                   renderLink={(href, children) => {
                     const reference = referenceForHref(project.references, href)
@@ -372,14 +466,17 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
                   }}
                 />
               </div>
-              <SectionToolbar
-                container={preview}
-                markdown={project.markdown}
-                pending={pendingAction}
-                disabled={busy || addImage.isPending}
-                onRun={regenerate}
-                onAddImage={addImageAt}
-              />
+              {!editing && (
+                <SectionToolbar
+                  container={preview}
+                  markdown={project.markdown}
+                  pending={pendingAction}
+                  disabled={busy || addImage.isPending}
+                  onRun={regenerate}
+                  onStop={() => stopRewrite.current?.abort()}
+                  onAddImage={addImageAt}
+                />
+              )}
             </Card>
           ) : (
             <Card padded={false} className="space-y-2 p-3">
@@ -404,6 +501,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
                       pending={pendingAction}
                       disabled={busy || addImage.isPending}
                       onRun={(run) => regenerate(selection, run)}
+                      onStop={() => stopRewrite.current?.abort()}
                       onAddImage={() => addImageAt(selection)}
                     />
                   )}
@@ -412,7 +510,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
             </Card>
           )}
         </div>
-        {update.error && <Notice tone="error">{errorText(update.error)}</Notice>}
+        {update.error && !editing && <Notice tone="error">{errorText(update.error)}</Notice>}
         {rewrite.error && <Notice tone="error">{errorText(rewrite.error)}</Notice>}
         {addImage.error && <Notice tone="error">{errorText(addImage.error)}</Notice>}
       </div>
@@ -445,7 +543,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
           <BrandKitCard project={project} disabled={busy} />
         </RailGroup>
         <RailGroup id="quality" title="Quality checks" hint="Authenticity, voice fidelity, persona learning">
-          <AuthenticityPanel project={project} busy={busy} dirty={dirty} onStarted={onTweakStarted} />
+          <AuthenticityPanel project={project} busy={busy} dirty={dirty || editing} onStarted={onTweakStarted} />
           <FidelityPanel project={project} />
           <EvolutionCard project={project} />
         </RailGroup>
@@ -520,11 +618,8 @@ export function ProjectPage() {
   const abDeciding = running && jobKind === 'ab_decide'
   const abTest = project.ab_test
   const abOpen = !!abTest && ['voting', 'error', 'generating', 'deciding'].includes(abTest.status)
-  const tweaking = running && jobKind === 'tweak_post'
-  const humanizing = running && jobKind === 'humanize_post'
-  const referencing = running && REFERENCE_JOBS.includes(jobKind)
-  const addingImage = running && jobKind === 'add_image'
-  const interviewing = running && jobKind === 'interview'
+  // Everything else that changes the post works under a banner, with a Stop button.
+  const working = running && !generating && !abWriting
   const follow = (j: JobOut) => {
     setFinished(null)
     setParams({ job: j.id, kind: j.kind }, { replace: true })
@@ -532,16 +627,34 @@ export function ProjectPage() {
   const regenerate = () => generate.mutate(undefined, { onSuccess: follow })
   const runABTest = () => startAB.mutate(undefined, { onSuccess: follow })
   const askQuestions = () => interview.mutate(undefined, { onSuccess: follow })
-  const failed = finished?.state.status === 'failed' ? finished : null
+  const stopped = finished && isStopped(finished.state) ? finished : null
+  const failed = finished?.state.status === 'failed' && !stopped ? finished : null
 
   let banner: ReactNode = null
-  if (abDeciding) {
+  if (working) {
     banner = (
       <Card className="space-y-2">
-        <p className="text-sm font-semibold">Making your pick the post…</p>
-        <ProgressBar value={job.progress} label="A/B decision progress" />
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold">{RUNNING_TITLE[jobKind] ?? 'Working on your post…'}</p>
+          {jobId && <StopButton key={jobId} jobId={jobId} title="Stop this. Your post stays as it is." />}
+        </div>
+        <ProgressBar value={job.progress} label={PROGRESS_LABEL[jobKind] ?? 'Progress'} />
         <p className="text-xs text-muted">{job.message || 'Starting'}</p>
       </Card>
+    )
+  } else if (stopped) {
+    const left = project.images.filter((i) => i.status === 'error' && i.error?.startsWith('Stopped before')).length
+    banner = (
+      <Notice title="Stopped">
+        {stopped.kind === 'generate_post' && left > 0
+          ? `The text is finished; ${left} image${left === 1 ? ' is' : 's are'} still to draw (use Redraw on ${left === 1 ? 'it' : 'each'}).`
+          : stopped.kind === 'generate_post'
+            ? project.markdown
+              ? 'Your post is whole and ready to edit.'
+              : 'Nothing was written yet. Start again whenever you like.'
+            : 'Anything it had already finished was kept.'}{' '}
+        {project.revisions.length > 0 && 'Undo steps back through the changes to your post.'}
+      </Notice>
     )
   } else if (finished?.kind === 'ab_decide' && finished.state.status === 'succeeded' && finished.state.result?.notes_error) {
     banner = (
@@ -549,44 +662,14 @@ export function ProjectPage() {
         {String(finished.state.result.notes_error)} Try it again with “Tweak with feedback”.
       </Notice>
     )
-  } else if (interviewing) {
-    banner = (
-      <Card className="space-y-2">
-        <p className="text-sm font-semibold">Thinking of a few questions for you…</p>
-        <ProgressBar value={job.progress} label="Interview progress" />
-      </Card>
-    )
   } else if (finished?.kind === 'interview' && finished.state.status === 'succeeded' && project.markdown) {
     banner = (
       <Notice tone="success" title="Your questions are ready">
         Open “Edit brief &amp; settings” to answer them, then regenerate the post.
       </Notice>
     )
-  } else if (humanizing) {
-    banner = (
-      <Card className="space-y-2">
-        <p className="text-sm font-semibold">Humanizing the whole post…</p>
-        <ProgressBar value={job.progress} label="Humanize progress" />
-        <p className="text-xs text-muted">{job.message || 'Starting'}. Your post stays as it is until the best version is ready.</p>
-      </Card>
-    )
   } else if (finished?.kind === 'humanize_post' && finished.state.status === 'succeeded') {
     banner = <HumanizeResult result={finished.state.result ?? {}} />
-  } else if (tweaking || referencing || addingImage) {
-    const what = tweaking
-      ? 'Applying your feedback…'
-      : addingImage
-        ? 'Adding an image…'
-        : jobKind === 'enrich_post'
-          ? 'Finding references…'
-          : 'Finding a new reference…'
-    banner = (
-      <Card className="space-y-2">
-        <p className="text-sm font-semibold">{what}</p>
-        <ProgressBar value={job.progress} label={tweaking ? 'Feedback progress' : addingImage ? 'Image progress' : 'References progress'} />
-        <p className="text-xs text-muted">{job.message || 'Starting'}</p>
-      </Card>
-    )
   } else if (finished?.kind === 'enrich_post' && finished.state.status === 'succeeded') {
     const added = Number(finished.state.result?.added ?? 0)
     banner = (
@@ -664,14 +747,14 @@ export function ProjectPage() {
         </div>
       )}
       {generating ? (
-        <GenerationView job={job} projectId={id} />
+        <GenerationView job={job} projectId={id} jobId={jobId} />
       ) : abWriting ? (
-        <ABGenerationView job={job} />
+        <ABGenerationView job={job} jobId={jobId} />
       ) : abDeciding && !project.markdown ? (
         banner
       ) : abOpen && abTest && !abDeciding ? (
         <ABCompare projectId={project.id} testId={abTest.id} onStarted={follow} />
-      ) : interviewing && !project.markdown ? (
+      ) : working && !project.markdown ? (
         banner
       ) : !project.markdown && (project.interview ?? []).length > 0 && project.status !== 'generating' ? (
         <InterviewCard key={(project.interview ?? []).map((q) => q.question).join('|')} project={project} onStarted={follow} />
@@ -684,7 +767,7 @@ export function ProjectPage() {
               {banner}
             </>
           }
-          busy={tweaking || humanizing || referencing || addingImage || abDeciding || interviewing}
+          busy={working}
           onRegenerate={regenerate}
           onABTest={runABTest}
           onOpenSettings={() => setSettingsOpen(true)}
@@ -692,6 +775,7 @@ export function ProjectPage() {
         />
       ) : (
         <Card className="space-y-4">
+          {stopped && banner}
           {project.series && (
             <p className="text-sm">
               A planned part of{' '}

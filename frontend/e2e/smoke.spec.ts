@@ -225,6 +225,34 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await page.getByRole('button', { name: 'Undo last change' }).click()
   await expect(page.getByText(sentence)).toBeVisible()
 
+  // Click into the text and type: no Markdown mode needed. Undo and redo step through it; a click elsewhere saves
+  await page.getByText(sentence).click({ position: { x: 4, y: 12 } })
+  const editor = page.getByRole('textbox', { name: 'Post text' })
+  await expect(editor).toBeFocused()
+  await page.keyboard.press('Home')
+  await page.keyboard.type('Typed right here. ')
+  await page.getByRole('heading', { name: 'History' }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(page.getByText(`Typed right here. ${sentence}`)).toBeVisible()
+  const undo = page.getByRole('group', { name: 'Undo and redo' }).getByRole('button', { name: 'Undo' })
+  const redo = page.getByRole('group', { name: 'Undo and redo' }).getByRole('button', { name: 'Redo' })
+  await undo.click()
+  await expect(page.getByText('Typed right here.')).toHaveCount(0)
+  await redo.click()
+  await expect(page.getByText('Typed right here.')).toBeVisible()
+  await undo.click()
+  await expect(page.getByText('Typed right here.')).toHaveCount(0)
+
+  // Stop a regeneration: the post is back as it was, and so are its images
+  page.once('dialog', (dialog) => void dialog.accept()) // Regenerate?
+  await page.getByRole('button', { name: 'Regenerate post' }).click()
+  await expect(page.getByRole('heading', { name: 'Writing your post' })).toBeVisible()
+  page.once('dialog', (dialog) => void dialog.accept()) // Stop writing?
+  await page.getByRole('button', { name: 'Stop', exact: true }).click()
+  await expect(page.getByText('Your post is whole and ready to edit.')).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByText(sentence)).toBeVisible()
+  await expect(postImages(page)).toHaveCount(4)
+
   // Highlight the same sentence and add an image there: it lands after the paragraph, then one undo takes it out
   await highlight()
   await page.getByRole('button', { name: 'Add image' }).click()

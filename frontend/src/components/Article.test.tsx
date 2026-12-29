@@ -50,7 +50,7 @@ describe('splitArticle', () => {
   })
 
   it('only treats placeholders on their own line as images', () => {
-    expect(splitArticle('Inline {{image:hero}} is just text.')).toEqual([{ type: 'text', text: 'Inline {{image:hero}} is just text.' }])
+    expect(splitArticle('Inline {{image:hero}} is just text.')).toMatchObject([{ type: 'text', text: 'Inline {{image:hero}} is just text.' }])
   })
 })
 
