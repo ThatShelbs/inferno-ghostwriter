@@ -6,8 +6,10 @@ import ast
 import re
 from pathlib import Path
 
+import pytest
+
 import inferno_ghostwriter
-from inferno_ghostwriter.prompts import raw
+from inferno_ghostwriter.prompts import raw, render
 
 SRC = Path(inferno_ghostwriter.__file__).parent
 
@@ -36,3 +38,15 @@ def test_every_render_call_supplies_its_templates_placeholders() -> None:
     for name, given, where in calls:
         needed = set(re.findall(r"(?<!\$)\$([A-Za-z_][A-Za-z0-9_]*)", raw(name)))
         assert needed <= given, f"{where}: render({name!r}) is missing {sorted(needed - given)}"
+
+
+def test_templates_do_not_change_under_a_running_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An update on disk must not reach code that is already loaded: templates are read at startup only."""
+
+    def no_reads(*_args: object, **_kwargs: object) -> str:
+        raise AssertionError("a prompt template was read from disk after startup")
+
+    monkeypatch.setattr(Path, "read_text", no_reads)
+    monkeypatch.setattr(Path, "open", no_reads)
+    assert raw("meme_ideas")
+    assert render("meme_system", homage="same cast")

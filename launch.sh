@@ -11,6 +11,7 @@ echo
 # Already running? Just open it.
 if curl -fs "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
   echo "  Inferno Ghostwriter is already running on port ${PORT}. Opening it in your browser."
+  echo "  Just updated the app? Stop the running one first (Ctrl+C in its window), then run ./launch.sh again."
   (command -v open >/dev/null && open "http://127.0.0.1:${PORT}") || (command -v xdg-open >/dev/null && xdg-open "http://127.0.0.1:${PORT}") || true
   exit 0
 fi

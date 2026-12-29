@@ -149,6 +149,7 @@ Run `uv run --project backend inferno-ghostwriter doctor` first. It checks the i
 | --- | --- |
 | `uv` is not recognised right after installing it | Open a new terminal. `launch.bat` and `scripts\*.bat` also look in the usual install folders. |
 | Imports fail or `uv sync` fails with "path too long" (Windows) | Deep folders exceed Windows' 260-character limit. The scripts move the environment to `%USERPROFILE%.venvs\inferno-ghostwriter` automatically; for manual commands set `UV_PROJECT_ENVIRONMENT` to a short path. Doctor reports "Windows path length". |
+| Something fails right after `git pull` | The app that was already running still has the old code. Close its window and run the launcher again. |
 | "Something is already running on port 8732" | Close the other Inferno Ghostwriter window, or set `INFERNO_GHOSTWRITER_PORT`. |
 | The page says "the web app has not been built" or looks stale | Run `launch.bat` (it rebuilds when sources changed) or `npm run build` in `frontend/`. |
 | `npm ci` errors or the build fails | Check `node --version` is 22 or newer. |

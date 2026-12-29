@@ -20,6 +20,7 @@ rem --- Already running? Just open it. ---------------------------------------
 netstat -ano | findstr /r /c:":%PORT% .*LISTENING" >nul 2>&1
 if not errorlevel 1 (
   echo   Something is already running on port %PORT%. Opening it in your browser.
+  echo   Just updated the app? Close its other window first, then run launch.bat again.
   echo   If that is not Inferno Ghostwriter, set INFERNO_GHOSTWRITER_PORT to another port and try again.
   start "" "http://127.0.0.1:%PORT%"
   goto :eof
