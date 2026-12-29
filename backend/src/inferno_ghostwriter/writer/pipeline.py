@@ -613,7 +613,7 @@ async def write_post(
     # 4. Humanize: rewrite only what the detector models, the twin test and texture flag; keep the better version.
     checked: dict[str, Any] | None = None
 
-    async def humanize_round(round_number: int) -> None:
+    async def humanize_round(round_number: int, _count: int) -> None:
         await reporter.progress(0.6 + 0.03 * round_number, "Humanizing the passages that read as machine-written")
 
     try:

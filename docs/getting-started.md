@@ -130,7 +130,7 @@ When the post finishes you get an editor with the finished post, its images and 
 - **Tweak with feedback.** Type what to change, in your own words. Only that changes.
 - **Highlight any sentence.** A small toolbar appears: rewrite, compact, expand, add a source or a quote.
 - **Images.** Each image can be **Edited** (describe the change), **Redrawn** for a new take, or **Replaced** with your own.
-- **Reads-as-human score.** Shows how human the post reads, and one-click **Humanize** for the passages a detector would flag.
+- **Reads-as-human score.** Shows how human the post reads, and one-click **Humanize** for a passage a detector would flag, or **Humanize all** for every one of them.
 - **A/B test.** Write a second version and compare them without knowing which is which.
 - **Undo.** The last ten versions are kept.
 

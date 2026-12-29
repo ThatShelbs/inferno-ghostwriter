@@ -17,8 +17,12 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 - **Clearer errors when a structured answer is unusable.** With an API connection, an answer that never matched its format is discarded and asked for once more, and one that was cut short or declined says so instead of showing a JSON error.
 - **Template diagrams and slide layouts work on a Claude subscription.** Their answer formats were refused by Claude Code (a keyword it does not know) or too long for a Windows command line, so those pictures could not be designed over that connection.
 
+- **Humanize succeeds far more often.** A rewrite that is turned down is now tried again, up to three times, told what was wrong with the last one. The check itself is fairer: a passage is scored inside the post instead of alone (a rewrite in short sentences used to lose automatically), a tiny difference is a tie, and a close call goes to one blind side-by-side comparison. It also makes sure no link, image, code block or quote is lost. While a post is written, one bad edit no longer throws away the good ones.
+- **Flagged sentences with bold text, code or links can be humanized.** They used to show *Already changed*.
+
 ### Added
 
+- **Humanize all.** One button on the *Reads as human* card rewrites every flagged passage on a copy, checks each rewrite on its own, retries the ones that fail, and saves only the best-scoring version as a single change you can undo. It lists what changed and what it left alone. See `docs/ai-detection.md`.
 - **ChatGPT can paint your diagrams.** Pick *ChatGPT: painted picture* under *Who makes it* and a diagram is painted as an infographic with the same parts and words. The spelling is checked, fixed once, and code draws the diagram if it is still wrong. *Compare models* puts the painted and drawn versions side by side, and *Edit* can paint a change too. Diagrams with numbers, charts and screens stay drawn by code.
 - **Who makes it is easier to read.** Choices now say what you get (*precise drawing* or *painted picture*), and painting is greyed out with the reason where it is not possible instead of going missing.
 - **Download the article as PDF, Word or HTML.** The export dialog now starts with three one-click files that work whatever the platform: a PDF with page numbers, bookmarks and links, a Word document (which Google Docs opens) and a self-contained web page. The platform copy-and-paste options and bundles are unchanged. See `docs/exporting.md#one-file-pdf-word-or-html`.

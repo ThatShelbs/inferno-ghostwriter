@@ -3,19 +3,33 @@
 from __future__ import annotations
 
 import asyncio
+import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 from inferno_ghostwriter.authenticity import AuthorProfile, analyze, blend
+from inferno_ghostwriter.authenticity.compare import Trial, compare_edits, damage
 from inferno_ghostwriter.authenticity.detector_worker import ai_label_index, assign_tokens, join_spans
-from inferno_ghostwriter.authenticity.local_detector import FakeDetector, author_range, detector_report, model_score, status
+from inferno_ghostwriter.authenticity.light_detector import light_result
+from inferno_ghostwriter.authenticity.local_detector import (
+    FakeDetector,
+    author_range,
+    detector_input,
+    detector_report,
+    model_score,
+    status,
+)
+from inferno_ghostwriter.authenticity.locate import find_source
 from inferno_ghostwriter.authenticity.passages import anchor_passages, author_passages, section_anchors, split_paragraphs, tagged
 from inferno_ghostwriter.authenticity.texture import author_texture, measure_texture, monotone_runs, texture_report
 from inferno_ghostwriter.authenticity.twin import Pair, TwinVerdict, TwinVerdicts, build_pairs, pair_score, score_pairs
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import DEMO_HUMANIZE, FakeLLM
 from inferno_ghostwriter.prompts import raw
-from inferno_ghostwriter.writer.humanize import humanize_post, targets
+from inferno_ghostwriter.writer.humanize import MAX_TRIES, Humanized, humanize, humanize_post, targets
 from inferno_ghostwriter.writer.pipeline import author_material_check, format_author_material
+from inferno_ghostwriter.writer.schemas import TextEdit
 
 AUTHOR_POST = """# Pie Charts Are Lame
 
@@ -228,32 +242,196 @@ def test_the_claude_judge_is_reused_only_for_a_near_identical_post(tmp_path: Pat
     assert llm.tasks() == ["ai detection"]
 
 
-def test_humanize_rewrites_targets_and_keeps_the_better_version(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path, demo=True, _env_file=None)  # type: ignore[call-arg]
-    profile = AuthorProfile(
-        texts=[AUTHOR_POST], passages=author_passages([("Pie", AUTHOR_POST)]), texture=author_texture([AUTHOR_POST] * 6)
+def own_profile() -> AuthorProfile:
+    return AuthorProfile(texts=[AUTHOR_POST], passages=author_passages([("Pie", AUTHOR_POST)]), texture=author_texture([AUTHOR_POST] * 6))
+
+
+def run_humanize(llm: FakeLLM, tmp_path: Path, markdown: str = DRAFT, **kwargs: Any) -> Humanized:
+    settings = Settings(data_dir=tmp_path, _env_file=None)  # type: ignore[call-arg]
+    options: dict[str, Any] = {"rounds": 3, "finish": lambda t: t, **kwargs}
+    return asyncio.run(
+        humanize(llm=llm, settings=settings, system=[], markdown=markdown, voice_profile="", profile=own_profile(), **options)
     )
+
+
+class Scripted(FakeLLM):
+    """Rewrites each target with ``rewrite(text, call number)`` and answers the blind comparison with ``pick``."""
+
+    def __init__(self, rewrite: Callable[[str, int], str], pick: str = "same") -> None:
+        super().__init__()
+        self.rewrite, self.pick, self.rounds = rewrite, pick, 0
+
+    async def structured(self, **kwargs: Any) -> Any:
+        result = await super().structured(**kwargs)
+        if kwargs["schema"].__name__ == "PostEdits":
+            self.rounds += 1
+            found = re.findall(r"<target number=\"\d+\">\n(.*?)\n</target>", kwargs["prompt"], flags=re.S)
+            result.edits = [TextEdit(find=t, replace=self.rewrite(t, self.rounds)) for t in found]
+        if kwargs["schema"].__name__ == "CloserVerdicts" and self.pick != "same":
+            # Find which side is the rewrite: it is the one that is not in the draft.
+            blocks = re.findall(r"<A>\n(.*?)\n</A>", kwargs["prompt"], flags=re.S)
+            for verdict, a in zip(result.verdicts, blocks, strict=True):
+                original_is_a = a in DRAFT
+                verdict.closer = "A" if original_is_a == (self.pick == "original") else "B"
+                verdict.reason = "tries too hard"
+        return result
+
+
+def test_targets_are_whole_paragraphs_with_every_reason_and_never_structure() -> None:
+    post = "# T\n\nOne **bold** claim here. Two `code` words.\n\n- first item\n- second item\n\n> A quoted line.\n\n```\nprint(1)\n```\n"
+    flagged = [
+        {"quote": "One bold claim here.", "reason": "flat", "source": "scan"},
+        {"quote": "Two code words.", "reason": "even", "source": "detector"},
+        {"quote": "second item", "reason": "generic", "source": "texture"},
+        {"quote": "A quoted line.", "reason": "x", "source": "scan"},
+        {"quote": "print(1)", "reason": "x", "source": "scan"},
+        {"quote": "not in the post", "reason": "x", "source": "scan"},
+    ]
+    found = targets(flagged, post)
+    assert [t.text for t in found] == ["One **bold** claim here. Two `code` words.", "second item"]
+    assert len(found[0].whys) == 2
+    assert [t.text for t in targets(flagged, post, limit=1)] == ["One **bold** claim here. Two `code` words."]
+
+
+def test_quotes_are_found_through_bold_code_and_links() -> None:
+    post = "Start. **Use `pandas` for [the docs](https://x.dev/a_b)** today. End\nof it."
+    for quote, source in (
+        ("Use pandas for the docs today.", "**Use `pandas` for [the docs](https://x.dev/a_b)** today."),
+        ("Use pandas for the docs", "Use `pandas` for [the docs](https://x.dev/a_b)"),
+        ("End of it.", "End\nof it."),
+        ("Start.", "Start."),
+    ):
+        span = find_source(post, quote)
+        assert span is not None and post[span[0] : span[1]] == source
+    assert find_source(post, "nowhere") is None and find_source(post, "  ") is None
+
+
+def test_the_report_quotes_the_posts_own_markdown(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path, _env_file=None)  # type: ignore[call-arg]
+    post = DRAFT + "\n\nLet's **delve** into the `tapestry` of [charts](https://example.com/charts).\n"
+    found = asyncio.run(
+        analyze(llm=FakeLLM(), settings=settings, markdown=post, voice_profile="", profile=own_profile(), detector=None, use_judge=False)
+    )
+    assert any("**delve**" in f["quote"] for f in found["flagged"])
+    assert all(f["quote"] in post for f in found["flagged"])
+
+
+def test_damage_catches_what_a_rewrite_must_not_break() -> None:
+    link = "See [the docs](https://a.dev) for more."
+    assert damage(link, "Read [the docs](https://a.dev), seriously.") == ""
+    assert "link" in damage(link, "Read the docs, seriously.")
+    assert "link" in damage(link, link + " And [this](https://made.up).")
+    assert "image" in damage("Text.\n\n{{image:img1}}", "Text again.")
+    assert "code" in damage("Text.\n```\na = 1\n```", "Text.\n```\na = 2\n```")
+    assert "quote" in damage('She said "data is a team sport" once.', 'She said "data is a sport" once.', ["data is a team sport"])
+    assert damage("Some words here.", "  ") and "grew" in damage("Some words here.", "word " * 80)
+
+
+def compare(before: str, after: str, llm: FakeLLM, tmp_path: Path, **kwargs: Any) -> Any:
+    settings = Settings(data_dir=tmp_path, _env_file=None)  # type: ignore[call-arg]
+    [verdict] = asyncio.run(
+        compare_edits(
+            [Trial(before, after)],
+            llm=llm,
+            settings=settings,
+            profile=own_profile(),
+            before_post=DRAFT,
+            after_post=DRAFT.replace(before, after),
+            **kwargs,
+        )
+    )
+    return verdict
+
+
+def test_a_rewrite_split_into_more_sentences_is_not_turned_down_for_it(tmp_path: Path) -> None:
+    """The light check scores nothing under six sentences. That used to count as a perfect score for the original, so a
+    rewrite with six short sentences always lost."""
+    before = next(p for p in DRAFT.split("\n\n") if p.startswith("Bar charts provide"))
+    after = "I sort my bars. Always. In 2019 I didn't, and Dana from finance noticed. She asked which was bigger. I froze! Sort them."
+    assert light_result(detector_input(before).sentences)["score"] is None
+    assert light_result(detector_input(after).sentences)["score"] is not None
+    assert compare(before, after, FakeLLM(), tmp_path).ok
+
+
+def test_only_close_calls_are_asked_and_stock_phrasing_never_passes(tmp_path: Path) -> None:
+    before = next(p for p in DRAFT.split("\n\n") if p.startswith("Bar charts provide"))
+    tells = compare(before, "Let's delve into bar charts, which help readers see the ranking at a glance and more.", FakeLLM(), tmp_path)
+    assert not tells.ok and "delve" in tells.reason
+    # The same words in another order: a tie for the detectors, so the blind reader decides.
+    close = before.replace("significantly", "a lot")
+    assert compare(before, close, Scripted(lambda t, _: t, pick="rewrite"), tmp_path).ok
+    lost = compare(before, close, Scripted(lambda t, _: t, pick="original"), tmp_path)
+    assert not lost.ok and lost.reason == "tries too hard"
+    # A trained model that clearly reads the rewrite as machine-made is not overruled, and nobody is asked.
+    llm = FakeLLM()
+    generic = "Charts are important for many teams, and they are used widely in the business world today for many reasons."
+    specific = "I broke Tableau in 2019."
+    settings = Settings(data_dir=tmp_path, _env_file=None)  # type: ignore[call-arg]
+    [verdict] = asyncio.run(
+        compare_edits(
+            [Trial(specific, generic)],
+            llm=llm,
+            settings=settings,
+            profile=own_profile(),
+            before_post=DRAFT + "\n" + specific,
+            after_post=DRAFT + "\n" + generic,
+            detector=FakeDetector(),
+        )
+    )
+    assert not verdict.ok and "machine-made" in verdict.reason and llm.tasks() == []
+
+
+def test_one_bad_edit_does_not_cost_the_good_ones(tmp_path: Path) -> None:
+    aside = " I learned that the hard way in 2019, in front of Dana."
+
+    def rewrite(text: str, _: int) -> str:
+        return "Let's delve into it, because it is a game-changer for all of us." if text.startswith("Data vis") else text + aside
+
+    result = run_humanize(Scripted(rewrite), tmp_path, rounds=1)
+    assert aside in result.markdown and "delve" not in result.markdown
+    assert result.report["score"] >= result.before["score"]
+    assert any(item["quote"].startswith("Data vis") and "delve" in item["reason"] for item in result.left)
+    assert all(change["after"].endswith(aside) for change in result.changes)
+
+
+def test_a_turned_down_passage_is_tried_again_and_told_why(tmp_path: Path) -> None:
+    def rewrite(text: str, call: int) -> str:
+        return "Let's delve into it, because it is a game-changer for all of us." if call == 1 else text + " In 2019 I got it wrong."
+
+    llm = Scripted(rewrite)
+    result = run_humanize(llm, tmp_path)
+    prompts = [c["prompt"] for c in llm.calls if c["task"] == "humanize"]
+    assert "<last_try" not in prompts[0] and "<last_try" in prompts[1] and "delve" in prompts[1]
+    assert "In 2019 I got it wrong." in result.markdown and "delve" not in result.markdown
+
+
+def test_nothing_changes_when_no_rewrite_is_better_and_tries_are_bounded(tmp_path: Path) -> None:
+    llm = Scripted(lambda t, _: "")
+    result = run_humanize(llm, tmp_path, rounds=9)
+    assert result.markdown == DRAFT and result.changes == [] and result.left
+    assert llm.tasks().count("humanize") == MAX_TRIES
+
+
+def test_the_score_never_ends_lower(tmp_path: Path) -> None:
+    flat = "Charts are used by many teams across the business to share results with readers."
+    result = run_humanize(Scripted(lambda t, _: " ".join([flat] * 2), pick="rewrite"), tmp_path)
+    assert result.report["score"] >= result.before["score"]
+
+
+def test_the_writing_step_stops_early_and_can_be_off(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path, demo=True, _env_file=None)  # type: ignore[call-arg]
     llm = FakeLLM()
     text, checked = asyncio.run(
-        humanize_post(llm=llm, settings=settings, system=[], markdown=DRAFT, voice_profile="", profile=profile, finish=lambda t: t)
+        humanize_post(llm=llm, settings=settings, system=[], markdown=DRAFT, voice_profile="", profile=own_profile(), finish=lambda t: t)
     )
-    assert checked is not None
-    assert llm.tasks().count("humanize") <= settings.humanize_rounds
-    if llm.tasks().count("humanize"):
-        humanize_call = next(c for c in llm.calls if c["task"] == "humanize")
-        assert "<targets>" in humanize_call["prompt"] and "<author_paragraph" in humanize_call["prompt"]
-        assert DEMO_HUMANIZE in text or text == DRAFT  # a worse candidate is dropped
-    # No rounds: nothing is checked or changed.
+    assert checked is not None and llm.tasks().count("humanize") == settings.humanize_rounds
+    prompt = next(c for c in llm.calls if c["task"] == "humanize")["prompt"]
+    assert "<targets>" in prompt and "<author_paragraph" in prompt and "habits differ" in prompt
+    assert DEMO_HUMANIZE in text or text == DRAFT  # a worse candidate is dropped
     off = Settings(data_dir=tmp_path, humanize_rounds=0, _env_file=None)  # type: ignore[call-arg]
     assert asyncio.run(
-        humanize_post(llm=llm, settings=off, system=[], markdown=DRAFT, voice_profile="", profile=profile, finish=lambda t: t)
+        humanize_post(llm=llm, settings=off, system=[], markdown=DRAFT, voice_profile="", profile=own_profile(), finish=lambda t: t)
     ) == (DRAFT, None)
-    assert (
-        targets({"flagged": [{"quote": "a", "reason": "r", "source": "scan"}, {"quote": "b", "reason": "r", "source": "detector"}]})[0][
-            "quote"
-        ]
-        == "b"
-    )
 
 
 def test_the_writer_may_invent_stories_but_not_facts() -> None:

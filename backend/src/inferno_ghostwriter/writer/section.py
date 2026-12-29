@@ -6,12 +6,15 @@ from a web search, so links are real and quotes are attributed to where they wer
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Literal, get_args
 
 from sqlalchemy import Engine
 from sqlmodel import Session, select
 
-from inferno_ghostwriter.authenticity import analyze, author_profile
+from inferno_ghostwriter.authenticity import AuthorProfile, analyze, author_profile
+from inferno_ghostwriter.authenticity.compare import Trial, compare_edits
+from inferno_ghostwriter.authenticity.locate import find_source
 from inferno_ghostwriter.authenticity.passages import anchor_passages, format_anchors
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.db import Persona, Project, ProjectReference, Sample, utcnow
@@ -23,7 +26,6 @@ from inferno_ghostwriter.prompts import raw, render
 from inferno_ghostwriter.voice import current_voice_profile, format_exemplars, select_exemplars
 from inferno_ghostwriter.voice.lessons import format_lessons, record_feedback
 from inferno_ghostwriter.voice.playbook import format_playbook
-from inferno_ghostwriter.writer.humanize import machine_scores
 from inferno_ghostwriter.writer.pipeline import WriterError, measure, split_title, writer_system
 from inferno_ghostwriter.writer.references import PlannedReference, check_edit, links_in, project_references, research_block
 from inferno_ghostwriter.writer.revisions import push_revision
@@ -71,6 +73,7 @@ LABEL: dict[str, str] = {
     "add_quote": "Add quote",
 }
 RESEARCH_ACTIONS = ("add_source", "add_quote")
+HUMANIZE_TRIES = 3
 
 
 async def _research(llm: LLM, settings: Settings, action: str, title: str, selection: str, instruction: str) -> ResearchResult:
@@ -137,6 +140,42 @@ def _record_reference(session: Session, project_id: int, action: str, selection:
     )
 
 
+async def _humanize_until_better(
+    write: Callable[[str], Awaitable[str]],
+    *,
+    llm: LLM,
+    settings: Settings,
+    profile: AuthorProfile,
+    markdown: str,
+    selection: str,
+    keep: Sequence[str],
+) -> str:
+    """Rewrite the passage until a version passes its check; each new try is told what was wrong with the last."""
+    note, reason = "", ""
+    for _ in range(HUMANIZE_TRIES):
+        replacement = await write(note)
+        [verdict] = await compare_edits(
+            [Trial(selection, replacement)],
+            llm=llm,
+            settings=settings,
+            profile=profile,
+            before_post=markdown,
+            after_post=markdown.replace(selection, replacement, 1),
+            keep=keep,
+        )
+        if verdict.ok:
+            return replacement
+        reason = verdict.reason
+        note = (
+            f"\n\nAn earlier rewrite was turned down: {reason}. Take a different approach; do not polish this one:\n"
+            f"<turned_down>\n{replacement}\n</turned_down>"
+        )
+    raise WriterError(
+        f"Tried {HUMANIZE_TRIES} rewrites and kept your original, because none of them read more like you. "
+        f"What was wrong with the last one: {reason}. To steer it yourself, highlight the passage and describe the change you want."
+    )
+
+
 async def rewrite_passage(
     *,
     llm: LLM,
@@ -158,8 +197,11 @@ async def rewrite_passage(
         voice_profile = current_voice_profile(session, project.persona_id)
         samples = list(session.exec(select(Sample).where(Sample.persona_id == project.persona_id)))
         persona = session.get(Persona, project.persona_id)
+        quotes = [r.quote for r in project_references(session, project_id) if r.quote]
     if voice_profile is None:
         raise WriterError("This persona has no voice profile yet.")
+    if selection not in project.markdown and (span := find_source(project.markdown, selection)) is not None:
+        selection = project.markdown[span[0] : span[1]]  # a report's quote, read without its bold, code ticks or links
     if selection not in project.markdown:
         raise WriterError("The selected passage was not found in the post. It may have changed; select it again.")
 
@@ -180,30 +222,35 @@ async def rewrite_passage(
         format_lessons(persona.edit_lessons if persona else None),
         format_playbook(persona.playbook if persona else None),
     )
-    replacement = await write_prose(
-        llm,
-        task="passage rewrite" if action == "custom" else f"passage {action}",
-        system=system,
-        prompt=render(
-            "rewrite",
-            guidance=GUIDANCE[action],
-            instruction=instruction.strip() or "(none)",
-            research=research,
-            markdown=project.markdown,
-            selection=selection,
-        ),
-        effort=settings.effort_critique,
-        max_tokens=16000,
-        source=selection,
-    )
-    replacement = replacement.strip()
-    if not replacement:
-        raise WriterError("Claude returned an empty passage. Try again.")
-    reference = _checked_reference(action, selection, replacement, found) if found is not None else None
+
+    async def write(note: str = "") -> str:
+        text = await write_prose(
+            llm,
+            task="passage rewrite" if action == "custom" else f"passage {action}",
+            system=system,
+            prompt=render(
+                "rewrite",
+                guidance=GUIDANCE[action],
+                instruction=instruction.strip() or "(none)",
+                research=research + note,
+                markdown=project.markdown,
+                selection=selection,
+            ),
+            effort=settings.effort_critique,
+            max_tokens=16000,
+            source=selection,
+        )
+        if not text.strip():
+            raise WriterError("Claude returned an empty passage. Try again.")
+        return text.strip()
+
     if action == "humanize":
-        scores = await machine_scores(llm=llm, settings=settings, profile=profile, passages=[selection, replacement])
-        if scores is not None and scores[1] > scores[0]:
-            raise WriterError("The rewrite read less like you than the original, so nothing changed. Try again for another take.")
+        replacement = await _humanize_until_better(
+            write, llm=llm, settings=settings, profile=profile, markdown=project.markdown, selection=selection, keep=quotes
+        )
+    else:
+        replacement = await write()
+    reference = _checked_reference(action, selection, replacement, found) if found is not None else None
     new_markdown = finish_text(project.markdown.replace(selection, replacement, 1), project.plan)
     if (experiment := load_experiment(project.experiment)) is not None and (
         broken := broken_by(project.markdown, new_markdown, experiment)

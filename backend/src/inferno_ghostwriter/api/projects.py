@@ -101,6 +101,7 @@ from inferno_ghostwriter.writer import (
     Dials,
     WriterError,
     finish_text,
+    humanize_sweep,
     merge_titles,
     push_revision,
     regenerate_titles,
@@ -500,6 +501,23 @@ async def tweak(project_id: int, body: TweakIn, session: SessionDep, services: S
     return JobOut(**job.model_dump())
 
 
+@router.post("/projects/{project_id}/humanize", response_model=JobOut, status_code=202)
+async def humanize_all(project_id: int, session: SessionDep, services: ServicesDep) -> JobOut:
+    """Humanize every flagged passage at once: each rewrite is checked on a copy, and only what reads better is saved."""
+    project = project_or_404(session, project_id)
+    if not project.markdown:
+        raise HTTPException(409, "Generate the post before humanizing it.")
+    _check_no_open_test(session, project_id)
+    _writable_persona(session, project.persona_id)
+    _check_idle(services, project_id)
+    job = await services.jobs.start(
+        "humanize_post",
+        lambda ctx: humanize_sweep(engine=services.engine, llm=services.llm, settings=services.settings, project_id=project_id, ctx=ctx),
+        project_id=project_id,
+    )
+    return JobOut(**job.model_dump())
+
+
 def _drop_added_image(session: Session, services: Services, project: Project, slot_id: str) -> None:
     """Remove an image the author added from a highlight: its row, files and plan slot. The caller commits."""
     folder = services.storage.image_dir(project.id)  # type: ignore[arg-type]
@@ -581,6 +599,7 @@ def restore_revision(project_id: int, index: int, session: SessionDep, services:
 async def rewrite(project_id: int, body: RewriteIn, session: SessionDep, services: ServicesDep) -> ProjectOut:
     project_or_404(session, project_id)
     _check_no_open_test(session, project_id)
+    _check_idle(services, project_id)
     try:
         await rewrite_passage(
             llm=services.llm,

@@ -304,7 +304,12 @@ test('first run: persona, writing sample, voice profile, post, editor, export, t
   await expect(page.getByRole('heading', { name: 'Reads as human' })).toBeVisible()
   await page.getByRole('button', { name: /Full report/ }).click()
   await expect(page.getByText('Scan signals (calibrated to your own posts)')).toBeVisible()
-  await page.getByRole('button', { name: 'Close' }).click()
+  // Humanize all: one job, one undoable change, and a list of what it did
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: /^Humanize all/ })
+    .click()
+  await expect(page.getByText(/^Humanized \d+ passages?: \d+ → \d+ out of 100|^Kept your post as it is|^Nothing to humanize/)).toBeVisible({ timeout: 60_000 })
 
   // Publish: the post is compared with what was generated; a hit's secret sauce goes into the playbook
   const teach = page

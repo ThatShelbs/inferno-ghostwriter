@@ -1,12 +1,13 @@
-import { RefreshCw, ScanSearch, Wand2 } from 'lucide-react'
+import { RefreshCw, ScanSearch, Sparkles, Wand2 } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 
 import { errorText } from '../../api/client'
 import { useProjectMutations } from '../../api/hooks'
-import type { ProjectOut } from '../../api/types.gen'
+import type { JobOut, ProjectOut } from '../../api/types.gen'
 import { Button, Card, Dialog, Notice } from '../../components/ui'
 import { cx } from '../../lib/cx'
+import { quoteInPost } from '../../lib/quotes'
 
 export interface Signal {
   id: string
@@ -97,36 +98,67 @@ function ScoreChip({ score }: { score: number }) {
 }
 
 /** AI-generation detection: 100 = reads as authentic human prose, 0 = almost certainly flagged as AI. */
-export function AuthenticityPanel({ project, onEdited }: { project: ProjectOut; onEdited?: () => void }) {
+export function AuthenticityPanel({
+  project,
+  busy = false,
+  dirty = false,
+  onStarted,
+}: {
+  project: ProjectOut
+  /** Another job is changing the text. */
+  busy?: boolean
+  /** The editor holds unsaved edits. */
+  dirty?: boolean
+  onStarted?: (job: JobOut) => void
+}) {
   const report = project.authenticity as AuthenticityReport | null
-  const { checkAuthenticity, rewrite } = useProjectMutations(project.id)
+  const { checkAuthenticity, rewrite, humanizeAll } = useProjectMutations(project.id)
   const [open, setOpen] = useState(false)
   const [rewriting, setRewriting] = useState<string | null>(null)
 
   const humanize = (quote: string, reason: string, suggestion = '') => {
     setRewriting(quote)
-    rewrite.mutate(
-      { selection: quote, action: 'humanize', instruction: `${reason}. ${suggestion}`.trim() },
-      { onSettled: () => setRewriting(null), onSuccess: () => onEdited?.() },
-    )
+    rewrite.mutate({ selection: quote, action: 'humanize', instruction: `${reason}. ${suggestion}`.trim() }, { onSettled: () => setRewriting(null) })
   }
 
   const humanizeButton = (quote: string, reason: string, suggestion = '') => {
-    const present = project.markdown.includes(quote)
+    const present = quoteInPost(project.markdown, quote)
     return (
       <Button
         size="sm"
         variant="secondary"
         icon={<Wand2 className="size-4" />}
-        disabled={!present || (rewrite.isPending && rewriting !== quote)}
+        disabled={!present || busy || dirty || humanizeAll.isPending || (rewrite.isPending && rewriting !== quote)}
         loading={rewriting === quote}
         onClick={() => humanize(quote, reason, suggestion)}
-        title={present ? 'Rewrite this passage so it reads like you' : 'This passage has already changed'}
+        title={dirty ? 'Save your edits first' : present ? 'Rewrite this passage so it reads like you' : 'This passage has already changed'}
       >
         {present ? 'Humanize' : 'Already changed'}
       </Button>
     )
   }
+
+  const flagged = (report?.flagged ?? []).filter((f) => quoteInPost(project.markdown, f.quote)).length
+  const humanizeAllButton = (
+    <Button
+      size="sm"
+      variant="flame"
+      icon={<Sparkles className="size-4" />}
+      disabled={busy || dirty || rewrite.isPending}
+      loading={humanizeAll.isPending}
+      onClick={() =>
+        humanizeAll.mutate(undefined, {
+          onSuccess: (job) => {
+            setOpen(false)
+            onStarted?.(job)
+          },
+        })
+      }
+      title={dirty ? 'Save your edits first' : undefined}
+    >
+      Humanize all{flagged ? ` (${flagged})` : ''}
+    </Button>
+  )
 
   const models = report?.detectors?.models ?? []
   const twin = report?.twin
@@ -179,13 +211,21 @@ export function AuthenticityPanel({ project, onEdited }: { project: ProjectOut; 
           )}
           {report.detector_error && <Notice tone="warn">The detector models could not run this time: {report.detector_error}</Notice>}
           {report.judge_error && <Notice tone="warn">Claude&apos;s check was unavailable, so this score leaves it out.</Notice>}
-          <Button size="sm" variant="secondary" icon={<ScanSearch className="size-4" />} onClick={() => setOpen(true)}>
-            Full report{report.flagged.length ? ` · ${report.flagged.length} flagged` : ''}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {humanizeAllButton}
+            <Button size="sm" variant="secondary" icon={<ScanSearch className="size-4" />} onClick={() => setOpen(true)}>
+              Full report{report.flagged.length ? ` · ${report.flagged.length} flagged` : ''}
+            </Button>
+          </div>
+          <p className="text-xs text-muted">
+            Humanize all rewrites every flagged passage on a copy, checks each one, and saves only what reads more like you. It takes a few minutes; undo it in
+            one click.
+          </p>
         </>
       ) : (
         <p className="text-sm text-muted">Check how likely AI detectors are to flag this post, and fix the passages they would catch.</p>
       )}
+      {humanizeAll.error && <Notice tone="error">{errorText(humanizeAll.error)}</Notice>}
       {checkAuthenticity.error && <Notice tone="error">{errorText(checkAuthenticity.error)}</Notice>}
 
       {report && (
@@ -194,6 +234,10 @@ export function AuthenticityPanel({ project, onEdited }: { project: ProjectOut; 
             <p>
               <span className={cx('font-bold', BAND_TONE[report.band])}>{report.label}.</span> {report.verdict}
             </p>
+            <div className="flex flex-wrap items-center gap-3">
+              {humanizeAllButton}
+              <span className="text-xs text-muted">Or fix passages one at a time below.</span>
+            </div>
 
             {models.length > 0 && (
               <div>

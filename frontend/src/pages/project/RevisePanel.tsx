@@ -128,6 +128,7 @@ const KIND_LABEL: Record<string, string> = {
   edit: 'Before edit',
   restore: 'Before restore',
   image: 'Before image change',
+  humanize: 'Before Humanize all',
 }
 
 function when(iso: string): string {

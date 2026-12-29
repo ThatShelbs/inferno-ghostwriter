@@ -21,6 +21,7 @@ import { ABCompare } from './ab/ABCompare'
 import { ABGenerationView } from './ab/ABGenerationView'
 import { ABReveal } from './ab/ABReveal'
 import { AuthenticityPanel } from './AuthenticityPanel'
+import { HumanizeResult } from './HumanizeResult'
 import { BrandKitCard } from './BrandKitCard'
 import { EvolutionCard } from './EvolutionCard'
 import { ExportDialog } from './ExportDialog'
@@ -44,6 +45,7 @@ const MODE_TABS: TabItem<'preview' | 'markdown'>[] = [
 const REFERENCE_JOBS = ['enrich_post', 'redraw_reference']
 const FAILED_TITLE: Record<string, string> = {
   tweak_post: 'Could not apply your feedback',
+  humanize_post: 'Could not humanize the post',
   enrich_post: 'Could not add references',
   redraw_reference: 'Could not redraw that reference',
   add_image: 'Could not add the image',
@@ -443,7 +445,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
           <BrandKitCard project={project} disabled={busy} />
         </RailGroup>
         <RailGroup id="quality" title="Quality checks" hint="Authenticity, voice fidelity, persona learning">
-          <AuthenticityPanel project={project} />
+          <AuthenticityPanel project={project} busy={busy} dirty={dirty} onStarted={onTweakStarted} />
           <FidelityPanel project={project} />
           <EvolutionCard project={project} />
         </RailGroup>
@@ -519,6 +521,7 @@ export function ProjectPage() {
   const abTest = project.ab_test
   const abOpen = !!abTest && ['voting', 'error', 'generating', 'deciding'].includes(abTest.status)
   const tweaking = running && jobKind === 'tweak_post'
+  const humanizing = running && jobKind === 'humanize_post'
   const referencing = running && REFERENCE_JOBS.includes(jobKind)
   const addingImage = running && jobKind === 'add_image'
   const interviewing = running && jobKind === 'interview'
@@ -559,6 +562,16 @@ export function ProjectPage() {
         Open “Edit brief &amp; settings” to answer them, then regenerate the post.
       </Notice>
     )
+  } else if (humanizing) {
+    banner = (
+      <Card className="space-y-2">
+        <p className="text-sm font-semibold">Humanizing the whole post…</p>
+        <ProgressBar value={job.progress} label="Humanize progress" />
+        <p className="text-xs text-muted">{job.message || 'Starting'}. Your post stays as it is until the best version is ready.</p>
+      </Card>
+    )
+  } else if (finished?.kind === 'humanize_post' && finished.state.status === 'succeeded') {
+    banner = <HumanizeResult result={finished.state.result ?? {}} />
   } else if (tweaking || referencing || addingImage) {
     const what = tweaking
       ? 'Applying your feedback…'
@@ -671,7 +684,7 @@ export function ProjectPage() {
               {banner}
             </>
           }
-          busy={tweaking || referencing || addingImage || abDeciding || interviewing}
+          busy={tweaking || humanizing || referencing || addingImage || abDeciding || interviewing}
           onRegenerate={regenerate}
           onABTest={runABTest}
           onOpenSettings={() => setSettingsOpen(true)}
