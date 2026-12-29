@@ -29,6 +29,10 @@ class Storage:
     def export_dir(self, project_id: int) -> Path:
         return self._ensure(self.project_dir(project_id) / "exports")
 
+    def undo_dir(self, project_id: int) -> Path:
+        """What undo and redo need besides the text (see writer/undo.py): image rows as they were, one file per step."""
+        return self._ensure(self.project_dir(project_id) / "undo")
+
     def source_dir(self, project_id: int) -> Path:
         """Screenshots the author attached as sources for this post."""
         return self._ensure(self.project_dir(project_id) / "sources")

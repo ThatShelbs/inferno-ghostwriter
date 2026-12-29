@@ -5,9 +5,10 @@ import { useState } from 'react'
 import { errorText } from '../../api/client'
 import { keys, useImageMutations, usePersonas, useProjectMutations } from '../../api/hooks'
 import type { ProjectOut } from '../../api/types.gen'
-import { useJob } from '../../api/useJob'
+import { isStopped, useJob } from '../../api/useJob'
 import { textSyncNote, type TextSyncNote } from '../../lib/textSync'
 import { BrandKitFields } from '../../components/BrandKitFields'
+import { StopButton } from '../../components/StopButton'
 import { brandKitOf, isEmptyBrandKit } from '../../lib/brandKit'
 import { drawable } from '../../lib/studio'
 import { Button, Card, Dialog, Notice, ProgressBar } from '../../components/ui'
@@ -30,8 +31,10 @@ export function BrandKitCard({ project, disabled }: { project: ProjectOut; disab
   const [textNote, setTextNote] = useState<TextSyncNote | null>(null)
   // After a chart switch from Image studio: the oldest text version it made (restoring it undoes every switched chart).
   const [undoRevision, setUndoRevision] = useState<number | null>(null)
+  const [failure, setFailure] = useState('')
   const job = useJob(jobId, (state) => {
     setJobId(null)
+    setFailure(state.status === 'failed' && !isStopped(state) ? state.error || 'Something went wrong. Try again.' : '')
     const switched = state.status === 'succeeded' && state.result?.undo === 'revision'
     setTextNote(textSyncNote(state, switched ? 'Use Undo below.' : undefined))
     setUndoRevision(switched ? Math.max(0, Number(state.result?.undo_revisions ?? 1) - 1) : null)
@@ -40,6 +43,7 @@ export function BrandKitCard({ project, disabled }: { project: ProjectOut; disab
   const start = (id: string) => {
     setTextNote(null)
     setUndoRevision(null)
+    setFailure('')
     setJobId(id)
   }
   const undoSwitch = () =>
@@ -104,6 +108,7 @@ export function BrandKitCard({ project, disabled }: { project: ProjectOut; disab
         <div className="space-y-1">
           <ProgressBar value={job.progress} label={job.message || 'Working on the images'} />
           <p className="text-xs text-muted">{job.message || 'Starting'}</p>
+          <StopButton jobId={jobId} title="Images already drawn stay; the rest keep the picture they have" />
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
@@ -122,7 +127,7 @@ export function BrandKitCard({ project, disabled }: { project: ProjectOut; disab
           </Button>
         </div>
       )}
-      {job.status === 'failed' && <Notice tone="error">{job.error}</Notice>}
+      {failure && <Notice tone="error">{failure}</Notice>}
       {textNote && !jobId && (
         <Notice tone={textNote.tone} title={textNote.tone === 'success' ? 'Text updated to match' : undefined}>
           {textNote.text}

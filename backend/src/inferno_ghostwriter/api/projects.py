@@ -6,12 +6,12 @@ import logging
 from dataclasses import asdict
 from typing import Annotated, Any
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from sqlmodel import Session, col, select
 
 from inferno_ghostwriter.abtest.service import ABTestError, current_test, delete_project_data, start_ab_test
-from inferno_ghostwriter.api.deps import ServicesDep, SessionDep, image_or_404, persona_or_404, project_or_404
+from inferno_ghostwriter.api.deps import ServicesDep, SessionDep, image_or_404, persona_or_404, project_or_404, while_connected
 from inferno_ghostwriter.api.evolution import evolution_out
 from inferno_ghostwriter.api.image_room import image_formats, image_out, image_url, room_info, slot_formats
 from inferno_ghostwriter.api.schemas import (
@@ -78,7 +78,7 @@ from inferno_ghostwriter.export import (
     missing_alt,
 )
 from inferno_ghostwriter.export.paste import paste_png, paste_steps
-from inferno_ghostwriter.images import PLACEHOLDER_RE, ImageProviderError, houserules, kinds, paint_rules, priorities, raster
+from inferno_ghostwriter.images import ImageProviderError, houserules, kinds, paint_rules, priorities, raster
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import remix as remixing
 from inferno_ghostwriter.images.body import way_to_draw
@@ -109,10 +109,11 @@ from inferno_ghostwriter.writer import (
     set_title,
     split_title,
     tweak_post,
+    undo,
     word_count,
 )
 from inferno_ghostwriter.writer.add_image import add_image_at, move_placeholder, remove_placeholder
-from inferno_ghostwriter.writer.chart_data import NEEDS_CODE_SETTING, switch_charts, undo_switch
+from inferno_ghostwriter.writer.chart_data import NEEDS_CODE_SETTING, switch_charts
 from inferno_ghostwriter.writer.image_text import (
     ImageSnapshot,
     describe_image,
@@ -160,6 +161,19 @@ def project_images(session: Session, project_id: int) -> list[ProjectImage]:
     return list(session.exec(select(ProjectImage).where(ProjectImage.project_id == project_id).order_by(col(ProjectImage.position))))
 
 
+def _steps_out(steps: list[dict[str, Any]] | None) -> list[RevisionOut]:
+    return [
+        RevisionOut(
+            index=i,
+            label=str(entry.get("label", "")),
+            kind=str(entry.get("kind", "edit")),
+            created_at=str(entry.get("created_at", "")),
+            word_count=word_count(str(entry.get("markdown", ""))),
+        )
+        for i, entry in enumerate(steps or [])
+    ]
+
+
 def project_out(session: Session, project: Project, services: Services) -> ProjectOut:
     assert project.id is not None
     persona = session.get(Persona, project.persona_id)
@@ -178,28 +192,19 @@ def project_out(session: Session, project: Project, services: Services) -> Proje
     )
     # Only text jobs: an image redraw is followed by its own card, not the whole page.
     active = services.jobs.active_for(project_id=project.id, kinds=TEXT_JOBS)
-    revisions = [
-        RevisionOut(
-            index=i,
-            label=str(entry.get("label", "")),
-            kind=str(entry.get("kind", "edit")),
-            created_at=str(entry.get("created_at", "")),
-            word_count=word_count(str(entry.get("markdown", ""))),
-        )
-        for i, entry in enumerate(project.revisions or [])
-    ]
     test = current_test(session, project.id)
     evolutions = session.exec(
         select(PersonaEvolution).where(PersonaEvolution.project_id == project.id).order_by(col(PersonaEvolution.created_at))
     ).all()
     return ProjectOut(
-        **project.model_dump(exclude={"revisions", "baseline_markdown", "baseline_title", "ab_test_id", "variant"}),
+        **project.model_dump(exclude={"revisions", "undone", "baseline_markdown", "baseline_title", "ab_test_id", "variant"}),
         ab_test=ABTestSummary(id=test.id, status=test.status, error=test.error) if test is not None and test.id is not None else None,
         series=series_link(session, project),
         has_baseline=bool(project.baseline_markdown),
         edit_rate=edit_rate(project.baseline_markdown, project.markdown) if project.baseline_markdown else None,
         evolutions=[evolution_out(e) for e in evolutions],
-        revisions=revisions,
+        revisions=_steps_out(project.revisions),
+        undone=_steps_out(project.undone),
         resolved_dials=resolved,
         images=[image_out(i, project.markdown) for i in project_images(session, project.id)],
         references=[reference_out(r, project.markdown) for r in project_references(session, project.id)],
@@ -388,7 +393,13 @@ async def update_project(project_id: int, body: ProjectUpdate, session: SessionD
             record_lessons(persona, extract_lessons(project.markdown, body.markdown))
             session.add(persona)
         project.markdown = body.markdown
+        # The heading is the title: editing it in the text renames the post.
+        title, subtitle = split_title(body.markdown)
+        if title:
+            project.title, project.subtitle = title, subtitle
     if body.title is not None and body.title.strip():
+        if body.markdown is None and body.title.strip() != project.title:
+            push_revision(project, f"Title: {body.title.strip()}", "title")
         project.title = body.title.strip()
         project.markdown = set_title(project.markdown, project.title) if project.markdown else project.markdown
     if body.pinned_titles is not None:
@@ -500,96 +511,74 @@ async def tweak(project_id: int, body: TweakIn, session: SessionDep, services: S
     return JobOut(**job.model_dump())
 
 
-def _drop_added_image(session: Session, services: Services, project: Project, slot_id: str) -> None:
-    """Remove an image the author added from a highlight: its row, files and plan slot. The caller commits."""
-    folder = services.storage.image_dir(project.id)  # type: ignore[arg-type]
-    for image in session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id, ProjectImage.slot_id == slot_id)):
-        names = {image.file_name, *(entry.get("file_name") for entry in image.history)} - {None}
-        for name in names:
-            (folder / str(name)).unlink(missing_ok=True)
-        session.delete(image)
-    plan = dict(project.plan or {})
-    plan["image_slots"] = [slot for slot in plan.get("image_slots", []) if slot.get("slot_id") != slot_id]
-    project.plan = plan
+def _check_can_go_back(session: Session, services: Services, project: Project, steps: list[dict[str, Any]]) -> None:
+    """Undo, redo and restore wait for whatever is changing the post; one that swaps images waits for those too."""
+    assert project.id is not None
+    _check_idle(services, project.id)
+    _check_no_open_test(session, project.id)
+    if any(undo.touched(step) for step in steps) and services.jobs.images_in_progress(project.id):
+        raise HTTPException(409, "Images of this post are still being drawn. Wait for them to finish, or stop them, then try again.")
 
 
-def _bring_back_image(session: Session, project: Project, removed: dict[str, Any]) -> None:
-    """Put back an image the author removed (its row as it was and its plan slot). The caller commits."""
-    row, slot = dict(removed.get("row") or {}), removed.get("slot")
-    slot_id = str(row.get("slot_id") or "")
-    if not slot_id:
-        return
-    taken = session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id, ProjectImage.slot_id == slot_id)).first()
-    if taken is None:
-        row.pop("id", None)
-        session.add(ProjectImage.model_validate({**row, "project_id": project.id}))
-    plan = dict(project.plan or {})
-    slots = list(plan.get("image_slots") or [])
-    if isinstance(slot, dict) and not any(s.get("slot_id") == slot_id for s in slots):
-        plan["image_slots"] = [*slots, slot]
-        project.plan = plan
+def _went_back(session: Session, services: Services, project: Project) -> ProjectOut:
+    session.add(project)
+    session.commit()
+    session.refresh(project)
+    undo.prune(services.storage, project)
+    return project_out(session, project, services)
 
 
-def _reorder_images(session: Session, project: Project) -> None:
-    """Number the post's images in the order their placeholders appear in the text. The caller commits."""
-    order = {slot: i for i, slot in enumerate(PLACEHOLDER_RE.findall(project.markdown or ""))}
-    for row in session.exec(select(ProjectImage).where(ProjectImage.project_id == project.id)):
-        position = order.get(row.slot_id, len(order) + row.position)
-        if row.position != position:
-            row.position = position
-            session.add(row)
+@router.post("/projects/{project_id}/undo", response_model=ProjectOut)
+def undo_change(project_id: int, session: SessionDep, services: ServicesDep) -> ProjectOut:
+    """Take back the last change to the post: an edit, a rewrite, a new title, an added or removed image, a whole
+    regeneration. Each call goes one change further back; ``redo`` goes forward again."""
+    project = project_or_404(session, project_id)
+    if not project.revisions:
+        raise HTTPException(409, "There is nothing to undo.")
+    _check_can_go_back(session, services, project, project.revisions[:1])
+    undo.undo(session, services.storage, project)
+    return _went_back(session, services, project)
+
+
+@router.post("/projects/{project_id}/redo", response_model=ProjectOut)
+def redo_change(project_id: int, session: SessionDep, services: ServicesDep) -> ProjectOut:
+    """Make the last undone change again. A new change to the post ends the redo line."""
+    project = project_or_404(session, project_id)
+    if not project.undone:
+        raise HTTPException(409, "There is nothing to redo.")
+    _check_can_go_back(session, services, project, project.undone[:1])
+    undo.redo(session, services.storage, project)
+    return _went_back(session, services, project)
 
 
 @router.post("/projects/{project_id}/revisions/{index}/restore", response_model=ProjectOut)
 def restore_revision(project_id: int, index: int, session: SessionDep, services: ServicesDep) -> ProjectOut:
-    """Bring back an earlier text version; the current text becomes a version too, so this can be undone."""
+    """Go straight to an earlier version. The jump is a change of its own, so one Undo comes back from it."""
     project = project_or_404(session, project_id)
-    revisions = list(project.revisions or [])
-    if not 0 <= index < len(revisions):
+    if not 0 <= index < len(project.revisions or []):
         raise HTTPException(404, "No such version.")
-    _check_idle(services, project_id)
-    # A chart switch's text version also holds the chart's earlier picture and kind: restoring it (or an older version)
-    # brings those back too, newest first so the oldest restored state wins.
-    for undone in revisions[: index + 1]:
-        undo_switch(session, project, undone)
-    entry = revisions.pop(index)
-    project.revisions = revisions
-    for added in [entry["added_slot"]] if entry.get("added_slot") else entry.get("added_slots") or []:
-        # The text from before an image was added: the image goes too, or its placeholder would come straight back.
-        _drop_added_image(session, services, project, str(added))
-    for removed in [entry.get("removed_image"), *(entry.get("removed_images") or [])]:
-        if isinstance(removed, dict):
-            # The text from before an image was removed: the image comes back with it (its files were kept).
-            _bring_back_image(session, project, removed)
-    push_revision(project, f"Before restoring: {entry.get('label', '')}", "restore")
-    project.markdown = finish_text(str(entry.get("markdown", "")), project.plan)
-    _reorder_images(session, project)
-    title, subtitle = split_title(project.markdown)
-    project.title = title or str(entry.get("title", "")) or project.title
-    project.subtitle = subtitle or str(entry.get("subtitle", "")) or project.subtitle
-    voice_profile = current_voice_profile(session, project.persona_id)
-    if voice_profile is not None:
-        project.fidelity = measure(project.markdown, voice_profile.baseline_stylometrics)
-    project.updated_at = utcnow()
-    session.add(project)
-    session.commit()
-    session.refresh(project)
-    return project_out(session, project, services)
+    _check_can_go_back(session, services, project, project.revisions[: index + 1])
+    undo.restore(session, services.storage, project, index)
+    return _went_back(session, services, project)
 
 
 @router.post("/projects/{project_id}/rewrite", response_model=ProjectOut)
-async def rewrite(project_id: int, body: RewriteIn, session: SessionDep, services: ServicesDep) -> ProjectOut:
+async def rewrite(project_id: int, body: RewriteIn, request: Request, session: SessionDep, services: ServicesDep) -> ProjectOut:
+    """Regenerate one highlighted section. The page stops it by dropping the request; nothing is changed then."""
     project_or_404(session, project_id)
     _check_no_open_test(session, project_id)
     try:
-        await rewrite_passage(
-            llm=services.llm,
-            settings=services.settings,
-            engine=services.engine,
-            project_id=project_id,
-            selection=body.selection,
-            instruction=body.instruction,
-            action=body.action,
+        await while_connected(
+            request,
+            rewrite_passage(
+                llm=services.llm,
+                settings=services.settings,
+                engine=services.engine,
+                project_id=project_id,
+                selection=body.selection,
+                instruction=body.instruction,
+                action=body.action,
+            ),
         )
     except (WriterError, LLMError) as exc:
         raise HTTPException(422, str(exc)) from exc
@@ -1162,7 +1151,7 @@ def _store_text(session: Session, project: Project, markdown: str) -> None:
     voice_profile = current_voice_profile(session, project.persona_id)
     if voice_profile is not None:
         project.fidelity = measure(project.markdown, voice_profile.baseline_stylometrics)
-    _reorder_images(session, project)
+    undo.reorder_images(session, project)
     project.updated_at = utcnow()
     session.add(project)
     session.commit()

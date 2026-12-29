@@ -87,6 +87,9 @@ export const initialJobState: JobState = {
   parts: {},
 }
 
+/** The author stopped this job (it ends as failed, but nothing went wrong). */
+export const isStopped = (state: Pick<JobState, 'status' | 'result'>) => state.status === 'failed' && state.result?.stopped === true
+
 interface JobEvent {
   type: string
   data: Record<string, unknown>

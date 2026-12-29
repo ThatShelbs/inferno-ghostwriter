@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
-from typing import Annotated
+import asyncio
+from collections.abc import Coroutine, Iterator
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Request
 from sqlmodel import Session
@@ -23,6 +24,25 @@ def get_session(services: ServicesDep) -> Iterator[Session]:
 
 
 SessionDep = Annotated[Session, Depends(get_session)]
+
+
+# How often a request that waits for a model checks whether the page is still there.
+CONNECTED_CHECK_S = 0.5
+
+
+async def while_connected[T](request: Request, work: Coroutine[Any, Any, T]) -> T:
+    """Run ``work`` for as long as the page waits for it: when the author presses Stop the browser drops the request, and
+    the model call is cancelled instead of finishing (and changing the post) behind their back."""
+    task = asyncio.ensure_future(work)
+    try:
+        while not (await asyncio.wait({task}, timeout=CONNECTED_CHECK_S))[0]:
+            if await request.is_disconnected():
+                raise HTTPException(499, "Stopped.")
+        return task.result()
+    finally:
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
 
 def persona_or_404(session: Session, persona_id: int) -> Persona:

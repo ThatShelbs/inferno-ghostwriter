@@ -1311,7 +1311,10 @@ class ProjectOut(BaseModel):
     social: dict[str, Any] | None
     pinned_titles: list[str]
     brand_kit: BrandKit
+    # Earlier versions, newest first: what Undo goes back to, one change at a time.
     revisions: list[RevisionOut]
+    # Undone changes, the next one to redo first.
+    undone: list[RevisionOut] = Field(default_factory=list)
     voice_profile_version: int | None
     error: str | None
     images: list[ImageOut]

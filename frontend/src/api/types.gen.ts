@@ -1158,6 +1158,7 @@ export interface ProjectOut {
   pinned_titles: string[];
   brand_kit: BrandKit;
   revisions: RevisionOut[];
+  undone?: RevisionOut[];
   voice_profile_version: number | null;
   error: string | null;
   images: ImageOut[];

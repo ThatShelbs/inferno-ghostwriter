@@ -25,10 +25,11 @@ export function ABCompare({ projectId, testId, onStarted }: { projectId: number;
   if (error || !test) return <Notice tone="error">{error ? errorText(error) : 'A/B test not found.'}</Notice>
 
   if (test.status === 'error') {
+    const stopped = test.error?.startsWith('Stopped')
     return (
       <Card className="space-y-3">
-        <Notice tone="error" title="One of the two posts could not be written">
-          {test.error}
+        <Notice tone={stopped ? 'info' : 'error'} title={stopped ? 'A/B test stopped' : 'One of the two posts could not be written'}>
+          {stopped ? 'Start it again, or discard it and go back to your post. The post itself has not changed.' : test.error}
         </Notice>
         {(retry.error || discard.error) && <Notice tone="error">{errorText(retry.error ?? discard.error)}</Notice>}
         <div className="flex flex-wrap gap-2">

@@ -1,4 +1,4 @@
-import { Fingerprint, ImagePlus, Link2, Maximize2, MessageSquareText, Minimize2, Quote, Wand2 } from 'lucide-react'
+import { Fingerprint, ImagePlus, Link2, Maximize2, MessageSquareText, Minimize2, Quote, Square, Wand2 } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 
 import type { RewriteIn } from '../api/types.gen'
@@ -34,11 +34,14 @@ export interface SectionRun {
 /** The seven ways to regenerate a highlighted section; "Custom brief" takes feedback such as "make it more positive". */
 export function SectionActions({
   onRun,
+  onStop,
   onAddImage,
   pending,
   disabled,
 }: {
   onRun: (run: SectionRun) => void
+  /** Stop the running rewrite; the text stays as it was. */
+  onStop?: () => void
   /** Draw an image near the highlight (the page finds the nearest paragraph or sentence break). */
   onAddImage?: () => void
   pending: SectionAction | null
@@ -50,9 +53,16 @@ export function SectionActions({
 
   if (pending) {
     return (
-      <p role="status" className="px-2 py-1 text-sm font-semibold">
-        {PENDING_TEXT[pending]}
-      </p>
+      <div className="flex items-center justify-between gap-3 px-2 py-1">
+        <p role="status" className="text-sm font-semibold">
+          {PENDING_TEXT[pending]}
+        </p>
+        {onStop && (
+          <Button size="sm" variant="secondary" icon={<Square className="size-3.5 fill-current" aria-hidden />} onClick={onStop} title="Keep the text as it is">
+            Stop
+          </Button>
+        )}
+      </div>
     )
   }
 
@@ -130,6 +140,7 @@ export function SectionToolbar({
   pending,
   disabled,
   onRun,
+  onStop,
   onAddImage,
 }: {
   container: RefObject<HTMLElement | null>
@@ -137,6 +148,7 @@ export function SectionToolbar({
   pending: SectionAction | null
   disabled?: boolean
   onRun: (source: string, run: SectionRun) => void
+  onStop?: () => void
   onAddImage?: (source: string) => void
 }) {
   const [captured, setCaptured] = useState<Captured | null>(null)
@@ -211,6 +223,7 @@ export function SectionToolbar({
           pending={pending}
           disabled={disabled}
           onRun={(run) => onRun(captured.source, run)}
+          onStop={onStop}
           onAddImage={onAddImage && (() => onAddImage(captured.source))}
         />
       )}

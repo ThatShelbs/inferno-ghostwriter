@@ -87,7 +87,31 @@ The **Revise** card offers three ways to change a written post:
 
 ![The Brief & settings dialog](screenshots/post-settings.png)
 
-Tweaks, section regenerations, manual saves and restores keep the previous text (`Project.revisions`, newest first, last ten). **Undo last change** or **Restore** brings a version back, and the current text is kept as a version too. A full regeneration starts a new history, because old text refers to the old images.
+### Edit in the preview
+
+Click any text in the Preview and type. What opens is everything between two images; clicking elsewhere, Esc or Ctrl/Cmd+S saves it as one change, and **Discard** drops it. Bold, italic and links are in the small bar at the bottom (Ctrl/Cmd+B, I and K), and Markdown you type works too. Code blocks, tables and anything else that could not be written back exactly open as Markdown in place. *Edit Markdown* is still there for the whole post at once.
+
+`components/EditableArticle.tsx` runs the editing and `lib/richText.ts` turns the page back into Markdown. Its rule: a block that was not touched keeps its exact Markdown, and a changed one is written the way it was written before (same bullets, emphasis marks and indents). `openText` checks this up front: a block whose Markdown it cannot reproduce to the letter is never edited as rich text. If something else changed the same passage meanwhile (an image matching its text), the editor stays open and says so instead of overwriting it.
+
+### Undo and redo
+
+Every change to a post is one step: an edit, a new title, a tweak, a section, a reference, an added, moved or removed image, a full regeneration. **Undo** and **Redo** (`POST /api/projects/{id}/undo`, `/redo`; Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z) walk through the last 30, and **Restore** jumps straight to an earlier version, which is a step of its own. A new change ends the redo line.
+
+`writer/undo.py` is the only place this happens. `Project.revisions` is the undo stack and `Project.undone` the redo stack. A step holds the text; one that touched images also names a file in the post's `undo/` folder with the image rows (and, for a regeneration, the references, plan and scores). Picture files are never deleted while the post exists, so whatever comes back finds its picture. Redrawing one image is not a step of the post: it is undone on the image's card.
+
+### Stop
+
+Everything that works on a post can be stopped: the button beside its progress calls `POST /api/jobs/{id}/stop` (`api/jobs.STOPPABLE`), which cancels the model calls and lets the job tidy up. A stopped job ends as `failed` with `result: {"stopped": true}`. What is left behind:
+
+| Stopped | The post afterwards |
+| --- | --- |
+| A regeneration, before its text is finished | As it was before, images and references included |
+| A generation while its images are drawn | The new text and the images that are ready; the rest offer **Redraw** |
+| A first draft | The draft if there is one, otherwise the brief, ready to start again |
+| A tweak, references, an added image, a chart switch | As it was, or with the part that was already finished (one Undo away) |
+| An image | The picture that was there |
+| A highlighted section (rewrite, expand, add source) | As it was; the page drops the request and the server cancels the call (`api/deps.while_connected`) |
+| An A/B test | The post you had; try the test again or discard it |
 
 ## Measuring voice fidelity
 
