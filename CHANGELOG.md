@@ -70,6 +70,7 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 
 ### Fixed
 
+- **Updating while the app is open no longer breaks it.** Prompt templates are read once at startup, so an update pulled under a running app cannot pair new prompts with old code (`KeyError('mix')` on the closing meme). The launchers now say to close the running app after an update.
 - **A post no longer collapses into tool-call text.** Claude sometimes typed out a tool call (`<invoke name="Bash">`) instead of the revised post, and those few lines replaced the whole article. Such a reply is now asked for once more and never saved, and a revision with less than half of the draft's words is dropped in favour of the draft.
 - **Edits stick.** An edit keeps the image's colour scheme; a colour you ask for is no longer snapped back to the palette by the next redraw; picking another finalist no longer forgets what you asked for; a redraw of an edited painting starts from the edited picture.
 - Meme cast expressions and poses no longer collapse into a handful of drawings, and a cast accessory or prop is now always drawn.
