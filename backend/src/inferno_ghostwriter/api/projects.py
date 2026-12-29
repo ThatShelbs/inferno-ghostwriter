@@ -78,9 +78,10 @@ from inferno_ghostwriter.export import (
     missing_alt,
 )
 from inferno_ghostwriter.export.paste import paste_png, paste_steps
-from inferno_ghostwriter.images import ImageProviderError, houserules, kinds, priorities, raster
+from inferno_ghostwriter.images import ImageProviderError, houserules, kinds, paint_rules, priorities, raster
 from inferno_ghostwriter.images import aspect as shapes
 from inferno_ghostwriter.images import remix as remixing
+from inferno_ghostwriter.images.body import way_to_draw
 from inferno_ghostwriter.images.memes import get_format
 from inferno_ghostwriter.images.opening.styles import STYLES, suggested_by_type
 from inferno_ghostwriter.images.render import looks_like_svg, sanitize_svg, upload_to_png
@@ -773,6 +774,7 @@ async def redraw_image(image_id: int, body: RedrawIn, session: SessionDep, servi
         return await _compare_job(services, session, image_id, body)
     await _require_painter(services, body.format, body.model, body.medium)
     await _require_model(services, body.model, body.medium)
+    _require_paintable(image, body.medium, concept=body.concept, format=body.format, fresh=body.rethink or body.pitch)
     _set_rules(session, image, freeform=body.freeform, palette=body.palette)
     if body.aspect is not None and body.aspect != image.aspect:
         if body.aspect and (not shapes.accepts(image.kind, bool(image.freeform)) or image.provider == "upload"):
@@ -805,6 +807,7 @@ async def _compare_job(services: Services, session: Session, image_id: int, body
         raise HTTPException(422, "Pick at least two different models to compare.")
     for model, medium in choices:
         await _require_model(services, model, medium)
+        _require_paintable(image, medium, concept=body.concept)
     project = project_or_404(session, image.project_id)
     persona = Persona.model_validate(persona_or_404(session, project.persona_id).model_dump())
     brand_kit = dict(project.brand_kit or {})
@@ -850,6 +853,30 @@ async def _require_model(services: Services, model: ImageRoute | None, medium: I
             raise HTTPException(
                 422, f"{'ChatGPT' if model == 'codex' else 'Gemini'} is not signed in. Sign in under Settings -> Optional models."
             )
+
+
+def _require_paintable(
+    image: ProjectImage, medium: ImageMedium | None, *, concept: int | None = None, format: str | None = None, fresh: bool = False
+) -> None:
+    """ "ChatGPT paints it" is refused with the reason for what code always draws (422 before anything starts).
+    A run over many images is never refused for this: it paints what it may and code draws the rest."""
+    if medium != "paint" or image.kind in ("hero", "meme") or (format and get_format(format) is not None):
+        return
+    concepts = (image.ideas or {}).get("concepts") or []
+    if why := paint_rules.slot_refusal(image):
+        pass
+    elif concept is not None and 0 <= concept < len(concepts):
+        idea = concepts[concept]
+        why = paint_rules.idea_refusal(
+            str(idea.get("kind") or image.kind), str(idea.get("template") or ""), builds_on=bool(image.builds_on)
+        )
+    elif format:
+        way = way_to_draw(format, image.kind) or {"kind": format, "template": ""}
+        why = paint_rules.idea_refusal(way["kind"], way["template"], builds_on=bool(image.builds_on))
+    elif not fresh:
+        why = paint_rules.refusal(image)
+    if why:
+        raise HTTPException(422, f"ChatGPT cannot paint this one. {why}")
 
 
 async def _require_painter(services: Services, format: str | None, model: ImageRoute | None, medium: ImageMedium | None = None) -> None:
@@ -1566,6 +1593,7 @@ async def edit_image(image_id: int, body: ImageEditIn, session: SessionDep, serv
     model: ImageRoute = "auto" if painting else body.model
     medium: ImageMedium = "auto" if painting else body.medium
     await _require_model(services, model, medium)
+    _require_paintable(image, medium)
     _set_rules(session, image, freeform=body.freeform)
     return await _image_job(services, session, image_id, instruction=body.instruction, model=model, medium=medium)
 

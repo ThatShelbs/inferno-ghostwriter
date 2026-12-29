@@ -921,6 +921,10 @@ class ImageOut(BaseModel):
     aspect: str = ""
     # The shapes the author may choose for it (Redraw options); empty = its shape is fixed (opening image, meme, code charts).
     aspects: list[str] = []
+    # Why ChatGPT may not paint the picture on show ("Charts are drawn by code..."), and why it may not paint any other
+    # idea for this image; "" = it may (images/paint_rules.py). "Who makes it" greys painting out with this reason.
+    paint_blocked: str = ""
+    ideas_paint_blocked: str = ""
     # Whether GET /api/images/{id}/svg has the picture as SVG (Claude's SVG, a code-drawn diagram or an uploaded SVG).
     has_svg: bool = False
     # Whether the picture was designed as a slide and downloads as an editable PowerPoint file (GET /images/{id}/pptx).

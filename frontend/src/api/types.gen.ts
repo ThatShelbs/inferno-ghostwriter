@@ -673,6 +673,8 @@ export interface ImageOut {
   text_skipped?: string;
   aspect?: string;
   aspects?: string[];
+  paint_blocked?: string;
+  ideas_paint_blocked?: string;
   has_svg?: boolean;
   has_pptx?: boolean;
   asset?: string;

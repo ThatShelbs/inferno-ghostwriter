@@ -1,11 +1,11 @@
-import type { ImageOut } from '../../api/types.gen'
 import { Field, Select } from '../../components/ui'
 import { cx } from '../../lib/cx'
-import { type Maker, makerChoices, makerInfo } from '../../lib/makers'
+import { type Maker, type MakerImage, makerChoices, makerInfo } from '../../lib/makers'
 
 /**
  * Who makes this picture: who designs it and whether ChatGPT paints it, in one choice. Every way is listed, so the
- * author always sees what else could make it; one that needs a model not signed in says so and links to Settings.
+ * author always sees what else could make it; one that cannot be used says why (a model not signed in, or a chart that must
+ * keep exact values).
  * The judge stays as set in Settings, so no model grades its own work alone.
  */
 export function ImageModelPicker({
@@ -21,18 +21,20 @@ export function ImageModelPicker({
   onChange: (maker: Maker) => void
   /** `useImageModels()`: the optional models signed in now. */
   online: readonly string[]
-  /** The image, so ways it cannot be made (painting a chart) are left out. */
-  image?: Pick<ImageOut, 'kind'> | null
+  /** The image, so ways it cannot be made (painting a chart) are greyed out with the reason. */
+  image?: MakerImage | null
   label?: string
 }) {
   const choices = makerChoices(online, image)
-  const locked = choices.some((c) => c.unavailable)
+  const locked = choices.some((c) => c.unavailable && !c.blocked)
+  const blocked = choices.find((c) => c.blocked)?.blocked
   return (
     <Field
       label={label}
       hint={
         <>
           {makerInfo(value).hint}
+          {blocked && ` ChatGPT can’t paint this one: ${blocked}`}
           {locked && ' More models: sign in under Settings → Optional models.'}
         </>
       }
@@ -63,30 +65,34 @@ export function MakerChecklist({
   value: Maker[]
   onChange: (makers: Maker[]) => void
   online: readonly string[]
-  image?: Pick<ImageOut, 'kind'> | null
+  image?: MakerImage | null
 }) {
   const choices = makerChoices(online, image).filter((c) => c.id !== 'auto')
+  const blocked = choices.find((c) => c.blocked)?.blocked
   return (
-    <div className="flex flex-wrap gap-1.5" role="group" aria-label="Models to compare">
-      {choices.map((c) => {
-        const on = value.includes(c.id)
-        return (
-          <button
-            key={c.id}
-            type="button"
-            aria-pressed={on}
-            disabled={!!c.unavailable}
-            title={c.unavailable || c.hint}
-            onClick={() => onChange(on ? value.filter((v) => v !== c.id) : [...value, c.id])}
-            className={cx(
-              'rounded-full border px-2.5 py-0.5 text-xs disabled:cursor-not-allowed disabled:opacity-50',
-              on ? 'border-accent bg-accent-soft font-semibold' : 'border-line hover:border-accent',
-            )}
-          >
-            {c.label}
-          </button>
-        )
-      })}
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Models to compare">
+        {choices.map((c) => {
+          const on = value.includes(c.id)
+          return (
+            <button
+              key={c.id}
+              type="button"
+              aria-pressed={on}
+              disabled={!!c.unavailable}
+              title={c.blocked || c.unavailable || c.hint}
+              onClick={() => onChange(on ? value.filter((v) => v !== c.id) : [...value, c.id])}
+              className={cx(
+                'rounded-full border px-2.5 py-0.5 text-xs disabled:cursor-not-allowed disabled:opacity-50',
+                on ? 'border-accent bg-accent-soft font-semibold' : 'border-line hover:border-accent',
+              )}
+            >
+              {c.label}
+            </button>
+          )
+        })}
+      </div>
+      {blocked && <p className="text-xs text-muted">ChatGPT can’t paint this one: {blocked}</p>}
     </div>
   )
 }

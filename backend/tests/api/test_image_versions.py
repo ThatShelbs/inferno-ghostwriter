@@ -139,3 +139,61 @@ def test_a_comparison_where_every_model_fails_keeps_the_picture(
     assert job["status"] == "failed"
     after = _image(client, project["id"], "diagram")
     assert after["status"] == "ready" and after["url"] == diagram["url"] and after["error"]
+
+
+def test_a_diagram_is_painted_on_request_and_a_chart_says_why_not(
+    client: TestClient, sample_docx: bytes, fake_llm: FakeLLM, services: Services, monkeypatch
+) -> None:  # type: ignore[no-untyped-def]
+    project = ready_post(client, sample_docx)
+    diagram = _image(client, project["id"], "diagram")
+    assert diagram["paint_blocked"] == "" == diagram["ideas_paint_blocked"]
+
+    class SignedIn:
+        async def signed_in(self) -> bool:
+            return True
+
+    monkeypatch.setitem(services.secondary, "codex", SignedIn())
+    fake_llm.painter = True
+    fake_llm.calls.clear()
+    url = f"/api/images/{diagram['id']}"
+    paint = {"model": "codex", "medium": "paint"}
+
+    # Compare: the same idea drawn and painted, side by side.
+    job = client.post(f"{url}/redraw", json={"compare": [{"model": "claude", "medium": "draw"}, paint]}).json()
+    assert job["status"] == "succeeded", job
+    after = _image(client, project["id"], "diagram")
+    assert [f["label"] for f in after["finalists"]] == ["Claude · drawn by code", "ChatGPT · painted"]
+    assert after["provider"] == "gpt-image" and after["paint_blocked"] == ""
+    sent = [c for c in fake_llm.calls if c["kind"] == "paint"]
+    assert len(sent) == 1 and sent[0]["images"] == 1 and "lettered exactly as quoted" in sent[0]["prompt"]
+
+    # A plain Redraw paints it again and reads its lettering again.
+    fake_llm.calls.clear()
+    job = client.post(f"{url}/redraw", json={"improve": False}).json()
+    assert job["status"] == "succeeded", job
+    assert len([c for c in fake_llm.calls if c["kind"] == "paint"]) == 1 and fake_llm.tasks().count("image sheet judge") == 1
+
+    # An edit of the drawing with ChatGPT chosen paints the change over the picture on show.
+    job = client.post(f"{url}/redraw", json={"model": "claude", "medium": "draw", "improve": False}).json()
+    assert job["status"] == "succeeded", job
+    assert _image(client, project["id"], "diagram")["provider"] != "gpt-image"
+    job = client.post(f"{url}/edit", json={"instruction": "Make the arrows orange", **paint}).json()
+    assert job["status"] == "succeeded", job
+    assert _image(client, project["id"], "diagram")["provider"] == "gpt-image"
+
+    # A chart is refused with the reason, before anything runs.
+    with Session(services.engine) as session:
+        row = session.get(ProjectImage, diagram["id"])
+        assert row is not None
+        row.kind = "chart"
+        session.add(row)
+        session.commit()
+    for call, body in (("redraw", paint), ("edit", {"instruction": "Bigger", **paint})):
+        with Session(services.engine) as session:
+            row = session.get(ProjectImage, diagram["id"])
+            assert row is not None
+            row.provider = "vega-lite"
+            session.add(row)
+            session.commit()
+        refused = client.post(f"{url}/{call}", json=body)
+        assert refused.status_code == 422 and "Charts are drawn by code" in refused.json()["detail"]

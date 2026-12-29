@@ -53,7 +53,7 @@ export function ImageRoomDialog({
   onFormat,
   onRestore,
   online = [],
-  kind,
+  paintBlocked = '',
   busy = false,
   busyLabel = '',
 }: {
@@ -73,8 +73,8 @@ export function ImageRoomDialog({
   onRestore?: (version: number) => void
   /** `useImageModels()`: the optional models signed in now. */
   online?: readonly string[]
-  /** The image's kind (a chart is never painted, so painting is not offered for it). */
-  kind?: string
+  /** Why ChatGPT may not paint any idea for this image ("Charts are drawn by code..."); '' = it may. */
+  paintBlocked?: string
   /** A job for this image is running: the board stays open, shows it, and fills in when the new ideas land. */
   busy?: boolean
   busyLabel?: string
@@ -125,7 +125,7 @@ export function ImageRoomDialog({
             <p className="mt-0.5 text-xs text-muted">Stay here: the new ideas appear on this board when they are ready.</p>
           </div>
         )}
-        <ImageModelPicker id="room-model" value={maker} onChange={setMaker} online={online} image={kind ? { kind } : null} />
+        <ImageModelPicker id="room-model" value={maker} onChange={setMaker} online={online} image={{ paint_blocked: paintBlocked }} />
 
         <section aria-labelledby="room-pick" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
