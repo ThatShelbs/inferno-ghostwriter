@@ -101,6 +101,7 @@ from inferno_ghostwriter.writer import (
     Dials,
     WriterError,
     finish_text,
+    humanize_sweep,
     merge_titles,
     push_revision,
     regenerate_titles,
@@ -511,6 +512,23 @@ async def tweak(project_id: int, body: TweakIn, session: SessionDep, services: S
     return JobOut(**job.model_dump())
 
 
+@router.post("/projects/{project_id}/humanize", response_model=JobOut, status_code=202)
+async def humanize_all(project_id: int, session: SessionDep, services: ServicesDep) -> JobOut:
+    """Humanize every flagged passage at once: each rewrite is checked on a copy, and only what reads better is saved."""
+    project = project_or_404(session, project_id)
+    if not project.markdown:
+        raise HTTPException(409, "Generate the post before humanizing it.")
+    _check_no_open_test(session, project_id)
+    _writable_persona(session, project.persona_id)
+    _check_idle(services, project_id)
+    job = await services.jobs.start(
+        "humanize_post",
+        lambda ctx: humanize_sweep(engine=services.engine, llm=services.llm, settings=services.settings, project_id=project_id, ctx=ctx),
+        project_id=project_id,
+    )
+    return JobOut(**job.model_dump())
+
+
 def _check_can_go_back(session: Session, services: Services, project: Project, steps: list[dict[str, Any]]) -> None:
     """Undo, redo and restore wait for whatever is changing the post; one that swaps images waits for those too."""
     assert project.id is not None
@@ -567,6 +585,7 @@ async def rewrite(project_id: int, body: RewriteIn, request: Request, session: S
     """Regenerate one highlighted section. The page stops it by dropping the request; nothing is changed then."""
     project_or_404(session, project_id)
     _check_no_open_test(session, project_id)
+    _check_idle(services, project_id)
     try:
         await while_connected(
             request,

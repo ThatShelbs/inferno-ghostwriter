@@ -17,6 +17,7 @@ from inferno_ghostwriter.writer.pipeline import (
 from inferno_ghostwriter.writer.revisions import MAX_REVISIONS, push_revision, word_count
 from inferno_ghostwriter.writer.schemas import ArticlePlan, Critique, ImageSlot, PostEdits, TextEdit, TitleOptions
 from inferno_ghostwriter.writer.section import SECTION_ACTIONS, SectionAction, rewrite_passage
+from inferno_ghostwriter.writer.sweep import humanize_sweep
 from inferno_ghostwriter.writer.tweak import TEXT_JOBS, apply_edits, finish_text, tweak_post
 
 __all__ = [
@@ -40,6 +41,7 @@ __all__ = [
     "ensure_placeholders",
     "finish_text",
     "generate_article",
+    "humanize_sweep",
     "merge_titles",
     "normalize_slots",
     "push_revision",

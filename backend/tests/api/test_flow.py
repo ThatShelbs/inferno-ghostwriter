@@ -112,8 +112,11 @@ def test_full_post_flow(client: TestClient, sample_docx: bytes, fake_llm: FakeLL
     assert "(illustrative data)" in project["images"][2]["caption"]
     # AI-generation detection ran (scan + judge) and the editor saw the scan's findings.
     report = project["authenticity"]
-    assert 0 <= report["score"] <= 100 and report["judge_score"] == 82 and report["label"]
-    assert any(f["source"] == "judge" for f in report["flagged"])
+    # The draft's paragraphs are too short for the twin test, so the Claude judge read it; humanizing made some of them
+    # long enough, so the finished post got the twin test.
+    assert "ai detection" in fake_llm.tasks() and report["judge_kind"] == "twin" and report["twin"]["total"] >= 1
+    assert 0 <= report["score"] <= 100 and report["judge_score"] == report["twin"]["score"] and report["label"]
+    assert report["flagged"] and all(f["quote"] in project["markdown"] for f in report["flagged"])
     critique_call = next(c for c in fake_llm.calls if c.get("task") == "critique")
     assert "AI-writing tells found by an automated scan" in critique_call["prompt"]
     assert "draft" in fake_llm.tasks() and "revision" in fake_llm.tasks()

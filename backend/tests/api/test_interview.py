@@ -70,8 +70,11 @@ def test_humanize_a_passage(client: TestClient, sample_docx: bytes, fake_llm: Fa
         f"/api/projects/{project['id']}/rewrite",
         json={"selection": passage, "instruction": "Stock closing line", "action": "humanize"},
     )
-    # Either the rewrite was kept, or it read less like the author and nothing changed (a clear 422).
+    # Either a rewrite was kept, or none of three beat the original and nothing changed (a clear 422).
     assert response.status_code in (200, 422), response.text
+    if response.status_code == 422:
+        assert "Tried 3 rewrites" in response.json()["detail"]
+        assert fake_llm.tasks().count("passage humanize") == 3
     rewrite = next(c for c in fake_llm.calls if c["task"] == "passage humanize")
     assert "Make this passage read like the author wrote it" in rewrite["prompt"]
 

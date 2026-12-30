@@ -45,16 +45,31 @@ Four parts, each compared with **your own posts** (`backend/src/inferno_ghostwri
 
 The writer works like a copilot that fills in the blanks the way you would. When the brief is thin, it invents vivid, plausible anecdotes, examples, scenarios and illustrative numbers in your storytelling style, because specific, lived-in prose is what reads as human. Technical facts, APIs, quotes and sources are never invented: references are checked against web search (see [references](references.md)). Review the post before publishing and change anything that is not yours.
 
-Humanizing happens in four places:
+Humanizing happens in five places:
 
 - **While drafting:** each part of the plan is written next to two real paragraphs of yours that do the same job (`passages.section_anchors`). The writer sees your opening paragraphs for the hook, your closest body paragraphs for each section, and your closings for the ending.
 - **In the editor's pass:** the critique sees the texture gaps and outlier sentences next to the scan's tells.
 - **Humanize rounds** (`writer/humanize.py`, prompt `humanize.md`) run after the editor's pass and before references:
-  1. Claude gets the flagged passages: detector outliers first, then twin giveaways, then texture and scan.
-  2. Each comes with one of your real paragraphs, and Claude returns find/replace edits for those passages only.
-  3. The post is checked again, and the edit is kept only if the score did not drop.
-  4. Rounds are set in **Settings → Humanizing** (default 1, 0 to turn off).
-- **The Humanize button:** on a flagged passage in the report, or *Humanize* in the highlight toolbar, it rewrites one passage next to your own paragraphs. If the rewrite reads less like you than the original (detector models, or the twin test), nothing changes and you are told so.
+  1. Every flagged sentence is traced to its paragraph: detector outliers first, then twin giveaways, then texture and scan. Headings, code, images and quoted blocks are never touched.
+  2. Each paragraph comes with one of your real paragraphs, and Claude returns find/replace edits for those passages only.
+  3. Each edit is checked on its own (see [How a rewrite is checked](#how-a-rewrite-is-checked)), so one bad edit never costs the good ones.
+  4. The post is checked again, and the best-scoring version is kept. The score never ends lower than it started.
+  5. Rounds are set in **Settings → Humanizing** (default 1, 0 to turn off).
+- **The Humanize button:** on a flagged passage in the report, or *Humanize* in the highlight toolbar, it rewrites one passage next to your own paragraphs. A rewrite that does not pass its check is tried again, up to three times, and each try is told what was wrong with the last one. If none is better, nothing changes and you are told why.
+- **Humanize all** (`writer/sweep.py`), on the *Reads as human* card and in the full report, does every flagged passage in one go:
+  - It works on a copy: up to three rounds, with a twin test twice the usual size, and passages that were turned down are tried again with the reason.
+  - Your post changes only at the end, as one entry in *History*, so *Undo last change* takes all of it back. If nothing beats the text you have, it stays. **Stop** ends it with nothing changed.
+  - The result shows the score before and after, every passage before and after, and what was left alone and why.
+  - It can take a few minutes: each round makes one to three writing calls (up to eight passages each) and at most two small checking calls.
+
+### How a rewrite is checked
+
+`authenticity/compare.py` decides, passage by passage:
+
+1. **Nothing broke.** Code checks that links, images, headings, code blocks, quoted blocks and attributed quotes are all still there, that no link was added, and that the length is reasonable.
+2. **No new stock phrasing** from the tell scan.
+3. **The detectors, in context.** The whole post is scored before and after, and only the passage's own sentences are compared. Small differences count as a tie. A passage too short to score is no evidence for either side.
+4. **A close call goes to a blind comparison.** Claude sees both versions next to your real paragraphs, without knowing which is the rewrite, and says which is closer to you. A tie keeps the rewrite, because the original was flagged. A clearly worse score from a trained model is final; one from the light check alone goes to the blind comparison too, because it is a rough signal.
 
 ## The detectors
 

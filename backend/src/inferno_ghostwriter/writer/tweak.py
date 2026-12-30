@@ -45,6 +45,7 @@ MAX_NEW_IMAGES_TOTAL = 22  # same cap as add_image.MAX_IMAGES
 TEXT_JOBS = (
     "generate_post",
     "tweak_post",
+    "humanize_post",
     "enrich_post",
     "add_reference_url",
     "redraw_reference",

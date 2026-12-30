@@ -17,8 +17,12 @@ All notable changes to Inferno Ghostwriter (called Proseferno before 0.2) are do
 - **Clearer errors when a structured answer is unusable.** With an API connection, an answer that never matched its format is discarded and asked for once more, and one that was cut short or declined says so instead of showing a JSON error.
 - **Template diagrams and slide layouts work on a Claude subscription.** Their answer formats were refused by Claude Code (a keyword it does not know) or too long for a Windows command line, so those pictures could not be designed over that connection.
 
+- **Humanize succeeds far more often.** A rewrite that is turned down is now tried again, up to three times, told what was wrong with the last one. The check itself is fairer: a passage is scored inside the post instead of alone (a rewrite in short sentences used to lose automatically), a tiny difference is a tie, and a close call goes to one blind side-by-side comparison. It also makes sure no link, image, code block or quote is lost. While a post is written, one bad edit no longer throws away the good ones.
+- **Flagged sentences with bold text, code or links can be humanized.** They used to show *Already changed*.
+
 ### Added
 
+- **Humanize all.** One button on the *Reads as human* card rewrites every flagged passage on a copy, checks each rewrite on its own, retries the ones that fail, and saves only the best-scoring version as a single change you can undo. It lists what changed and what it left alone. See `docs/ai-detection.md`.
 - **Edit right in the preview.** Click any text and type, with bold, italic and links a keystroke away; click elsewhere to save. Everything you did not touch keeps its exact Markdown, and code blocks and tables open as Markdown in place. *Edit Markdown* is still there, now with **Discard**. See `docs/voice-pipeline.md#edit-in-the-preview`.
 - **Stop anything.** Writing, feedback, references, added images, redraws (one or all), chart switches, highlighted sections and A/B tests all have a **Stop** button. Stopping a regeneration before its text is finished puts the old post back; stopping while images are drawn keeps the text and what is ready.
 - **Real undo and redo.** Step back and forth through the last 30 changes from the toolbar or with Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z. A full regeneration, a new title and added or removed images can now be undone too, with their pictures. Before, *Undo last change* pressed twice only went back and forth between two versions, and a regeneration cleared the history.

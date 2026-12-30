@@ -459,6 +459,8 @@ export function useProjectMutations(projectId?: number) {
     }),
     /** Apply the author's feedback with surgical edits; text and images that are not mentioned stay. */
     tweak: useMutation({ mutationFn: (feedback: string) => api.post<JobOut>(`/api/projects/${projectId}/tweak`, { feedback }) }),
+    /** Humanize every flagged passage at once, saved as one change. Follow the job with `useJob`. */
+    humanizeAll: useMutation({ mutationFn: () => api.post<JobOut>(`/api/projects/${projectId}/humanize`) }),
     /** Draw an image near a highlighted passage; Claude picks the spot and reworks adjacent text. Follow the job with `useJob`. */
     addImage: useMutation({ mutationFn: (body: AddImageIn) => api.post<JobOut>(`/api/projects/${projectId}/images`, body) }),
     /** Take back the last change (text, title, an added or removed image, a whole regeneration); again goes one further. */

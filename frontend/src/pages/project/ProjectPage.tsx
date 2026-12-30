@@ -22,6 +22,7 @@ import { ABCompare } from './ab/ABCompare'
 import { ABGenerationView } from './ab/ABGenerationView'
 import { ABReveal } from './ab/ABReveal'
 import { AuthenticityPanel } from './AuthenticityPanel'
+import { HumanizeResult } from './HumanizeResult'
 import { BrandKitCard } from './BrandKitCard'
 import { EvolutionCard } from './EvolutionCard'
 import { ExportDialog } from './ExportDialog'
@@ -45,6 +46,7 @@ const MODE_TABS: TabItem<'preview' | 'markdown'>[] = [
 
 const FAILED_TITLE: Record<string, string> = {
   tweak_post: 'Could not apply your feedback',
+  humanize_post: 'Could not humanize the post',
   enrich_post: 'Could not add references',
   redraw_reference: 'Could not redraw that reference',
   add_image: 'Could not add the image',
@@ -58,6 +60,7 @@ const FAILED_TITLE: Record<string, string> = {
 /** What a banner says while a job other than a full generation changes the post. */
 const RUNNING_TITLE: Record<string, string> = {
   tweak_post: 'Applying your feedback…',
+  humanize_post: 'Humanizing the whole post…',
   enrich_post: 'Finding references…',
   redraw_reference: 'Finding a new reference…',
   add_reference_url: 'Adding your link…',
@@ -71,6 +74,7 @@ const RUNNING_TITLE: Record<string, string> = {
 }
 const PROGRESS_LABEL: Record<string, string> = {
   tweak_post: 'Feedback progress',
+  humanize_post: 'Humanize progress',
   add_image: 'Image progress',
   interview: 'Interview progress',
   ab_decide: 'A/B decision progress',
@@ -539,7 +543,7 @@ function Editor({ project, banner, busy, onRegenerate, onABTest, onOpenSettings,
           <BrandKitCard project={project} disabled={busy} />
         </RailGroup>
         <RailGroup id="quality" title="Quality checks" hint="Authenticity, voice fidelity, persona learning">
-          <AuthenticityPanel project={project} />
+          <AuthenticityPanel project={project} busy={busy} dirty={dirty || editing} onStarted={onTweakStarted} />
           <FidelityPanel project={project} />
           <EvolutionCard project={project} />
         </RailGroup>
@@ -664,6 +668,8 @@ export function ProjectPage() {
         Open “Edit brief &amp; settings” to answer them, then regenerate the post.
       </Notice>
     )
+  } else if (finished?.kind === 'humanize_post' && finished.state.status === 'succeeded') {
+    banner = <HumanizeResult result={finished.state.result ?? {}} />
   } else if (finished?.kind === 'enrich_post' && finished.state.status === 'succeeded') {
     const added = Number(finished.state.result?.added ?? 0)
     banner = (

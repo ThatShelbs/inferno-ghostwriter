@@ -11,6 +11,7 @@ const KIND_WORDS: Record<string, string> = {
   reference: 'a reference change',
   sync: 'the sync from the published version',
   generate: 'regenerating the post',
+  humanize: 'Humanize all',
 }
 
 /** What one step of the history changed, in a few words: "your edit", "removing an image (Diagram)". */

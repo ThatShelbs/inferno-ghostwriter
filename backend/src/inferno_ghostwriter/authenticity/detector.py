@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from inferno_ghostwriter.authenticity.heuristics import AuthorProfile, ScanResult, profile_author, scan
 from inferno_ghostwriter.authenticity.local_detector import Detector, detector_report, get_detector
+from inferno_ghostwriter.authenticity.locate import quote_from_source
 from inferno_ghostwriter.authenticity.passages import author_passages
 from inferno_ghostwriter.authenticity.texture import TextureReport, author_texture, texture_report
 from inferno_ghostwriter.authenticity.twin import still_holds, twin_test
@@ -245,4 +246,5 @@ async def analyze(
                 )
             except LLMError as exc:
                 judge_error = str(exc)
-    return report(scan_result, judgement, judge_error, texture=texture, twin=twin, detectors=detectors, detector_error=detector_error)
+    found = report(scan_result, judgement, judge_error, texture=texture, twin=twin, detectors=detectors, detector_error=detector_error)
+    return quote_from_source(found, markdown)

@@ -557,6 +557,8 @@ def _structured_payload(name: str, prompt: str = "", is_showcase: bool = False) 
         }
     if name == "PostEdits":
         return _humanize_edits(prompt) if "<targets>" in prompt else _post_edits(prompt)
+    if name == "CloserVerdicts":
+        return {"verdicts": [{"number": i + 1, "closer": "same", "reason": ""} for i in range(prompt.count("<passage number="))]}
     if name == "TwinVerdicts":
         return _twin_verdicts(prompt)
     if name == "InterviewQuestions":
@@ -960,6 +962,14 @@ def _post_edits(prompt: str) -> dict[str, Any]:
 
 
 DEMO_HUMANIZE = " Ask me how I know: one Tuesday, one dashboard, one very confused VP."
+# One aside per rewritten passage, so a demo sweep does not repeat itself.
+DEMO_HUMANIZE_LINES = (
+    DEMO_HUMANIZE,
+    " I have the calendar invite to prove it.",
+    " We argued about it for 40 minutes. The bar chart won.",
+    " My first version was wrong, by the way.",
+    " Nobody told me that in 2019.",
+)
 DEMO_INTERVIEW = [
     "What is the worst pie chart you have ever had to defend in a meeting?",
     "What finally made you switch to bar charts?",
@@ -969,13 +979,13 @@ DEMO_INTERVIEW = [
 
 
 def _humanize_edits(prompt: str) -> dict[str, Any]:
-    """Give the first target that appears in the post a specific, lived-in aside."""
+    """Give each target that appears in the post a specific, lived-in aside."""
     post = prompt.split("<post>", 1)[-1].split("</post>", 1)[0]
     targets = re.findall(r"<target number=\"\d+\"[^>]*>\n(.*?)\n</target>", prompt, flags=re.S)
-    quote = next((t.strip() for t in targets if t.strip() and t.strip() in post), "")
+    quotes = [t.strip() for t in targets if t.strip() and t.strip() in post]
     return {
-        "summary": "Gave the most machine-like passage a concrete moment.",
-        "edits": [{"find": quote, "replace": quote + DEMO_HUMANIZE}] if quote else [],
+        "summary": "Gave the most machine-like passages a concrete moment.",
+        "edits": [{"find": q, "replace": q + DEMO_HUMANIZE_LINES[i % len(DEMO_HUMANIZE_LINES)]} for i, q in enumerate(quotes)],
         "image_changes": [],
     }
 

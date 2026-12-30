@@ -129,6 +129,7 @@ const KIND_LABEL: Record<string, string> = {
   edit: 'Before edit',
   restore: 'Before restore',
   image: 'Before image change',
+  humanize: 'Before Humanize all',
   reference: 'Before reference change',
   title: 'Before new title',
   sync: 'Before sync',
