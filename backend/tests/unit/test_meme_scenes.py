@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 import pytest
 
@@ -10,17 +11,27 @@ from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.demo import DEMO_MEME_TEXTS, FakeLLM, meme_ideas_payload
 from inferno_ghostwriter.images import casting
 from inferno_ghostwriter.images.memes import ArtDirection, MemeContext, MemeMaker, scenes
-from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FORMATS, PAINT_ONLY, build_spec, get_format, menu, paint_name
+from inferno_ghostwriter.images.memes.formats import (
+    ALL_FORMATS,
+    FAMOUS_FAMILIES,
+    FORMATS,
+    PAINT_ONLY,
+    build_spec,
+    get_format,
+    menu,
+    paint_name,
+)
 from inferno_ghostwriter.images.memes.generate import FIXED_CAST, concept_build, paint_cast, paint_prompt, paints_homage
 from inferno_ghostwriter.images.memes.specs import MemeConcept, MemeIdeas
+from inferno_ghostwriter.images.references import MEME_REFERENCES
 
 POST = MemeContext(title="Pie Charts Are Lame", markdown="# Pie Charts Are Lame\n\nUse bars.", voice_profile="", brief="Closing laugh")
 ART = ArtDirection(visual_style="flat vector")
 
 # Formats that recreate one famous picture: every one needs its whole scene.
-FAMOUS = [f for f in PAINT_ONLY if f.family in ("classic", "caption") and f.id != "classic_caption"]
-# The brain ladder shows no one: its four pictures are staged, with nobody to dress.
-NO_PLAYERS = {"expanding_brain"}
+FAMOUS = [f for f in PAINT_ONLY if f.family in (*FAMOUS_FAMILIES, "caption") and f.id != "classic_caption"]
+# Pictures of things only (the brain ladder, the iceberg, the tower): staged, with nobody to dress.
+NO_PLAYERS = {"expanding_brain", *(fid for fid, lead in scenes.PINNED_CAST.items() if lead == "nobody")}
 
 
 def pitch(format_id: str) -> MemeConcept:
@@ -74,16 +85,17 @@ def test_charts_artifacts_and_comics_carry_only_their_joke_logic() -> None:
         assert scenes.brief(fmt.id) == "" and scenes.look(fmt.id) == "" and scenes.writers(fmt.id), fmt.id
 
 
-def test_scenes_never_offer_a_retired_character_or_a_weapon() -> None:
+def test_scenes_never_offer_a_retired_character_and_keep_the_originals_props() -> None:
     retired = re.compile(r"\b(ghosts?|robots?)\b", re.I)
-    armed = re.compile(r"\b(guns?|pistols?|rifles?|knife|knives)\b", re.I)
     for format_id, scene in scenes.SCENES.items():
-        text = _text(scene)
-        assert not retired.search(text), format_id
-        # The astronaut's pistol is the one prop the app never draws: its scene says what replaces it.
-        if format_id != "always_has_been":
-            assert not armed.search(text), format_id
-    assert "pointing" in _text(scenes.SCENES["always_has_been"])
+        assert not retired.search(_text(scene)), format_id
+    # A meme stays true to its original: the astronauts hold their pistols, the shooter aims at his target.
+    for format_id in ("always_has_been", "always_has_been_double"):
+        astronauts = scenes.SCENES[format_id]
+        assert "a silver pistol" in _text(astronauts) and "holding a pistol on" in astronauts.must_keep
+        assert "never a weapon" not in _text(astronauts)
+    shooter = scenes.SCENES["olympic_shooter"]
+    assert "a target out of frame" in shooter.must_keep and "aiming at the viewer or at each other" in shooter.common_failures
 
 
 def test_the_writers_menu_says_why_each_format_works_and_how_it_may_be_remixed() -> None:
@@ -153,7 +165,7 @@ def test_a_famous_format_keeps_its_originals_cast() -> None:
         "blinking",
         "hide_the_pain",
     } <= people
-    assert set(FIXED_CAST.values()) <= {"person", "dog", "cat"}
+    assert set(FIXED_CAST.values()) <= {"person", "dog", "cat", "creature", "nobody"}
     # Comics, the caption meme and the brain ladder have no cast to keep: the house roll still plays them.
     for format_id in ("comic_strip_3", "comic_grid_4", "classic_caption", "expanding_brain"):
         fmt = get_format(format_id)
@@ -168,6 +180,45 @@ def test_a_famous_format_keeps_its_originals_cast() -> None:
     # The author can still ask for someone else.
     asked = ArtDirection(visual_style="x", note="make it a dog")
     assert paint_cast(drake, "joke", asked) == "dog"
+
+
+def test_a_meme_of_animals_or_things_is_never_cast_with_people() -> None:
+    def characters(format_id: str, *, named: bool = True, ask: str = "") -> str:
+        fmt = get_format(format_id)
+        assert fmt is not None
+        art, idea = ArtDirection(visual_style="x", note=ask), pitch(format_id)
+        kind = paint_cast(fmt, idea.premise, art)
+        brief = paint_prompt(fmt, concept_build(fmt, idea), sch=None, art=art, concept=idea, cast_kind=kind, named=named)
+        return brief.split("Characters:")[1].split("\n")[0]
+
+    assert FIXED_CAST["dinosaur_comet"] == "creature" and FIXED_CAST["iceberg"] == "nobody"
+    assert "The original meme's own cast" in characters("dinosaur_comet")
+    # The description-only retry keeps the dinosaurs too, instead of asking for the house's cartoon people.
+    assert "Exactly the animals" in characters("dinosaur_comet", named=False)
+    assert "Nobody: no people" in characters("iceberg") and "Nobody: no people" in characters("iceberg", named=False)
+    # The author can still ask for someone.
+    assert "Recast" in characters("dinosaur_comet", ask="make them people")
+    assert "one small onlooker, a cartoon cat" in characters("iceberg", ask="add a cat")
+
+
+def test_the_office_and_linkedin_favorites_are_offered_only_when_painting() -> None:
+    work = [f for f in ALL_FORMATS if f.family == "work"]
+    assert len(work) == 29 and all(f.paint_only and f.fit_tags and f.signature for f in work)
+    assert {"dinosaur_comet", "olympic_shooter", "same_picture", "trade_offer"} <= {f.id for f in work}
+    assert "Office and LinkedIn favorites" in menu(painted=True) and "Office and LinkedIn favorites" not in menu()
+    for fmt in work:
+        words = DEMO_MEME_TEXTS[fmt.id]
+        assert set(words) == {s.name for s in fmt.slots}, fmt.id
+        assert all(len(words[s.name]) <= s.max_chars and (words[s.name] or s.optional) for s in fmt.slots), fmt.id
+        assert fmt.id in MEME_REFERENCES, fmt.id
+
+
+async def test_a_round_drawn_by_code_is_dealt_only_families_it_can_draw() -> None:
+    for seed in range(12):
+        llm = FakeLLM()
+        await MemeMaker(llm, Settings()).make("", replace(POST, seed=seed), ART)
+        card = next(row for row in llm.calls[0]["prompt"].splitlines() if row.startswith("- Family card"))
+        assert "`chart`" in card and "`artifact`" in card and not re.search("`(classic|work|comic|caption)`", card)
 
 
 def test_this_is_fine_is_painted_as_the_dog_it_is() -> None:
@@ -205,5 +256,5 @@ def test_every_paintable_format_gets_a_brief_with_staging_for_every_role(fmt: ob
 
 
 def test_code_drawn_and_paint_only_formats_are_all_covered() -> None:
-    assert len(FORMATS) == 10 and len(PAINT_ONLY) == 27 and len(scenes.SCENES) == 37
+    assert len(FORMATS) == 10 and len(PAINT_ONLY) == 57 and len(scenes.SCENES) == 67
     assert sum(1 for s in scenes.SCENES.values() if s.staged) == len(FAMOUS) + 1  # plus the caption meme's loose scene

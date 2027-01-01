@@ -33,5 +33,5 @@ Avoid: explaining the joke in the caption, "When you..." with no twist, labels t
 ## Who is in it
 
 - **Famous formats** keep their original's cast, dressed like the original, so write the joke for them. One may carry ONE change from its original that ties it to this post (`remix`): the setting themed to the post, one prop swapped, a costume detail. The catalog's remix rule for each format says what may change and what must stay. Who looks where, the panel order and the emotional arc never change, and a meme that needs more than one change wants another format.
-- **Comics and the caption meme** have our own cast, rolled by code (mostly people, now and then an animal or a robot), so write jokes that work with any of them. The expression carries half the joke: a blank stare, a frozen smile, sweat.
+- **Comics and the caption meme** have our own cast, rolled by code (people, now and then a robot; never an animal unless the author asks), so write jokes that work with either. The expression carries half the joke: a blank stare, a frozen smile, sweat.
 - **Chart and artifact jokes** have nobody in them: the deadpan realism is the joke.

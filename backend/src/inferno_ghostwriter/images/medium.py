@@ -20,8 +20,8 @@ ART_DIRECTION = (
 ART_DIRECTION_MAX = 400
 
 PAINTED_CAST = (
-    "an original cartoon character: usually a person (varied ages and skin tones), now and then a dog, a cat or a robot; "
-    "never a real person or anyone else's character"
+    "an original cartoon character: a person (varied ages and skin tones), now and then a robot; never an animal "
+    "unless the author asks for one, and never a real person or anyone else's character"
 )
 
 # The one rule for every picture code draws (it rides on the brand guidance of each drawing prompt).

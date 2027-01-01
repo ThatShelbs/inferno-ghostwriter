@@ -159,6 +159,8 @@ const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n 
 /**
  * The request for a new round: one format is sent as the round's format (the room pitches only in it); several are
  * named in the note, with the seeds, the steers and the author's words. The note fits the server's 500 characters.
+ * The server skips the format names and seeds when it reads who should be in the picture ("Yelling at the cat" asks for
+ * no cats), so change these two openings together with `_APP_TEXT` in backend/.../images/casting.py.
  */
 export function roundRequest(ask: RoundAsk): { note: string; format: string | null } {
   const parts: string[] = []

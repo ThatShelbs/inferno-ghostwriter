@@ -12,7 +12,8 @@ the writers improvised the joke, the painter improvised the scene and the judge 
 - ``beats``: panel by panel, the camera (shot, angle, crop) and each role's position, body angle, gaze, pose and face;
 - ``why_it_works``, ``may_change``, ``must_keep``: the joke's logic and how far a remix may go;
 - ``common_failures``: the ways a recreation stops reading as the original;
-- ``lead``: who plays it (``person`` or ``dog``) when the format fixes its cast, "" when code rolls the cast.
+- ``lead``: who plays it when the format fixes its cast (``person``, ``dog``, ``creature`` for any other animal the scene
+  describes, ``nobody`` for a picture of things only), "" when code rolls the cast.
 
 One source feeds the writers' room (``writers``: why it works and the remix rules, in the format menu), the painter
 (``brief``: the whole scene, in the painting brief), the build and edit calls (``staging``) and the picture judge
@@ -580,48 +581,111 @@ SCENES: dict[str, FormatScene] = {
         internet_name="Always Has Been (Wait, It's All Ohio?)",
         source="a digital collage of two astronauts in orbit",
         setting=(
-            "Low orbit: a huge planet fills the left third of the picture, lit from the right, against a black field of "
+            "Open space: one whole round planet fills the left third of the picture, against black sky with a few faint "
             "stars. The planet's face shows what everything turns out to be."
         ),
-        light="Hard sunlight from the right on white space suits; deep black shadow.",
+        light="Hard, flat sunlight on white space suits; deep black shadow.",
         players=(
             Player(
                 "realizer",
-                "an astronaut in a bulky white space suit with a square backpack, thick gloves and a mirrored gold visor "
-                "that hides the face",
+                "an astronaut in a white space suit and a round white helmet, its dark open visor hiding the face, a white air "
+                "tank on the back joined to the helmet by a hose",
             ),
-            Player("knower", "a second astronaut in the same white suit and mirrored visor, floating a little nearer the camera"),
+            Player("knower", "a second astronaut in the same white suit, helmet and tank, much nearer the camera and about twice as big"),
         ),
         beats=(
             Beat(
                 "The scene",
-                "wide shot, the planet on the left, both astronauts floating on the right, one behind the other",
+                "wide shot, the planet on the left, the small astronaut low in the centre, the big one filling the right edge",
                 (
                     (
                         "realizer",
-                        "centre, floating with his back three-quarters to the camera, helmet turned to stare at the planet, "
-                        "arms slack with shock",
+                        "low in the centre and small, seen from the side and slightly behind, facing left, staring at the planet, "
+                        "arms slack with shock, his back to the second astronaut",
                     ),
                     (
                         "knower",
-                        "right foreground and larger, in profile facing left, one arm stretched straight out toward the "
-                        "back of the first astronaut, entirely calm (the original levels a pistol; here it is a steady "
-                        "pointing hand or a harmless prop from the post)",
+                        "right foreground, cut off at the thighs, in profile facing left, one arm stretched straight out toward the "
+                        "back of the first astronaut, entirely calm, a silver pistol level in the gloved hand",
                     ),
                 ),
-                "the shocked question beside the first astronaut, the calm answer beside the second, a label on the planet",
+                "the shocked question in the black sky above the first astronaut, the calm answer higher up beside the second's "
+                "helmet, a label on the planet",
             ),
         ),
         why_it_works=(
             "A horrified discovery met with total calm: it was never otherwise. The planet shows the 'all of it' at a "
             "glance and the second astronaut's two words close the trap."
         ),
-        may_change="what covers the planet and what the second astronaut holds out (never a weapon), themed to the post",
-        must_keep="space, a big planet, two astronauts one behind the other, the front one staring at the planet, question then answer",
+        may_change="what covers the planet and one themed detail on the suits",
+        must_keep=(
+            "space, a whole planet on the left, two astronauts one behind the other and both facing it, the front one small, the "
+            "one behind much bigger and holding a pistol on him, question then answer"
+        ),
         common_failures=(
             "astronauts side by side facing the camera",
+            "both the same size",
             "no planet",
-            "both looking shocked",
+            "the one behind empty-handed or only pointing",
+            "flags on the suits",
+        ),
+        lead="person",
+    ),
+    "always_has_been_double": FormatScene(
+        internet_name="Always Has Been, Extended (Three Astronauts)",
+        source="an extended edit of a digital collage of astronauts in orbit, with one more astronaut behind",
+        setting=(
+            "Open space: one whole round planet on the left, against black sky with a few faint stars. The planet's face shows "
+            "what everything turns out to be."
+        ),
+        light="Hard, flat sunlight on white space suits; deep black shadow.",
+        players=(
+            Player(
+                "realizer",
+                "an astronaut in a white space suit and a round white helmet, its dark open visor hiding the face, a white air "
+                "tank on the back joined to the helmet by a hose",
+            ),
+            Player("knower", "a second astronaut in the same white suit, helmet and tank, about twice as big as the first"),
+            Player("last_word", "a third astronaut in the same white suit, helmet and tank, as big as the second and a little higher"),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "extra-wide shot, everyone in one line from left to right: planet, small astronaut, big astronaut, big astronaut",
+                (
+                    (
+                        "realizer",
+                        "small and low beside the planet, seen from the side, facing left, staring at the planet, arms slack with shock",
+                    ),
+                    (
+                        "knower",
+                        "in the middle, in profile facing left, one arm stretched straight out toward the back of the first "
+                        "astronaut, calm, unaware of the one behind, a silver pistol level in the gloved hand",
+                    ),
+                    (
+                        "last_word",
+                        "at the right, in the very same pose as the second astronaut, facing left, one arm stretched straight out "
+                        "toward the second astronaut's back, another silver pistol in hand, just as calm",
+                    ),
+                ),
+                "one line in the black sky above each astronaut, read from left to right, and a label on the planet",
+            ),
+        ),
+        why_it_works=(
+            "The one who thought they had the last word turns out to be in the middle of the queue: the same trap closes twice, "
+            "and the third line tops the second."
+        ),
+        may_change="what covers the planet and one themed detail on the suits",
+        must_keep=(
+            "space, a whole planet on the left, three astronauts in one line all facing it, the first small, the second and third "
+            "big and in the same pose, each holding a pistol on the one ahead, three lines read from left to right"
+        ),
+        common_failures=(
+            "only two astronauts",
+            "the third one facing the other way",
+            "the second one looking back",
+            "either one behind empty-handed or only pointing",
+            "flags on the suits",
         ),
         lead="person",
     ),
@@ -1155,6 +1219,1078 @@ SCENES: dict[str, FormatScene] = {
         ),
         lead="person",
     ),
+    # -- office and LinkedIn favorites ------------------------------------------------------------------------------
+    "dinosaur_comet": FormatScene(
+        internet_name="Oh No! The Economy! (Dinosaurs and the Asteroid)",
+        source="a single-panel internet cartoon, simple outlines and flat colours",
+        setting=(
+            "A prehistoric plain with ferns, a few palms and a smoking volcano far off. The sky takes up more than half the "
+            "picture, and a huge comet with a long burning tail fills one upper corner of it, seconds from the ground."
+        ),
+        light="A warm orange glare from the comet over everything, long shadows pointing away from it.",
+        players=(
+            Player("speaker", "a green T. rex with a big head, tiny arms and small round eyes, the largest dinosaur in the group"),
+            Player("herd", "two or three other dinosaurs: a long-necked one, a three-horned one, a small one"),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "wide shot from low on the plain, the dinosaurs across the lower third, the comet high on the other side",
+                (
+                    (
+                        "speaker",
+                        "stands in front of the herd, head tipped up toward the comet, tiny arms raised, mouth open in "
+                        "dismay about entirely the wrong thing",
+                    ),
+                    ("herd", "all stare up at the comet beside the speaker, mildly worried, nobody running"),
+                ),
+                "the petty worry in a speech bubble from the T. rex; an optional label on the comet and one on the herd",
+            ),
+        ),
+        why_it_works=(
+            "Extinction is seconds away and the dinosaur frets about something small and human: the size of the comet "
+            "against the pettiness of the line is the whole joke."
+        ),
+        may_change="what the comet is made of or labelled with, and one small office prop on a dinosaur, themed to the post",
+        must_keep="dinosaurs on the ground looking up, one enormous burning comet about to hit, one speech bubble that misses the point",
+        common_failures=(
+            "the comet small or already landed",
+            "dinosaurs running or screaming in terror",
+            "dinosaurs looking at the viewer instead of the sky",
+            "a line that is about the comet itself",
+        ),
+        lead="creature",
+    ),
+    "olympic_shooter": FormatScene(
+        internet_name="Turkish Olympic Shooter (Full Gear vs. No Gear)",
+        source="two press photographs from the shooting events at the 2024 Olympics, side by side",
+        setting=(
+            "An indoor Olympic shooting hall in both panels: a deep blue wall with large, soft abstract shapes in lighter "
+            "blues. Right panel: a couple of press photographers out of focus in the stands above the wall. The target is far "
+            "out of frame."
+        ),
+        light="Bright, even sports-hall light.",
+        players=(
+            Player(
+                "geared",
+                "a young competitor with short dark hair in a stiff, padded black, red and grey shooting suit with straps and "
+                "buckles, a red headband holding a black blinder over one eye, a big round sight in front of the other, a "
+                "thick padded glove",
+                "a long, high-tech Olympic target rifle full of knobs and adjusters",
+            ),
+            Player(
+                "casual",
+                "a lean man of about fifty with short, tousled silver-grey hair, in ordinary everyday glasses, a loose white "
+                "sports T-shirt and dark trousers; no visor, no lens, no ear defenders",
+                "a small sports air pistol",
+            ),
+        ),
+        beats=(
+            Beat(
+                "Left panel",
+                "medium shot from the waist up, three-quarters from the front",
+                (
+                    (
+                        "geared",
+                        "leans back with the rifle at the shoulder and an elbow braced on the hip, aiming past the camera at the "
+                        "far target outside the frame, body locked and tense, face half hidden behind all the equipment",
+                    ),
+                ),
+                "the over-equipped way as a caption under or over the panel",
+            ),
+            Beat(
+                "Right panel",
+                "medium shot from the thighs up, the man the same size as the left shooter",
+                (
+                    (
+                        "casual",
+                        "stands upright and loose, one arm straight out to the left toward the far target outside the frame, the "
+                        "other hand resting in his trouser pocket, both eyes open, face perfectly relaxed",
+                    ),
+                ),
+                "the plain way as a caption under or over the panel",
+            ),
+        ),
+        why_it_works=(
+            "Same games, same kind of medal: one needs every gadget made, the other turned up in a T-shirt. The hand "
+            "in the pocket says the plain way is the expert's way."
+        ),
+        may_change="what the left one's gadgets are and what each one holds (a laptop, a pencil, a pointer), themed to the post",
+        must_keep=(
+            "two shooters side by side, each aiming at a target out of frame; the left covered in equipment; the "
+            "right in a T-shirt and ordinary glasses with one hand in his pocket"
+        ),
+        common_failures=(
+            "aiming at the viewer or at each other",
+            "the right one wearing any gear",
+            "no hand in the pocket",
+            "flags, rings, sponsor names or lettering on the clothes or the wall",
+        ),
+        lead="person",
+    ),
+    "same_picture": FormatScene(
+        internet_name="They're the Same Picture (The Office)",
+        source="two stills of a 2000s mockumentary sitcom set in an office, stacked",
+        setting="A plain paper-company office: beige walls, a desk, blinds and filing cabinets out of focus behind.",
+        light="Flat fluorescent office light.",
+        players=(
+            Player(
+                "worker",
+                "a woman in her late twenties with shoulder-length wavy light-brown hair, in a pale button-up blouse and a soft cardigan",
+            ),
+            Player("sheets", "two printed sheets of paper of the same size"),
+        ),
+        beats=(
+            Beat(
+                "Top panel",
+                "close-up on a desk from above, the two sheets side by side filling the frame",
+                (("sheets", "held up next to each other by two hands at the edges, one label printed large on each"),),
+                "a label on each sheet; an optional subtitle along the bottom",
+            ),
+            Beat(
+                "Bottom panel",
+                "medium close-up at eye level, head and shoulders",
+                (
+                    (
+                        "worker",
+                        "looks straight at the viewer with a small, patient, closed-mouth smile and slightly raised brows: "
+                        "she has checked, and there is no difference",
+                    ),
+                ),
+                "her verdict as a subtitle along the bottom",
+            ),
+        ),
+        why_it_works="Somebody insists there is a difference; her polite little smile settles that there is none.",
+        may_change="what is on her desk and what the sheets look like, themed to the post",
+        must_keep="two sheets side by side above, the calmly smiling office worker below, her flat verdict as the last words",
+        common_failures=(
+            "an angry or confused worker",
+            "only one sheet",
+            "the verdict placed above the sheets",
+        ),
+        lead="person",
+    ),
+    "boardroom_suggestion": FormatScene(
+        internet_name="Boardroom Meeting Suggestion",
+        source="a webcomic page, clean ink lines and flat colours",
+        setting=(
+            "A corporate boardroom high in a glass skyscraper: a long table, a chart on an easel, big windows with sky "
+            "behind. The last panel is outside, along the building's glass front."
+        ),
+        light="Flat comic daylight.",
+        players=(
+            Player("boss", "a stocky middle-aged man with slicked dark hair in a dark suit and red tie"),
+            Player("pleaser_one", "a woman with a neat bob in a grey suit jacket"),
+            Player("pleaser_two", "a man with glasses, a shirt and a tie"),
+            Player("honest_one", "a relaxed young man with messy brown hair in a casual shirt, no tie"),
+        ),
+        beats=(
+            Beat(
+                "Panel 1 (wide, on top)",
+                "wide shot of the table from its foot",
+                (("boss", "stands at the head of the table, one arm out, asking the room"),),
+                "the boss's question in a speech bubble",
+            ),
+            Beat(
+                "Panel 2 (a row of three)",
+                "three equal medium close-ups side by side",
+                (
+                    ("pleaser_one", "answers brightly, one finger up"),
+                    ("pleaser_two", "answers eagerly, leaning in"),
+                    ("honest_one", "leans back in his chair and says the obvious thing with a shrug"),
+                ),
+                "one short speech bubble each, in reading order",
+            ),
+            Beat(
+                "Panel 3 (lower left)",
+                "tight close-up",
+                (("boss", "glares at the honest one, brows down, jaw set, face darkening"),),
+            ),
+            Beat(
+                "Panel 4 (lower right)",
+                "wide shot outside the skyscraper",
+                (("honest_one", "flies backwards out of a smashed window high up, arms and legs flailing, bits of glass around him"),),
+            ),
+        ),
+        why_it_works="Two safe answers build the rhythm, the true one breaks it, and the punishment proves nobody wanted the truth.",
+        may_change="what is on the easel and what the room holds, themed to the post",
+        must_keep="the question, three answers in a row, the boss's glare, the third person thrown out of the window",
+        common_failures=(
+            "the wrong person thrown out",
+            "words in the last two panels",
+            "the answers out of order",
+        ),
+        lead="person",
+    ),
+    "trade_offer": FormatScene(
+        internet_name="Trade Offer",
+        source="a still from a short vertical video with bold text laid over it",
+        setting="A plain indoor wall behind him, softly lit; a wide red banner across the top of the picture.",
+        light="Soft indoor light on the face.",
+        players=(Player("dealer", "a young man with short dark hair in a dark suit, white shirt and dark tie, very serious"),),
+        beats=(
+            Beat(
+                "The picture",
+                "medium shot at eye level, dead centre, facing the viewer",
+                (
+                    (
+                        "dealer",
+                        "stands square to the viewer below the banner, fingertips pressed together in front of his chest, "
+                        "chin a little down, a sly, businesslike look from under his brows",
+                    ),
+                ),
+                "the banner's words between two small warning triangles; under it, what he receives in a column on the left "
+                "and what you receive in a column on the right; an optional label on his chest",
+            ),
+        ),
+        why_it_works="The solemn banner and the businesslike pose frame a robbery as a fair deal; the right column gives it away.",
+        may_change="one prop on the dealer or his tie's pattern, themed to the post",
+        must_keep=(
+            "the red banner on top, two columns under it (what he receives on the left, what you receive on the right), "
+            "the suited man in the middle with his fingertips together"
+        ),
+        common_failures=(
+            "the columns swapped",
+            "a friendly handshake pose",
+            "no banner",
+        ),
+        lead="person",
+    ),
+    "iceberg": FormatScene(
+        internet_name="The Iceberg",
+        source="a photo composite of an iceberg seen above and below the waterline",
+        setting=(
+            "Open sea cut in half by the waterline about a quarter of the way down: pale sky above, water below that "
+            "darkens from turquoise to near-black at the bottom."
+        ),
+        light="Cold, bright daylight on the tip; the light fades with depth until the bottom is almost lost.",
+        beats=(
+            Beat(
+                "The scene",
+                "straight-on cross-section, the whole iceberg in the frame, centred",
+                (
+                    ("tip", "a small, clean, sunlit peak above the water"),
+                    ("mass", "a jagged body many times larger under the water, filling most of the picture"),
+                ),
+                "one label on the tip, the rest going down the underwater mass in order, the last at the very bottom",
+            ),
+        ),
+        why_it_works="Everybody argues about the tip; each label deeper is truer and worse, and the last one is the punchline.",
+        may_change="small things frozen into the ice, themed to the post",
+        must_keep="a small tip above the waterline, a far bigger mass below, labels in order from the surface to the dark bottom",
+        common_failures=(
+            "the tip as big as the part below",
+            "labels out of order",
+            "labels too dim to read at the bottom",
+        ),
+        lead="nobody",
+    ),
+    "one_digging": FormatScene(
+        internet_name="One Guy Digging While Everyone Watches",
+        source="a press-style photograph of a road-works crew, often redrawn as a cartoon",
+        setting="A street with the asphalt cut open: a waist-deep hole, a mound of earth, traffic cones, barriers and a parked van.",
+        light="Plain overcast daylight.",
+        players=(
+            Player(
+                "digger",
+                "a sweating worker in a muddy orange high-visibility vest, a hard hat and heavy boots",
+                "a shovel full of earth",
+            ),
+            Player(
+                "watchers",
+                "a row of four people in spotless high-visibility vests and hard hats, shirts and ties under them",
+                "clipboards, a phone and a coffee cup between them",
+            ),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "wide shot at eye level, the hole in the centre foreground",
+                (
+                    ("digger", "alone in the hole up to the waist, bent over the shovel mid-swing, straining"),
+                    (
+                        "watchers",
+                        "stand in a loose half-circle around the edge, hands on hips or arms folded, looking down at the "
+                        "digger, thoroughly at ease",
+                    ),
+                ),
+                "one short label on each person, on the vest or just above the hat",
+            ),
+        ),
+        why_it_works="Counting the people who watch is the joke: every label is a role, and only one of them holds a shovel.",
+        may_change="what is being dug up and what the watchers hold, themed to the post",
+        must_keep="exactly one person working in the hole, everyone else standing around it watching, a label on each",
+        common_failures=(
+            "a watcher who helps",
+            "more than one shovel in use",
+            "watchers looking away from the hole",
+        ),
+        lead="person",
+    ),
+    "dependency_tower": FormatScene(
+        internet_name="Dependency (xkcd 2347)",
+        source="a black-and-white stick-figure webcomic panel, thin hand-drawn lines on white",
+        setting="A plain white page; the tower stands on a single ground line in the middle.",
+        light="None: thin black line art on white, at most one accent colour on the tiny block.",
+        beats=(
+            Beat(
+                "The scene",
+                "straight-on front view, the whole tower in the frame",
+                (
+                    (
+                        "tower",
+                        "dozens of plain rectangular blocks of every size stacked high, wide slabs balanced on small ones, "
+                        "leaning a little, improbably still standing",
+                    ),
+                    (
+                        "tiny_block",
+                        "one thin, short block low on the right side, visibly the only thing keeping the whole stack from toppling",
+                    ),
+                ),
+                "a bracket or label for the whole tower at the top; an arrow with the second label, pointing at the tiny block",
+            ),
+        ),
+        why_it_works="The eye follows the arrow from something enormous to something tiny, and every engineer has met that block.",
+        may_change="what the blocks look like (servers, tables, notebooks), themed to the post",
+        must_keep="a tall teetering stack, one tiny block near the bottom holding it all up, an arrow and a label pointing at that block",
+        common_failures=(
+            "the tiny block at the top",
+            "a neat, stable tower",
+            "every block labelled",
+        ),
+        lead="nobody",
+    ),
+    "square_wheels": FormatScene(
+        internet_name="Too Busy to Improve (Square Wheels)",
+        source="a single-panel business cartoon, simple figures and flat colours",
+        setting="A bare dirt track with a few stones, an empty pale sky.",
+        light="Flat cartoon daylight.",
+        players=(
+            Player("haulers", "two exhausted people in simple work tunics, one pulling at the front and one pushing at the back"),
+            Player("helper", "a cheerful person in a plain tunic", "a perfectly round wheel under each arm"),
+            Player("wagon", "a wooden cart piled with rocks on wheels that are plainly square"),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "wide shot from the side, the cart in the middle",
+                (
+                    (
+                        "haulers",
+                        "strain against the cart, bent double and sweating; the front one holds up a flat hand toward the helper to say no",
+                    ),
+                    ("helper", "stands to the left, facing them, holding a round wheel out with a hopeful smile"),
+                    ("wagon", "tilts on a corner of a square wheel, barely moving"),
+                ),
+                "the helper's offer in one speech bubble, the refusal in another; an optional label on the cart",
+            ),
+        ),
+        why_it_works="The fix is being handed to them and costs a minute; being too busy with the problem is exactly the problem.",
+        may_change="what is piled on the cart and what the round wheel is labelled or made of, themed to the post",
+        must_keep="square wheels on the loaded cart, two people struggling, a third offering a round wheel, a raised hand refusing it",
+        common_failures=(
+            "round wheels on the cart",
+            "the haulers taking the wheel",
+            "the haulers at ease",
+        ),
+        lead="person",
+    ),
+    "tree_swing": FormatScene(
+        internet_name="What the Customer Really Wanted (Tree Swing)",
+        source="an anonymous office cartoon passed around since the 1970s, a grid of simple drawings",
+        setting="The same round, leafy tree on a small green hill in all six panels, on a plain pale background.",
+        light="Flat cartoon colour.",
+        beats=(
+            Beat(
+                "Panels 1 to 3 (top row)",
+                "the same straight-on view of the tree in each",
+                (
+                    ("swing_one", "a swing with three planks stacked on the ropes, far too much of everything"),
+                    ("swing_two", "a plank hung by ropes on both sides of the trunk, so it cannot move"),
+                    ("swing_three", "the trunk cut through and propped up on poles so that the swing can pass"),
+                ),
+                "one short caption under each panel",
+            ),
+            Beat(
+                "Panels 4 to 6 (bottom row)",
+                "the same straight-on view",
+                (
+                    ("swing_four", "ropes tied around the trunk, the plank flat on the ground"),
+                    ("swing_five", "a roller coaster, or a plush armchair, hanging from the branch"),
+                    ("swing_six", "one old tyre on one rope, simple and perfect"),
+                ),
+                "one short caption under each panel, the real need last",
+            ),
+        ),
+        why_it_works="Every handoff bends the request a little further, and the last panel shows how small it was all along.",
+        may_change="what the absurd middle swings are made of, themed to the post",
+        must_keep="six panels of one identical tree, a different wrong swing in each of the first five, a plain tyre swing in the last",
+        common_failures=(
+            "different trees",
+            "a working swing before the last panel",
+            "the tyre anywhere but last",
+        ),
+        lead="nobody",
+    ),
+    "bus_seats": FormatScene(
+        internet_name="Two Guys on a Bus",
+        source="a single-panel cartoon, soft colours and simple figures",
+        setting=(
+            "The back of a bus on a mountain road, seen from behind the seats. Through the left windows, a dark rock wall "
+            "close by; through the right windows, a wide sunlit valley with a low golden sun."
+        ),
+        light="Cold blue shade on the left half, warm golden light on the right half.",
+        players=(
+            Player("gloomy", "a slumped man with dark hair in a dull blue sweater"),
+            Player("happy", "a man of the same build with light hair in a warm yellow sweater"),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "wide shot down the bus, one passenger at each side window, an empty aisle between them",
+                (
+                    ("gloomy", "leans on the left window staring at the rock wall, mouth down, shoulders low"),
+                    ("happy", "sits up at the right window gazing at the valley, a wide contented smile"),
+                ),
+                "one line above each passenger",
+            ),
+        ),
+        why_it_works="One bus, one trip, two moods: only the window differs, so the reader compares the two lines.",
+        may_change="what each window shows, themed to the post",
+        must_keep="both on the same bus, the gloomy one on the dark side on the left, the happy one on the sunny side on the right",
+        common_failures=(
+            "two different buses",
+            "both looking at the same view",
+            "the same mood on both faces",
+        ),
+        lead="person",
+    ),
+    "boss_vs_leader": FormatScene(
+        internet_name="Boss vs. Leader (Pulling the Block)",
+        source="a motivational business graphic, flat silhouettes in two panels",
+        setting="Bare ground and an empty pale background in both panels; the same huge stone block on ropes.",
+        light="Flat colour, no shadows to speak of.",
+        players=(
+            Player(
+                "boss", "a heavy-jawed middle-aged man with slicked-back hair in a dark suit and tie", "a desk chair on top of the block"
+            ),
+            Player("leader", "a woman in a shirt with rolled-up sleeves"),
+            Player("team", "three people in plain work clothes on a thick rope"),
+        ),
+        beats=(
+            Beat(
+                "Top panel",
+                "wide shot from the side",
+                (
+                    ("boss", "sits high on the block, leaning back, one arm thrust forward, ordering them on"),
+                    ("team", "drag block and boss together, bent double and sweating"),
+                ),
+                "the first label beside the boss; an optional label on the block",
+            ),
+            Beat(
+                "Bottom panel",
+                "the same view",
+                (
+                    ("leader", "at the very front of the rope, pulling hardest and pointing the way ahead"),
+                    ("team", "pull behind her, upright and moving"),
+                ),
+                "the second label beside the leader",
+            ),
+        ),
+        why_it_works=(
+            "Everyone has scrolled past the solemn version, so an honest or absurd pair of labels turns the poster's own "
+            "seriousness into the joke."
+        ),
+        may_change="what the block is, themed to the post",
+        must_keep="the same block and team in both panels; the boss riding on it above, the leader pulling in front below",
+        common_failures=(
+            "the leader riding the block",
+            "two different loads",
+            "the team missing",
+        ),
+        lead="person",
+    ),
+    "epic_handshake": FormatScene(
+        internet_name="Epic Handshake",
+        source="a painted recreation of an arm-wrestling-style handshake from a 1987 action film",
+        setting="A plain, blurred warm background; nothing but the two arms.",
+        light="Hard, warm side light that carves every muscle, with drops of sweat catching it.",
+        players=(
+            Player("left_arm", "a hugely muscular bare forearm and biceps, darker-skinned, a rolled white shirt sleeve at the edge"),
+            Player("right_arm", "an equally muscular bare arm, lighter-skinned, a tight short sleeve at the edge"),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "tight close-up on the arms, no faces, the grip exactly in the centre",
+                (
+                    ("left_arm", "comes in from the left edge, elbow low, hand clasping the other at chest height"),
+                    ("right_arm", "comes in from the right edge as its mirror, muscles straining"),
+                ),
+                "one label along each arm, the shared thing over the clasped hands",
+            ),
+        ),
+        why_it_works="Two camps that never agree, joined with ridiculous intensity by one petty thing they share.",
+        may_change="the sleeves or a small thing on each wrist, themed to the two groups",
+        must_keep="two muscular arms from opposite sides, a clasp in the centre, a label on each arm and one over the hands",
+        common_failures=(
+            "whole people instead of arms",
+            "an ordinary office handshake",
+            "the middle label missing",
+        ),
+        lead="person",
+    ),
+    "exit_ramp": FormatScene(
+        internet_name="Left Exit 12 Off Ramp",
+        source="a still from a car-stunt video with a highway sign added",
+        setting=(
+            "A wide grey highway that forks: straight on, and an exit ramp to the right. A big green overhead sign with two "
+            "halves, an arrow straight up on the left half and an arrow to the exit on the right half."
+        ),
+        light="Plain daylight.",
+        beats=(
+            Beat(
+                "The scene",
+                "wide shot from behind the car, the sign across the top half of the picture",
+                (
+                    ("sedan", "drifts sideways across the lane markings onto the exit ramp, front wheels turned hard, tyre smoke behind"),
+                    ("other_lanes", "empty and perfectly fine, leading straight on"),
+                ),
+                "one destination on each half of the sign, a label on the car",
+            ),
+        ),
+        why_it_works="The sensible road is wide open; the violence of the swerve shows how badly the driver wants the other one.",
+        may_change="the kind of car or what is strapped to its roof, themed to the post",
+        must_keep="an overhead sign with two destinations, a car skidding hard onto the exit, a label on the car",
+        common_failures=(
+            "the car driving calmly",
+            "the car going straight on",
+            "a sign with only one direction",
+        ),
+        lead="nobody",
+    ),
+    "unmasking": FormatScene(
+        internet_name="Let's See Who This Really Is (Scooby-Doo Mask Reveal)",
+        source="two frames of a 1969 mystery cartoon for children",
+        setting="A gloomy old hallway with stone walls and a cobweb or two, the same in both panels.",
+        light="Dim blue-green cartoon night, the figures a little brighter.",
+        players=(
+            Player(
+                "unmasker",
+                "a tall young man with neat blond hair in a white sweater over a blue-collared shirt, an orange neckerchief",
+            ),
+            Player("villain", "someone in a shapeless dark costume and a full-head monster mask, tied to a chair with thick rope"),
+        ),
+        beats=(
+            Beat(
+                "Top panel",
+                "medium two-shot at eye level",
+                (
+                    ("unmasker", "stands beside the chair, one hand gripping the top of the mask, pleased with himself"),
+                    ("villain", "sits tied up, mask still on, facing the viewer"),
+                ),
+                "the grand name on the mask; an optional speech bubble from the unmasker",
+            ),
+            Beat(
+                "Bottom panel",
+                "the same framing",
+                (
+                    ("unmasker", "holds the empty mask up in his hand, looking down at the face in surprise"),
+                    ("villain", "the same body with an ordinary, sheepish face now showing"),
+                ),
+                "what it really is, on the villain",
+            ),
+        ),
+        why_it_works="The big reveal is that the frightening, grand thing was something ordinary in a costume all along.",
+        may_change="what the mask looks like, themed to the grand name",
+        must_keep="the same tied-up figure in both panels, mask on above and off below, the grand name first and the plain truth last",
+        common_failures=(
+            "a different body in the second panel",
+            "the reveal still masked",
+            "both labels in one panel",
+        ),
+        lead="person",
+    ),
+    "conspiracy_board": FormatScene(
+        internet_name="Pepe Silvia (Charlie's Conspiracy Board)",
+        source="a still from a 2000s sitcom set in a mail room",
+        setting=(
+            "A cramped, windowless mail room; the whole wall behind him is covered in overlapping papers joined by a web of "
+            "red string and pins."
+        ),
+        light="Harsh, sickly overhead light.",
+        players=(
+            Player("theorist", "a short, dishevelled man with messy dark hair and a scruffy beard, in a white shirt with a loose dark tie"),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "medium shot at eye level, slightly tilted, the board filling the background",
+                (
+                    (
+                        "theorist",
+                        "half turned from the board to the viewer, one hand slapped on a paper, the other arm flung out mid-"
+                        "explanation, eyes huge and bloodshot, hair on end, mouth open",
+                    ),
+                ),
+                "a caption across the top, an optional one across the bottom",
+            ),
+        ),
+        why_it_works="Total conviction about something nobody can follow: the string makes sense only to him.",
+        may_change="what kind of papers hang on the board (table diagrams, invoices), without readable words on them",
+        must_keep="a wall of papers and red string, one wild-eyed man gesturing at it with both arms",
+        common_failures=(
+            "a calm presenter",
+            "a neat, tidy board",
+            "readable text on the papers",
+        ),
+        lead="person",
+    ),
+    "bike_fall": FormatScene(
+        internet_name="Bike Fall (Stick in the Wheel)",
+        source="a three-panel webcomic, simple figures and flat colours",
+        setting="A plain path with a strip of grass and an empty pale sky, the same in all three panels.",
+        light="Flat cartoon colour.",
+        players=(
+            Player("cyclist", "a simply drawn person with short dark hair in a plain T-shirt and shorts", "a bicycle and a long stick"),
+        ),
+        beats=(
+            Beat("Panel 1 (top)", "wide side view", (("cyclist", "rides to the right at ease, holding a long stick in one hand"),)),
+            Beat(
+                "Panel 2 (middle)",
+                "the same side view",
+                (("cyclist", "leans forward and pushes the stick between the spokes of their own front wheel, face calm"),),
+                "what they do to themselves",
+            ),
+            Beat(
+                "Panel 3 (bottom)",
+                "the same side view",
+                (("cyclist", "lies on the ground beside the fallen bicycle, clutching one knee, teeth clenched, glaring off to the side"),),
+                "whom they blame, in a speech bubble",
+            ),
+        ),
+        why_it_works="We watched them do it: the blame in the last panel is funny because the stick is still in the wheel.",
+        may_change="what the stick is, themed to the post",
+        must_keep="the same rider in three stacked panels: riding, the rider's own hand putting the stick in, then on the ground blaming",
+        common_failures=(
+            "someone else putting the stick in",
+            "the panels out of order",
+            "the last panel without blame",
+        ),
+        lead="person",
+    ),
+    "unfinished_horse": FormatScene(
+        internet_name="Unfinished Horse Drawing",
+        source="a pencil drawing of a horse whose quality collapses from back to front",
+        setting="A blank sheet of off-white drawing paper.",
+        light="None: graphite pencil on paper.",
+        players=(Player("horse", "one horse standing in profile, facing right, drawn at three very different levels of skill"),),
+        beats=(
+            Beat(
+                "The drawing",
+                "flat side view, the horse filling the width of the sheet",
+                (
+                    (
+                        "horse",
+                        "the rear and hind legs in superb, realistic shading down to every hair; the belly and back in plain "
+                        "clean outlines; the front legs, neck and head a wobbly child's scribble with a dot eye and a silly smile",
+                    ),
+                ),
+                "one label over each part, from left to right",
+            ),
+        ),
+        why_it_works="One line of ink shows the whole story of a project: the care, the slide and the panic before the deadline.",
+        may_change="a saddle or blanket themed to the post, drawn at the skill level of the part it sits on",
+        must_keep="one single horse whose drawing gets worse from the superb rear on the left to the scribbled head on the right",
+        common_failures=(
+            "the head drawn well",
+            "three separate horses",
+            "an even level of skill throughout",
+        ),
+        lead="creature",
+    ),
+    "pool_kid": FormatScene(
+        internet_name="Mother Ignoring Kid Drowning in a Pool",
+        source="two stacked photographs: a family in a swimming pool, and a skeleton seated under water",
+        setting="A bright blue backyard pool seen at the waterline on top; below, the clear blue-green bottom of the same pool.",
+        light="Sunny and sparkling on top, dim and greenish at the bottom.",
+        players=(
+            Player("mother", "a smiling woman with wet dark hair in a plain one-piece swimsuit with a high neckline"),
+            Player("favorite", "a small laughing kid in a swim shirt and arm floats"),
+            Player("ignored", "a slightly older kid in a swim shirt and arm floats"),
+            Player("forgotten", "a clean cartoon skeleton on a kitchen chair, a little seaweed on it"),
+        ),
+        beats=(
+            Beat(
+                "Top panel",
+                "medium shot just above the water",
+                (
+                    ("mother", "holds the favorite up with both hands and beams at them, her back to the other kid"),
+                    ("favorite", "laughs in her arms, lifted clear of the water"),
+                    ("ignored", "splashes and waves an arm behind her, head above the water, comically annoyed that nobody looks"),
+                ),
+                "one label on each of the three",
+            ),
+            Beat(
+                "Bottom panel",
+                "wide shot of the pool floor",
+                (("forgotten", "sits upright on the chair at the bottom, patient, hands on its knees"),),
+                "the last label on the skeleton",
+            ),
+        ),
+        why_it_works="It goes from favourite to ignored to long forgotten, and the skeleton at the bottom is the one everybody winces at.",
+        may_change="what the favourite is holding or what lies on the pool floor, themed to the post",
+        must_keep="mother and favourite together, a second kid ignored behind her, the skeleton on its chair at the bottom, four labels",
+        common_failures=(
+            "the mother looking at the ignored kid",
+            "real distress instead of comic annoyance",
+            "no skeleton panel",
+        ),
+        lead="person",
+    ),
+    "goose_chase": FormatScene(
+        internet_name="Goose Chasing (Peace Was Never an Option)",
+        source="a two-panel webcomic, loose ink lines and flat colours",
+        setting="An empty park path and a strip of grass, almost no background.",
+        light="Flat cartoon colour.",
+        players=(
+            Player("goose", "a white goose with an orange beak and feet, a long neck and one hard black eye"),
+            Player("runner", "a plainly drawn person in a shirt and trousers"),
+        ),
+        beats=(
+            Beat(
+                "Panel 1 (left)",
+                "wide side view",
+                (
+                    ("goose", "stands still on the path, neck stretched up at the person, asking its question"),
+                    ("runner", "has stopped walking and looks down at it with a nervous half-smile"),
+                ),
+                "an optional claim from the person, then the goose's question in a speech bubble",
+            ),
+            Beat(
+                "Panel 2 (right)",
+                "wide side view, motion lines",
+                (
+                    ("goose", "charges after the person, wings spread, neck low, beak wide open, shouting"),
+                    ("runner", "flees at full speed out of the frame, looking back in fear, arms up"),
+                ),
+                "the same question again, bigger, from the goose",
+            ),
+        ),
+        why_it_works="It is a fair question, and running from it is the answer; the goose will not let it go.",
+        may_change="what the person carries or wears, themed to the post",
+        must_keep="the goose asking calmly, then chasing with wings out while the person runs; the same question, louder",
+        common_failures=(
+            "the person chasing the goose",
+            "a cute, friendly goose in the second panel",
+            "an answer from the person",
+        ),
+        lead="creature",
+    ),
+    "side_eye_puppet": FormatScene(
+        internet_name="Awkward Look Monkey Puppet",
+        source="two stills of a hand puppet from an old children's TV programme",
+        setting="A plain, slightly blurred studio backdrop in both frames; a white caption band on top.",
+        light="Flat old-television light.",
+        players=(Player("puppet", "a brown monkey hand puppet with a tan felt face, big round white eyes and a small red shirt"),),
+        beats=(
+            Beat(
+                "Frame 1 (left)",
+                "close-up on the head and shoulders",
+                (("puppet", "faces a little to the left, both pupils turned toward the viewer, mouth shut in a flat line"),),
+            ),
+            Beat(
+                "Frame 2 (right)",
+                "exactly the same close-up",
+                (("puppet", "the head has not moved, but both pupils have slid away to the far side, avoiding the viewer"),),
+                "one caption in the band above both frames",
+            ),
+        ),
+        why_it_works="Only the eyes move, and that is a full confession.",
+        may_change="the puppet's shirt or one small prop, themed to the post",
+        must_keep="two nearly identical close-ups of one puppet: eyes on the viewer first, eyes sliding away second, a blank face in both",
+        common_failures=(
+            "a real, living monkey",
+            "an open or smiling mouth",
+            "the head turning instead of the eyes",
+        ),
+        lead="creature",
+    ),
+    "strong_dog_weak_dog": FormatScene(
+        internet_name="Swole Doge vs. Cheems",
+        source="two cut-out dog pictures pasted on a white page",
+        setting="A plain white page with nothing on it but the two dogs and the words.",
+        light="Even light with no background; soft shading on the dogs.",
+        players=(
+            Player("strong", "a cream-and-tan Shiba Inu head on a hugely muscular, upright, human-shaped dog body"),
+            Player("weak", "a small, round, ordinary cream-and-tan Shiba Inu"),
+        ),
+        beats=(
+            Beat(
+                "The scene",
+                "flat front view, the strong dog about twice as tall as the weak one",
+                (
+                    ("strong", "stands on the left, chest out, arms slightly away from the body, calm and superior"),
+                    ("weak", "sits on the right on its haunches, shoulders down, looking up with watery eyes"),
+                ),
+                "each dog's name above it and its line below it",
+            ),
+        ),
+        why_it_works="The size of the muscles sets the scale of the old heroics; the tiny complaint on the right collapses it.",
+        may_change="one prop or garment on each dog, themed to who it is",
+        must_keep="the muscular dog on the left, the small sad sitting dog on the right, white ground, a name and a line for each",
+        common_failures=(
+            "two dogs of the same size",
+            "the weak dog on the left",
+            "people instead of dogs",
+        ),
+        lead="dog",
+    ),
+    "confused_math": FormatScene(
+        internet_name="Math Lady (Confused Lady)",
+        source="four stills from a Brazilian television soap opera with formulas laid over them",
+        setting="A dim, warm living room out of focus behind her in every frame; faint white formulas and geometry float in front.",
+        light="Warm, low evening light on the face.",
+        players=(Player("thinker", "a woman in her forties with shoulder-length wavy blonde hair, light make-up and a dark top"),),
+        beats=(
+            Beat(
+                "Frames 1 and 2 (top row)",
+                "close-ups of the face at eye level",
+                (("thinker", "looks up and to one side, brow knitted, lips parted, trying to follow"),),
+                "one caption in a white band above the four frames",
+            ),
+            Beat(
+                "Frames 3 and 4 (bottom row)",
+                "the same close-ups, a little tighter",
+                (
+                    (
+                        "thinker",
+                        "eyes dart the other way, then narrow at nothing, more lost than before",
+                    ),
+                ),
+            ),
+        ),
+        why_it_works="The harder she thinks the less it adds up; the floating formulas make a small question look like physics.",
+        may_change="what floats over her face (axes, curves, currency signs), themed to the post",
+        must_keep="four frames of the same puzzled woman, eyes in a different direction each time, faint formulas over the picture",
+        common_failures=(
+            "a happy or confident face",
+            "formulas so bright they hide the face",
+            "four different people",
+        ),
+        lead="person",
+    ),
+    "one_does_not_simply": FormatScene(
+        internet_name="One Does Not Simply Walk into Mordor",
+        source="a still from a 2001 fantasy film",
+        setting="An open stone council terrace in autumn, blurred trees and carved pillars behind him.",
+        light="Soft, grey-gold daylight.",
+        players=(
+            Player(
+                "warrior",
+                "a man in his forties with shoulder-length light-brown hair and a short beard, in a dark leather-and-cloth "
+                "medieval coat with a fur collar",
+            ),
+        ),
+        beats=(
+            Beat(
+                "The picture",
+                "medium close-up at eye level, seated, turned slightly to the right",
+                (
+                    (
+                        "warrior",
+                        "leans forward gravely, eyes lowered to one side, one hand raised in front of him with thumb and "
+                        "forefinger joined in a ring, mid-sentence",
+                    ),
+                ),
+                "bold captions across the top and the bottom",
+            ),
+        ),
+        why_it_works="Epic gravity spent on a chore: the solemn gesture makes the everyday task sound like a doomed quest.",
+        may_change="one small detail on the coat or behind him, themed to the post",
+        must_keep="the bearded warrior in the fur collar, the ring of thumb and forefinger, a grave face, captions above and below",
+        common_failures=(
+            "a smile",
+            "no hand gesture",
+            "a battle scene",
+        ),
+        lead="person",
+    ),
+    "tuxedo_bear": FormatScene(
+        internet_name="Tuxedo Winnie the Pooh",
+        source="two edited frames of an old animated children's film, stacked",
+        setting="The same cosy room in both rows: a red-brown armchair by a plain warm wall; the right half of each row is white.",
+        light="Soft, warm lamp light.",
+        players=(
+            Player("bear", "a round, soft yellow cartoon bear with small ears and tiny eyes, redrawn as our own homage of the original"),
+        ),
+        beats=(
+            Beat(
+                "Top row, left half",
+                "medium shot, the bear in the armchair",
+                (("bear", "slouches in a plain red shirt, eyes half shut, mouth flat, chin on one paw, unimpressed"),),
+                "the plain version in the white right half",
+            ),
+            Beat(
+                "Bottom row, left half",
+                "the same framing",
+                (("bear", "sits upright in a black tuxedo and bow tie, eyebrows up, eyes half-lidded, a smug little smile"),),
+                "the fancy version in the white right half",
+            ),
+        ),
+        why_it_works="It is the same bear and the same thing; only the suit and the wording got more expensive.",
+        may_change="what the bear holds in the second row, themed to the post",
+        must_keep="two rows, bear left and words right, bored and plain above, tuxedo and smug below, the same chair",
+        common_failures=(
+            "a tuxedo in both rows",
+            "a realistic bear",
+            "the words over the bear",
+        ),
+        lead="creature",
+    ),
+    "sipping_tea": FormatScene(
+        internet_name="But That's None of My Business (Kermit Sipping Tea)",
+        source="a still from a tea commercial starring a famous puppet frog",
+        setting="A bright cafe window seat: soft, blurred beige and grey daylight behind the frog, nothing else in focus.",
+        light="Soft daylight from behind, a small warm sun glint shining through the tea.",
+        players=(
+            Player(
+                "frog",
+                "a green felt puppet frog with a wide, thin mouth, round white eyes on top of the head and a pointed felt "
+                "collar, redrawn as our own homage of the original",
+                "a clear glass cup of amber tea with a blank yellow tea-bag tag hanging over the rim",
+            ),
+        ),
+        beats=(
+            Beat(
+                "The picture",
+                "close-up in profile: the frog's head and shoulders fill the right half, the cup the left",
+                (
+                    (
+                        "frog",
+                        "faces left in full profile, one thin arm lifting the glass cup, lips on the rim mid-sip, eyes calmly "
+                        "ahead, entirely unbothered",
+                    ),
+                ),
+                "the pointed observation across the top, the closing line across the bottom",
+            ),
+        ),
+        why_it_works=(
+            "The frog says the rude, true thing everybody is avoiding, then hides behind a polite sip. The calm is what makes it sting."
+        ),
+        may_change="one themed detail: what the tag on the tea bag shows, or what is blurred in the window",
+        must_keep="one green puppet frog in profile sipping amber tea from a clear glass cup, a caption above and one below",
+        common_failures=(
+            "the frog facing the viewer",
+            "a mug instead of a clear glass cup",
+            "an angry or laughing frog",
+            "a realistic frog",
+            "a brand name on the tag",
+        ),
+        lead="creature",
+    ),
+    "disaster_girl": FormatScene(
+        internet_name="Disaster Girl",
+        source="an amateur photograph from 2005",
+        setting="A quiet suburban street; behind her a two-storey wooden house is on fire, with smoke and a fire engine.",
+        light="Dull daylight, an orange glow from the fire behind.",
+        players=(Player("girl", "a girl of about five with straight shoulder-length brown hair in a plain light-coloured top"),),
+        beats=(
+            Beat(
+                "The picture",
+                "close foreground, her head and shoulders low in one corner, the burning house sharp behind her",
+                (("girl", "has turned her head back over her shoulder to the viewer, chin down, a small, sly, knowing half-smile"),),
+                "a bold caption across the top, an optional one across the bottom",
+            ),
+        ),
+        why_it_works="Everyone else is busy with the fire and she is looking at you: the smirk is the confession.",
+        may_change="what is burning behind her, themed to the post",
+        must_keep="the girl in the near foreground smirking back at the viewer, a big fire behind her, nobody near her",
+        common_failures=(
+            "a frightened or crying girl",
+            "the girl watching the fire",
+            "a small fire",
+        ),
+        lead="person",
+    ),
+    "draw_25": FormatScene(
+        internet_name="UNO Draw 25 Cards",
+        source="a two-panel webcomic about a card game",
+        setting="Left panel: a hand holds one card up close. Right panel: a plain table edge and a flat-colour background.",
+        light="Flat cartoon colour.",
+        players=(
+            Player(
+                "player",
+                "a plainly drawn man with short dark hair and tired eyes in a simple grey T-shirt",
+                "an enormous fan of colourful playing cards",
+            ),
+        ),
+        beats=(
+            Beat(
+                "Left panel",
+                "close-up on a single white-bordered card",
+                (("player", "only his fingers, holding the card by its lower edge"),),
+                "the choice printed on the card, ending in 'or draw 25'",
+            ),
+            Beat(
+                "Right panel",
+                "medium shot across the table",
+                (
+                    (
+                        "player",
+                        "sits behind a huge fan of at least twenty-five cards that he can barely hold in both hands, looking "
+                        "straight ahead, stubborn and at peace with it",
+                    ),
+                ),
+                "who it is, as a label on his chest or above him",
+            ),
+        ),
+        why_it_works="The task on the card is tiny and the penalty is absurd, and he did not hesitate.",
+        may_change="the pattern on the cards, themed to the post, with no real game's logo",
+        must_keep="the card with the choice on the left, the labelled player with a ridiculous armful of cards on the right",
+        common_failures=(
+            "only a few cards in his hands",
+            "the card without 'or draw 25'",
+            "a real game's logo",
+        ),
+        lead="person",
+    ),
+    "pointing_at_screen": FormatScene(
+        internet_name="Leonardo DiCaprio Pointing at the TV",
+        source="a still from a 2019 film set in 1969 Los Angeles",
+        setting="A dim 1960s living room: wood panelling, a low lamp, a big armchair; the television is just out of frame.",
+        light="Warm lamp light, with a cool flicker from the television on his face.",
+        players=(
+            Player(
+                "viewer",
+                "a man in his forties with combed-back dark-blond hair, in a mustard-yellow knit shirt",
+                "a drink in one hand",
+            ),
+        ),
+        beats=(
+            Beat(
+                "The picture",
+                "medium shot at eye level, from the side of the television",
+                (
+                    (
+                        "viewer",
+                        "has jerked upright, half out of the chair, one arm straight out with a finger pointing at the "
+                        "screen, brows up, mouth open mid-word, the drink forgotten in the other hand",
+                    ),
+                ),
+                "one caption in a band above the picture",
+            ),
+        ),
+        why_it_works="Pure, slightly silly delight at recognizing something, wildly out of proportion to what it is.",
+        may_change="what the glow of the screen shows on the wall or what stands on the side table, themed to the post",
+        must_keep="a man rising from an armchair and pointing hard at a screen, a drink in the other hand, a caption above",
+        common_failures=(
+            "pointing at the viewer",
+            "a relaxed, seated man",
+            "a bored face",
+        ),
+        lead="person",
+    ),
     # -- chart jokes, artifacts and free comics: the joke's logic only --------------------------------------------
     "joke_pie_3d": FormatScene(
         internet_name="Terrible 3D pie chart",
@@ -1323,6 +2459,7 @@ def checklist(format_ids: list[str], names: dict[str, str] | None = None) -> str
     return "\n".join(blocks)
 
 
-# Formats whose original fixes who plays the lead (most classics: people; This is fine: its dog). Everything else
+# Formats whose original fixes who plays the lead (most classics: people; This is fine: its dog; the comet: its
+# dinosaurs; the iceberg: nobody). Everything else
 # (free comics, the caption meme) is cast by the roll in ``images/casting.py``.
 PINNED_CAST: dict[str, str] = {fid: scene.lead for fid, scene in SCENES.items() if scene.lead}
