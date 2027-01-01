@@ -684,8 +684,8 @@ def test_redraw_all_images_uses_the_new_brand_kit(client: TestClient, sample_doc
 
 def test_meme_formats_new_ideas_and_edits(client: TestClient, sample_docx: bytes, fake_llm: FakeLLM) -> None:
     formats = client.get("/api/image-formats", params={"room": "meme"}).json()
-    assert len(formats) == 37 and {"nope_yep", "joke_pie_3d", "comic_grid_4"} <= {f["id"] for f in formats}
-    assert sum(1 for f in formats if f.get("paint_only")) == 27
+    assert len(formats) == 67 and {"nope_yep", "joke_pie_3d", "comic_grid_4"} <= {f["id"] for f in formats}
+    assert sum(1 for f in formats if f.get("paint_only")) == 57
     assert client.get("/api/image-formats", params={"room": "nope"}).status_code == 422
     body_kinds = client.get("/api/image-formats", params={"room": "body", "kind": "diagram"}).json()
     # The kinds first, then the slide layouts, chart types and diagram templates it may be drawn as.

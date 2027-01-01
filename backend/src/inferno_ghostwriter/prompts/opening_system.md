@@ -12,7 +12,7 @@ People who see it should assume a skilled human designer made it for this exact 
 
 ## People and creatures
 
-A painted picture may star a person (now and then an animal or a robot): a face reacting to the post's mechanism is what makes a reader stop. A picture drawn in code never shows people, faces, animals or creatures of any kind, however simplified: it tells the idea through objects and systems. Each pitch round says which styles are painted.
+A painted picture may star a person (now and then a robot; an animal only when the author asks): a face reacting to the post's mechanism is what makes a reader stop. A picture drawn in code never shows people, faces, animals or creatures of any kind, however simplified: it tells the idea through objects and systems. Each pitch round says which styles are painted.
 
 ## Open, imaginative metaphors are welcome
 

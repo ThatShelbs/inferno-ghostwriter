@@ -55,10 +55,10 @@ log = logging.getLogger(__name__)
 PROVIDER = "gpt-image"
 TOOL_LABEL = "GPT image generation (ChatGPT)"
 
-# Who may appear in a painting when the caller gives no cast line: mostly people, all original.
+# Who may appear in a painting when the caller gives no cast line: people, all original.
 CHARACTERS = (
     "Characters are original cartoon people with no real likeness (varied ages and skin tones); now and then a friendly "
-    "dog, cat or robot. Never a real person, a celebrity or anyone else's character."
+    "robot. Never a real person, a celebrity or anyone else's character."
 )
 NO_WORDS = "Never put any words, letters, numbers, labels, logos or watermarks in the picture."
 NO_COPIES = "No real people's likenesses, celebrities, brands, logos or other people's characters."

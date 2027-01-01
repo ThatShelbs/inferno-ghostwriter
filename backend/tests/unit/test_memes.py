@@ -39,7 +39,7 @@ def test_every_format_renders(fmt: Any) -> None:
 
 
 def test_catalog_is_consistent() -> None:
-    assert len(FORMATS) == 10 and len({f.id for f in (*FORMATS, *PAINT_ONLY)}) == 37
+    assert len(FORMATS) == 10 and len({f.id for f in (*FORMATS, *PAINT_ONLY)}) == 67
     for fmt in FORMATS:
         names = [s.name for s in fmt.slots]
         assert len(names) == len(set(names)), fmt.id

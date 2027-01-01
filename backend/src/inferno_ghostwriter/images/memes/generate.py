@@ -33,7 +33,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from inferno_ghostwriter.config import Settings
 from inferno_ghostwriter.images import board, casting, likeness, medium, paint_refs, raster
@@ -41,7 +41,17 @@ from inferno_ghostwriter.images.base import Drawn, ImageProviderError, draw_with
 from inferno_ghostwriter.images.judge import Ranking, alt_from, judge_sheet, painted_kinds, rank_pitches, rejudge, skip_note, to_refine
 from inferno_ghostwriter.images.memes import scenes
 from inferno_ghostwriter.images.memes.compose import compose, scheme_for
-from inferno_ghostwriter.images.memes.formats import ALL_FORMATS, FAMILIES, MemeFormat, build_spec, get_format, menu, paint_name
+from inferno_ghostwriter.images.memes.formats import (
+    ALL_FORMATS,
+    CODE_FAMILIES,
+    FAMILIES,
+    FAMOUS_FAMILIES,
+    MemeFormat,
+    build_spec,
+    get_format,
+    menu,
+    paint_name,
+)
 from inferno_ghostwriter.images.memes.settings import configure as configure_settings
 from inferno_ghostwriter.images.memes.specs import MemeBuild, MemeConcept, MemeDatum, MemeIdeas, MemeText
 from inferno_ghostwriter.images.memes.taste import FormatTaste
@@ -273,7 +283,7 @@ def alt_text(fmt: MemeFormat, texts: list[MemeText], data: list[MemeDatum]) -> s
     """Alt text written from the meme's own parts, so it is always right: the format, what it looks like and every word."""
     words = " / ".join(t.text.strip() for t in texts if t.text.strip())
     chart = "; ".join(f"{d.label}: {d.value:g}" for d in data)
-    looks = f" {fmt.recognizable}" if fmt.family == "classic" else ""
+    looks = f" {fmt.recognizable}" if fmt.family in FAMOUS_FAMILIES else ""
     return f"{fmt.name} meme.{looks} Text: {words}." + (f" Data: {chart}." if chart else "")
 
 
@@ -300,15 +310,31 @@ def paint_failed(what: str = "") -> str:
     return raster.failed(what or PAINTED_BY, "Redraw to try again, or pick a chart or artifact joke under Ideas.")
 
 
+class _OriginalCast(TypedDict):
+    homage: bool
+    present: frozenset[str]
+
+
+def _original_cast(format_id: str) -> _OriginalCast:
+    """What ``casting.requested_kind`` must know about a format: whether its cast is a famous original's, and which
+    animals besides its lead that original already has (the cat of Yelling at the cat)."""
+    scene = scenes.scene_for(format_id)
+    if scene is None or format_id not in FIXED_CAST:
+        return {"homage": False, "present": frozenset()}
+    animals = casting.animals_in(" ".join(f"{p.role} {p.who}" for p in scene.players))
+    return {"homage": True, "present": animals - {FIXED_CAST[format_id]}}
+
+
 def paint_cast(fmt: MemeFormat, premise: str, art: ArtDirection | None) -> str:
     """Who plays a painted meme's main character: what the author asked for, else the original's own cast for a famous
-    format (``FIXED_CAST``), else the house cast's roll for a comic or a caption meme (mostly people, now and then a
-    dog, a cat or a robot; a ghost only when asked)."""
+    format (``FIXED_CAST``), else the house cast's roll for a comic or a caption meme (people, now and then a robot; an
+    animal or a ghost only when asked)."""
     ask = casting.requested_kind(
         cast=art.cast if art else "",
         note=art.note if art else "",
         tweak_ids=[t.id for t in (art.tweaks if art else ()) if t.dimension == "cast"],
         edits=art.edits if art else (),
+        **_original_cast(fmt.id),
     )
     if not ask and fmt.id in FIXED_CAST:
         return FIXED_CAST[fmt.id]
@@ -805,7 +831,7 @@ class MemeMaker:
                 art,
                 concept=chosen_concept(state),
                 prompt=prompt,
-                cast_kind=kind or casting.requested_kind(note=instruction),
+                cast_kind=kind or casting.requested_kind(edits=[instruction], **_original_cast(fmt.id)),
                 note=instruction,
                 current=current_png if prompt else None,
                 usage=usage,
@@ -908,6 +934,8 @@ class MemeMaker:
         opening = post.position == "opening"
         count = max(MIN_PITCHES, self.settings.image_candidates)
         seed = post.seed if post.seed is not None else random.randrange(1 << 30)
+        # The angle cards only ask for families this round's menu offers.
+        families = {f: label for f, label in FAMILIES.items() if painted or f in CODE_FAMILIES}
         prompt = render(
             "meme_ideas",
             position_guide=position_guide(post),
@@ -926,7 +954,7 @@ class MemeMaker:
             medium=medium.meme_note(painted),
             mix=medium.meme_mix(painted, post.humor),
             count=count,
-            cards="" if only else deal(post.markdown, seed=seed, families=FAMILIES, humor=post.humor),
+            cards="" if only else deal(post.markdown, seed=seed, families=families, humor=post.humor),
             note=f"\nThe author's direction for this meme: {post.note}\n" if post.note else "",
             constraint=f"\nOnly use the format `{only}`: all {count} concepts must use it, each with a different joke.\n" if only else "",
             exclude=f"\nThese premises were already used; pitch different jokes:\n{avoid}\n" if exclude else "",
@@ -1167,7 +1195,7 @@ def stored_painting(state: dict[str, Any], art: ArtDirection | None = None) -> t
     if art is not None:
         ask = casting.requested_kind(cast=art.cast, tweak_ids=[t.id for t in art.tweaks if t.dimension == "cast"])
         # An edit that recast it ("make it a human") holds on the next redraw: the brief is written again for that cast.
-        edited = casting.requested_kind(edits=art.edits)
+        edited = casting.requested_kind(edits=art.edits, **_original_cast(str(state.get("format") or "")))
         if not ask and edited and edited != painted.get("cast"):
             ask = edited
     if ask:

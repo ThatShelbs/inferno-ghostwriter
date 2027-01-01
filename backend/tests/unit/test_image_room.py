@@ -848,6 +848,11 @@ def test_the_reference_library_is_optional_and_finds_memes_by_name(tmp_path: Pat
         assert (hit := library.for_meme(format_id)) is not None and hit.name == "Suprised Pikachu.png"
     assert (hit := library.for_meme("panik_kalm_panik")) is not None and hit.name == "Panik Kalm Panik.png"
     assert library.for_meme("always_has_been") is None
+    # The two astronaut originals never stand in for each other, whichever sorts first.
+    for name in ("always has been astronaunt og.png", "always has been astronaut double.png"):
+        Image.new("RGB", (40, 20), "red").save(tmp_path / "Meme" / name)
+    assert (hit := library.for_meme("always_has_been")) is not None and hit.stem.endswith("og")
+    assert (hit := library.for_meme("always_has_been_double")) is not None and hit.stem.endswith("double")
     assert {f for f, scene in scenes.SCENES.items() if scene.staged} <= set(MEME_REFERENCES)
     pngs = load_png([found, tmp_path / "Meme" / "notes.txt"], 16)
     assert len(pngs) == 1 and pngs[0][:4] == b"\x89PNG"

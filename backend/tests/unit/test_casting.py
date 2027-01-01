@@ -62,12 +62,13 @@ def test_nothing_that_makes_images_offers_a_ghost() -> None:
     assert found == {}
 
 
-def test_painted_cast_is_mostly_people_with_a_sprinkle_of_dogs_cats_and_robots() -> None:
+def test_painted_cast_is_people_and_now_and_then_a_robot_never_an_animal() -> None:
     kinds = [casting.paint_kind(f"slot-{i}") for i in range(4000)]
-    assert set(kinds) == {"person", "dog", "cat", "robot"}  # never a ghost unless asked
-    assert 0.76 < kinds.count("person") / len(kinds) < 0.84
-    for kind in ("dog", "cat", "robot"):
-        assert 0.03 < kinds.count(kind) / len(kinds) < 0.11
+    assert set(kinds) == {"person", "robot"}  # never a dog, a cat or a ghost unless asked
+    assert 0.91 < kinds.count("person") / len(kinds) < 0.97
+    for text in (medium.PAINTED_CAST, raster.CHARACTERS):
+        assert "person" in text or "people" in text
+        assert not re.search(r"\b(dogs?|cats?)\b", text)
     # Each redraw rolls again.
     with raster.paint_round(1):
         again = [casting.paint_kind(f"slot-{i}") for i in range(200)]
@@ -80,6 +81,62 @@ def test_a_painted_ghost_cat_or_robot_only_when_asked() -> None:
     assert casting.requested_kind(tweak_ids=["robots"]) == "robot"
     assert casting.paint_kind("x", "ghost") == "ghost"
     assert "ghost" in casting.cast_line("ghost") and "No real person" in casting.cast_line("person")
+
+
+def test_naming_a_meme_never_recasts_it() -> None:
+    """An author ticked Yelling at the cat with other formats, and every meme of the round was painted with cats: the
+    app had written the format's name into the note, and the note was read as asking for one."""
+    from inferno_ghostwriter.images import priorities
+    from inferno_ghostwriter.images.memes.formats import ALL_FORMATS
+    from inferno_ghostwriter.images.memes.generate import ArtDirection, paint_cast
+
+    by_id = {f.id: f for f in ALL_FORMATS}
+    cat, clown, drake, fine = (by_id[i] for i in ("yelling_at_cat", "clown_mask", "nope_yep", "this_is_fine"))
+
+    def cast(fmt: object, note: str = "", edits: tuple[str, ...] = ()) -> str:
+        return paint_cast(fmt, "a joke", ArtDirection(visual_style="", note=note, edits=edits))  # type: ignore[arg-type]
+
+    ticked = "Pitch only in these formats: Yelling at the cat (ChatGPT), Putting on the clown mask (ChatGPT)"
+    riff = 'More ideas like this one, each a different take: "Turn the cat into a judge; it knows" (A dog (big) replaces him)'
+    for note in (ticked, f"{ticked}; Funnier; Bolder", riff, f"{riff}; {ticked}", "do the yelling cat one", "Do a yelling at the cat meme"):
+        for fmt in (cat, clown, drake):
+            assert cast(fmt, note) == "person", (fmt.id, note)
+        assert cast(fine, note) == "dog", note
+        assert casting.requested_kind(note=note) == "", note
+    # No format's name brings in an animal or a robot, ticked, typed or set as a priority.
+    for f in ALL_FORMATS:
+        for note in (
+            f"Pitch only in these formats: {f.name}, Venn diagram",
+            f"Do a {f.name} meme",
+            priorities.note({f"meme:{f.id}": "prefer"}),
+        ):
+            assert casting.requested_kind(note=note) in ("", "person"), (f.id, note)  # "One person digging" asks for people
+    # The author's own words after the names still count.
+    assert cast(clown, f"{ticked}; Make everyone dogs") == "dog"
+    assert cast(fine, f"{ticked}; Keep any characters as humans.") == "person"
+    # Naming the cat that is already in the picture is about that cat; only recasting everybody recasts.
+    about_the_cat = (
+        "Make the cat more smug",
+        "make the cat a tabby",
+        "replace the salad next to the cat",
+        "grumpier cat",
+        "make the cat a dog",
+    )
+    for text in about_the_cat:
+        assert cast(cat, text) == "person" and cast(cat, edits=(text,)) == "person", text
+    for text in ("make everyone cats", "turn the women into cats", "Make them all cats"):
+        assert cast(cat, text) == "cat" and cast(cat, edits=(text,)) == "cat", text
+    # A famous meme's note must ask for a recast; mentioning an animal is not enough.
+    assert cast(drake, "the joke is about herding cats at work") == "person"
+    assert cast(drake, "make it a dog") == "dog" and cast(drake, "dogs please") == "dog" and cast(fine, "make them people") == "person"
+
+
+def test_an_edit_about_the_cat_never_recasts_the_next_redraw() -> None:
+    from inferno_ghostwriter.images.memes.generate import ArtDirection, stored_painting
+
+    state = {"format": "yelling_at_cat", "painted": {"prompt": "p", "cast": "person"}}
+    assert stored_painting(state, ArtDirection(visual_style="", edits=("make the cat a tabby",))) == ("p", "person")
+    assert stored_painting(state, ArtDirection(visual_style="", edits=("turn the women into cats",))) == ("", "cat")
 
 
 def test_paintings_never_offer_a_ghost_unasked() -> None:

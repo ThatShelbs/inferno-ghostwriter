@@ -1,7 +1,8 @@
 """The meme format catalog: every meme Inferno Ghostwriter can make, its text slots and who makes it.
 
 Two makers, one line between them: **a meme with people or creatures in it is painted by GPT** (``PAINT_ONLY``: the
-famous formats, comics and the caption meme, painted whole, words included), and **code draws only what it draws well**
+famous formats, the office and LinkedIn favorites, comics and the caption meme, painted whole, words included), and
+**code draws only what it draws well**
 (``FORMATS``: joke charts and fake artifacts, where the type and the numbers are the joke). Code never draws a
 character. The painted formats are offered only when the meme will be painted, and are recreated from the scene bible
 (``scenes.py``: the original's setting, camera, wardrobe, poses and faces, why the joke works and how far a remix may
@@ -21,6 +22,7 @@ Box = tuple[int, int, int, int]  # x, y, width, height in canvas pixels
 
 FAMILIES = {
     "classic": "Famous meme formats",
+    "work": "Office and LinkedIn favorites",
     "chart": "Chart jokes drawn with real chart machinery",
     "comic": "Short comic strips",
     "artifact": "Fake artifacts: chat, terminal, labels, charts of types",
@@ -29,6 +31,8 @@ FAMILIES = {
 
 # The families code draws; everything else has someone in it and is painted.
 CODE_FAMILIES = ("chart", "artifact")
+# The families that recreate one famous picture each (their scene is in ``scenes.py``).
+FAMOUS_FAMILIES = ("classic", "work")
 
 
 @dataclass(frozen=True)
@@ -646,7 +650,7 @@ _LOOKS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
     ),
     "always_has_been": (
         "Deep space: two astronaut characters float by a big planet; the front one stares at it in shock, the one behind "
-        "points calmly: 'Always has been.'",
+        "calmly holds a pistol on him: 'Always has been.'",
         ("space and planet", "two astronauts", "shocked front, calm behind"),
         ("realization", "it was always X"),
     ),
@@ -747,12 +751,14 @@ def _painted(
     slots: tuple[tuple[str, int, str, bool], ...],
     signature: tuple[str, ...],
     tags: tuple[str, ...],
+    *,
+    family: str = "classic",
 ) -> MemeFormat:
     """A format only GPT paints: its looks describe the composition only (never the original's person or show)."""
     return MemeFormat(
         id=fid,
         name=name,
-        family="classic",
+        family=family,
         when_to_use=when,
         recognizable=looks,
         size=size,
@@ -843,6 +849,22 @@ _NEWEST = (
         ("predictable consequence", "surprised by the obvious"),
     ),
     _painted(
+        "always_has_been_double",
+        "Always has been, extended (three astronauts)",
+        "An 'it was always X' realization with one more twist: whoever explains it gets corrected by someone who knows even better.",
+        "Deep space: a small astronaut stares at a planet, a big one behind, pistol level, says it "
+        "always has been, and a third behind that one, armed too, tops it.",
+        WIDE,
+        (
+            ("planet", 40, "The planet's label: the thing the post says everything reduces to.", False),
+            ("question", 60, "The first astronaut, shocked: 'Wait, it's all ...?'", False),
+            ("answer", 40, "The second astronaut, calm: 'Always has been.'", False),
+            ("topper", 60, "The third astronaut's line that tops the answer (the punchline; classic: 'Always will be.').", False),
+        ),
+        ("space and planet", "three astronauts in a line", "the third line tops the second"),
+        ("realization", "it was always X", "plot twist", "one level deeper"),
+    ),
+    _painted(
         "yelling_at_cat",
         "Yelling at the cat",
         "An emotional accusation met by a calm, smug, confused reply: two sides talking past each other.",
@@ -873,7 +895,446 @@ _NEWEST = (
         ("knowingly foolish", "here we go again", "self-aware mistake"),
     ),
 )
-_EVERY = (*(_looks(f) for f in _CATALOG), *_LATER, *_NEWEST)
+# The memes that fill LinkedIn feeds: office life, tech hype and project management. All painted, like every famous format.
+_WORK = (
+    _painted(
+        "dinosaur_comet",
+        "Dinosaurs and the comet",
+        "Worrying about the wrong thing while the big, obvious one is about to land (a new model, a migration, an audit).",
+        "A prehistoric plain: a few cartoon dinosaurs look up at a huge flaming comet about to hit, and one of them says "
+        "something absurdly beside the point.",
+        WIDE,
+        (
+            ("comet", 32, "Label on the comet: the huge thing about to land.", True),
+            ("line", 60, "What the dinosaur says: a petty worry (classic: 'Oh no! The economy!').", False),
+            ("dinosaurs", 32, "Label on the dinosaurs: who is about to be hit.", True),
+        ),
+        ("dinosaurs looking up", "a flaming comet in the sky", "one petty speech bubble"),
+        ("missing the point", "disruption", "wrong priorities", "looming deadline"),
+        family="work",
+    ),
+    _painted(
+        "olympic_shooter",
+        "All the gear vs. no gear (the Olympic shooter format)",
+        "An over-equipped approach beside someone who gets the same result with almost nothing (a 12-tool stack vs. one SQL query).",
+        "Two panels of Olympic target shooters: on the left one in a padded suit with a rifle, a blinder and a big sight; on the "
+        "right a grey-haired man in a T-shirt and ordinary glasses, one hand in his pocket, completely relaxed.",
+        WIDE,
+        (
+            ("left", 60, "The over-equipped way: every tool, framework and gadget.", False),
+            ("right", 50, "The plain way that works just as well (the punchline).", False),
+        ),
+        ("two shooters side by side", "left: every gadget", "right: T-shirt, hand in pocket"),
+        ("over-engineering", "simple is best", "tool sprawl", "quiet expert"),
+        family="work",
+    ),
+    _painted(
+        "same_picture",
+        "They're the same picture",
+        "Two things sold as different are the same thing (a data lakehouse and a database, an agent and a while loop).",
+        "Two stacked panels: two sheets of paper held up side by side for comparison, then an office worker smiling "
+        "politely at the viewer: they see no difference.",
+        SQUARE,
+        (
+            ("ask", 80, "The subtitle under the sheets (classic: 'Corporate needs you to find the differences').", True),
+            ("left", 40, "What the first sheet shows.", False),
+            ("right", 40, "What the second sheet shows.", False),
+            ("answer", 40, "The worker's flat verdict (classic: 'They're the same picture.').", False),
+        ),
+        ("two sheets side by side", "a politely smiling office worker below", "the flat verdict"),
+        ("same thing", "rebranding", "buzzwords"),
+        family="work",
+    ),
+    _painted(
+        "boardroom_suggestion",
+        "The boardroom suggestion",
+        "A meeting where the one honest or sensible idea gets its author thrown out of the window.",
+        "A comic page: a boss asks a question at a boardroom table, three people answer in turn, the boss glares at the "
+        "third, and the third flies out of the skyscraper's window.",
+        SQUARE,
+        (
+            ("ask", 70, "The boss's question to the room.", False),
+            ("idea1", 36, "The first crowd-pleasing answer.", False),
+            ("idea2", 36, "The second crowd-pleasing answer.", False),
+            ("idea3", 50, "The sensible answer that gets its author thrown out (the punchline).", False),
+        ),
+        ("a boss at the head of the table", "three answers", "the third person thrown out of the window"),
+        ("ignored advice", "obvious solution", "bad meeting", "leadership"),
+        family="work",
+    ),
+    _painted(
+        "trade_offer",
+        "Trade offer",
+        "A hilariously lopsided exchange presented as a fair deal (I receive: your weekend. You receive: a pizza party).",
+        "A man in a suit faces the viewer with his fingertips together under a red banner; two columns below it list what "
+        "he receives and what you receive.",
+        SQUARE,
+        (
+            ("banner", 24, "On the red banner: 'TRADE OFFER' (or a sharper twist on it).", False),
+            ("receive", 70, "Left column, starting with 'I receive:': what the one offering gets.", False),
+            ("give", 70, "Right column, starting with 'You receive:': the poor deal you get (the punchline).", False),
+            ("who", 36, "Label on the man: who is making the offer.", True),
+        ),
+        ("a red trade offer banner", "two columns", "a man in a suit with his fingertips together"),
+        ("bad deal", "vendor pitch", "lopsided exchange", "stakeholder request"),
+        family="work",
+    ),
+    _painted(
+        "iceberg",
+        "Tip of the iceberg",
+        "The small part everyone sees and the huge mass of work, cost or weirdness hidden under it.",
+        "An iceberg cut by the waterline: a small bright tip above the sea and an enormous dark mass below it, labelled deeper and deeper.",
+        TALL,
+        (
+            ("tip", 36, "On the tip: what everyone sees.", False),
+            ("under1", 40, "Just under the water: the first hidden thing.", False),
+            ("under2", 40, "Deeper: a bigger hidden thing.", False),
+            ("under3", 40, "Deeper still.", True),
+            ("bottom", 44, "At the very bottom, in the dark: the punchline.", False),
+        ),
+        ("a small tip above the waterline", "a huge mass below", "labels going deeper"),
+        ("hidden work", "true cost", "demo vs production"),
+        family="work",
+    ),
+    _painted(
+        "one_digging",
+        "One person digging, everyone watching",
+        "One person does all the work while a crowd with titles supervises.",
+        "A road-works site: one worker digs in a hole while a row of people in clean hard hats stand around the edge and watch.",
+        WIDE,
+        (
+            ("digger", 32, "Label on the one digging: who really does the work.", False),
+            ("watcher1", 28, "Label on the first onlooker.", False),
+            ("watcher2", 28, "Label on the second onlooker.", False),
+            ("watcher3", 28, "Label on the third onlooker.", False),
+            ("watcher4", 28, "Label on the fourth onlooker: the most absurd title.", True),
+        ),
+        ("one worker in a hole", "a row of onlookers", "a label on each"),
+        ("too many managers", "one engineer", "team structure"),
+        family="work",
+    ),
+    _painted(
+        "dependency_tower",
+        "The tower on one tiny block",
+        "Everything important rests on one small, forgotten thing (a cron job, a spreadsheet, one maintainer).",
+        "A tall, teetering tower of blocks of every size; near the bottom one thin little block holds all of it up.",
+        TALL,
+        (
+            ("tower", 44, "Label on the whole tower: the big impressive thing.", False),
+            ("block", 80, "Label with an arrow to the tiny block that holds it up (the punchline).", False),
+        ),
+        ("a huge tower of blocks", "one tiny block near the bottom", "an arrow to it"),
+        ("single point of failure", "hidden dependency", "legacy", "open source"),
+        family="work",
+    ),
+    _painted(
+        "square_wheels",
+        "Too busy for round wheels",
+        "A team too busy struggling with the bad way to accept the obvious better one.",
+        "A cartoon: two people strain to move a loaded cart with square wheels while a third holds out a round wheel and is waved away.",
+        WIDE,
+        (
+            ("offer", 44, "What the helper offers: the round wheel.", False),
+            ("refusal", 50, "The team's answer (classic: 'No thanks, we are too busy').", False),
+            ("cart", 32, "Label on the square-wheeled cart: the painful way they do it now.", True),
+        ),
+        ("a cart with square wheels", "a round wheel offered", "waved away"),
+        ("too busy to improve", "tech debt", "resistance to change", "automation"),
+        family="work",
+    ),
+    _painted(
+        "tree_swing",
+        "What the customer really wanted (the tree swing)",
+        "One request, understood differently by everyone who touches it, ending with what was really needed.",
+        "Six panels of the same tree, each with a more absurd swing, until the last shows a simple tyre on a rope.",
+        WIDE,
+        (
+            ("p1", 36, "Caption 1: how the customer explained it.", False),
+            ("p2", 36, "Caption 2: how someone else understood it.", False),
+            ("p3", 36, "Caption 3: how it was designed.", False),
+            ("p4", 36, "Caption 4: how it was built.", False),
+            ("p5", 36, "Caption 5: how it was sold or billed.", False),
+            ("p6", 36, "Caption 6: what was really needed (the punchline).", False),
+        ),
+        ("six panels of one tree", "a different absurd swing in each", "a simple tyre swing last"),
+        ("requirements", "miscommunication", "handoffs", "project management"),
+        family="work",
+    ),
+    _painted(
+        "bus_seats",
+        "Two seats on the same bus",
+        "Two people in the same situation, one miserable and one delighted, because of where they look.",
+        "Two passengers on one bus: the left one slumps, facing a dark rock wall; the right one smiles at a sunny valley.",
+        SQUARE,
+        (
+            ("left", 50, "The gloomy passenger's view.", False),
+            ("right", 50, "The happy passenger's view (the punchline).", False),
+        ),
+        ("one bus", "a gloomy passenger on the dark side", "a happy one on the sunny side"),
+        ("mindset", "same facts, two views", "ignorance is bliss"),
+        family="work",
+    ),
+    _painted(
+        "boss_vs_leader",
+        "Boss vs. leader",
+        "The earnest leadership poster, played for laughs: who rides on the load and who pulls it.",
+        "Two stacked panels: a boss sits on top of a heavy block and points while the team drags it; a leader pulls the "
+        "same block at the front of the rope.",
+        SQUARE,
+        (
+            ("boss", 40, "Label on the one riding the block.", False),
+            ("leader", 40, "Label on the one pulling in front.", False),
+            ("load", 32, "Label on the block: what is being dragged.", True),
+        ),
+        ("a boss riding the block", "a leader pulling in front", "the same block and team"),
+        ("leadership", "management style", "who does the work"),
+        family="work",
+    ),
+    _painted(
+        "epic_handshake",
+        "Epic handshake",
+        "Two groups that never agree are united by one thing they share.",
+        "Two muscular forearms clasp hands in the middle of the picture, each arm labelled, the shared thing over the grip.",
+        WIDE,
+        (
+            ("left", 32, "Label on the left arm: the first group.", False),
+            ("right", 32, "Label on the right arm: the second group.", False),
+            ("middle", 50, "Over the clasped hands: what unites them (the punchline).", False),
+        ),
+        ("two muscular arms", "a firm clasp in the centre", "three labels"),
+        ("common ground", "unlikely allies", "shared pain"),
+        family="work",
+    ),
+    _painted(
+        "exit_ramp",
+        "The last-second exit",
+        "Swerving away from the sensible road to a tempting shortcut at the last second.",
+        "A highway with an overhead sign for two directions; a car skids hard across the lanes onto the exit ramp.",
+        SQUARE,
+        (
+            ("straight", 36, "The sign for straight ahead: the sensible road.", False),
+            ("exit", 36, "The sign for the exit: the temptation.", False),
+            ("car", 32, "Label on the swerving car: who takes it.", False),
+        ),
+        ("an overhead sign with two directions", "a car skidding onto the exit", "a label on the car"),
+        ("temptation", "ignoring the plan", "shiny object", "scope creep"),
+        family="work",
+    ),
+    _painted(
+        "unmasking",
+        "The unmasking",
+        "Pulling the mask off something with a grand name to show the ordinary thing underneath (AI: if statements).",
+        "Two stacked panels: a young man in a neckerchief reaches for the mask of a tied-up villain; then the mask is off "
+        "and everyone sees who it really was.",
+        SQUARE,
+        (
+            ("mask", 32, "Label on the masked villain: the grand name.", False),
+            ("line", 50, "What the unmasker says (classic: 'Let's see who this really is').", True),
+            ("reveal", 40, "Label on the unmasked face: what it really is (the punchline).", False),
+        ),
+        ("a tied-up masked villain", "the mask pulled off", "the reveal below"),
+        ("buzzwords", "it was always X", "hype", "rebranding"),
+        family="work",
+    ),
+    _painted(
+        "conspiracy_board",
+        "The conspiracy board",
+        "Explaining something needlessly tangled with wild-eyed conviction (a lineage graph, a legacy pipeline, attribution).",
+        "A dishevelled man with wild eyes gestures at a wall covered in papers joined by red string.",
+        WIDE,
+        (
+            ("top", 70, "The setup: who is explaining what, to whom.", False),
+            ("bottom", 60, "A second line, if the joke needs one.", True),
+        ),
+        ("a wall of papers and red string", "wild eyes", "both arms gesturing"),
+        ("over-complex", "explaining the pipeline", "obsession"),
+        family="work",
+    ),
+    _painted(
+        "bike_fall",
+        "Stick in the bike wheel",
+        "Someone causes their own disaster and blames something else for it.",
+        "Three panels: a cyclist rides along, pushes a stick into their own front wheel, then lies on the ground "
+        "clutching a knee and blaming someone.",
+        TALL,
+        (
+            ("p1", 50, "Riding along: who it is, all going well.", True),
+            ("p2", 50, "The stick: what they do to themselves.", False),
+            ("p3", 60, "On the ground: who or what they blame (the punchline).", False),
+        ),
+        ("three panels", "the rider's own stick in the wheel", "on the ground, blaming"),
+        ("self-inflicted", "blame", "skipped tests"),
+        family="work",
+    ),
+    _painted(
+        "unfinished_horse",
+        "The unfinished horse drawing",
+        "Something that starts with great care and ends in a rush (a project plan, a model, documentation).",
+        "One drawing of a horse: superb shading at the back, plain outlines in the middle, a child's scribble for the head.",
+        WIDE,
+        (
+            ("back", 40, "Over the superbly drawn back: the careful start.", False),
+            ("middle", 40, "Over the plain middle: when it slips.", True),
+            ("front", 44, "Over the scribbled head: the rushed end (the punchline).", False),
+        ),
+        ("a finely shaded rear", "a plainer middle", "a scribbled head"),
+        ("deadline", "ran out of time", "quality drop"),
+        family="work",
+    ),
+    _painted(
+        "pool_kid",
+        "The ignored kid in the pool",
+        "Attention goes to the favourite while something else struggles, and a third thing was forgotten long ago.",
+        "A swimming pool: a mother lifts one laughing kid while another splashes for attention behind her; below, a "
+        "skeleton sits on a chair on the pool floor.",
+        TALL,
+        (
+            ("mother", 28, "Label on the mother: who hands out the attention.", False),
+            ("favorite", 28, "Label on the lifted kid: what gets all of it.", False),
+            ("ignored", 32, "Label on the splashing kid: what is being ignored.", False),
+            ("forgotten", 36, "Label on the skeleton: what was forgotten years ago (the punchline).", False),
+        ),
+        ("one kid held up", "one kid ignored", "a skeleton on the pool floor"),
+        ("misplaced priorities", "neglected work", "documentation", "data quality"),
+        family="work",
+    ),
+    _painted(
+        "goose_chase",
+        "The goose that keeps asking",
+        "One awkward question somebody would rather run from (Where is the ROI? Trained on what data?).",
+        "Two panels: a goose asks a person a question; then the goose chases the fleeing person, wings out, asking louder.",
+        WIDE,
+        (
+            ("claim", 60, "What the person had just claimed.", True),
+            ("question", 44, "The goose's calm question.", False),
+            ("shout", 44, "The same question, shouted during the chase.", False),
+        ),
+        ("a goose asking", "a person running away", "the question louder"),
+        ("awkward question", "no answer", "ROI", "evidence"),
+        family="work",
+    ),
+    _painted(
+        "side_eye_puppet",
+        "The side-eye puppet",
+        "Hearing something you are quietly guilty of and hoping nobody looks at you.",
+        "Two frames of a monkey puppet with big round eyes: it stares at the viewer, then slides its eyes away.",
+        WIDE,
+        (("top", 90, "What was just said that makes it look away.", False),),
+        ("two frames of one puppet", "eyes at the viewer, then away", "a caption band on top"),
+        ("guilty", "awkward silence", "that was me"),
+        family="work",
+    ),
+    _painted(
+        "strong_dog_weak_dog",
+        "Strong dog, weak dog",
+        "Then versus now, or two groups: one heroically tough, one helpless over something tiny.",
+        "On white: a hugely muscular dog standing proud on the left, a small, sad sitting dog on the right, each with a label and a line.",
+        WIDE,
+        (
+            ("left_label", 36, "Who the strong dog is.", False),
+            ("left_line", 70, "What the strong dog did without blinking.", False),
+            ("right_label", 36, "Who the weak dog is.", False),
+            ("right_line", 70, "What the weak dog cannot cope with (the punchline).", False),
+        ),
+        ("a muscular dog on the left", "a small sad dog on the right", "plain white ground"),
+        ("then vs now", "nostalgia", "lost skills"),
+        family="work",
+    ),
+    _painted(
+        "confused_math",
+        "Doing the math in your head",
+        "Trying and failing to make sense of numbers or logic that do not add up (a bill, a metric, an estimate).",
+        "Four frames of the same puzzled blonde woman, eyes darting, with formulas and geometry floating over her face.",
+        WIDE,
+        (("top", 90, "What does not add up.", False),),
+        ("four frames of one puzzled face", "formulas floating over it", "a caption band on top"),
+        ("does not add up", "cloud bill", "estimates", "metrics"),
+        family="work",
+    ),
+    _painted(
+        "one_does_not_simply",
+        "One does not simply",
+        "A solemn warning that something people think is easy is not.",
+        "A bearded warrior in a fur-collared cloak speaks gravely, one hand raised with thumb and forefinger in a ring.",
+        WIDE,
+        (
+            ("top", 40, "The opening (classic: 'One does not simply').", False),
+            ("bottom", 60, "The thing that is not simple (the punchline).", False),
+        ),
+        ("a grave bearded warrior", "thumb and forefinger in a ring", "top and bottom captions"),
+        ("harder than it looks", "warning", "migration", "deploy"),
+        family="work",
+    ),
+    _painted(
+        "tuxedo_bear",
+        "The bear in a tuxedo",
+        "The plain way to say or do something, then the same thing with an absurdly fancy name.",
+        "Two rows: a round yellow bear in an armchair looks bored; below, the same bear in a tuxedo smiles smugly. The "
+        "words sit on the right.",
+        SQUARE,
+        (
+            ("plain", 60, "The plain version.", False),
+            ("fancy", 80, "The same thing, dressed up (the punchline).", False),
+        ),
+        ("two rows", "the bored bear, then the bear in a tuxedo", "words on the right"),
+        ("jargon", "job titles", "rebranding", "consultant speak"),
+        family="work",
+    ),
+    _painted(
+        "sipping_tea",
+        "But that's none of my business (the tea-sipping frog)",
+        "A pointed observation about what everyone else is doing wrong, followed by an innocent sip of tea.",
+        "A green puppet frog in profile calmly sips tea from a clear glass cup, a caption above and one below.",
+        WIDE,
+        (
+            ("top", 100, "The pointed, true observation, said politely.", False),
+            ("bottom", 44, "The innocent closer (classic: 'But that's none of my business.').", False),
+        ),
+        ("a green puppet frog in profile", "a clear glass cup of tea at its lips", "the polite closer"),
+        ("quiet judgment", "hypocrisy", "just saying", "passive aggressive"),
+        family="work",
+    ),
+    _painted(
+        "disaster_girl",
+        "The girl and the burning house",
+        "Quietly pleased with the chaos you just caused.",
+        "A little girl in the foreground turns to the viewer with a knowing smirk while a house burns behind her.",
+        WIDE,
+        (
+            ("top", 60, "The setup: what was just done.", False),
+            ("bottom", 60, "The result, or who she is.", True),
+        ),
+        ("a smirking girl in front", "a burning house behind", "captions"),
+        ("caused the outage", "chaos", "Friday deploy"),
+        family="work",
+    ),
+    _painted(
+        "draw_25",
+        "Do it or draw 25",
+        "Someone would take any penalty rather than do one small, reasonable thing.",
+        "Two panels: a playing card that says to do something or draw 25; then a player holding an enormous fan of cards.",
+        WIDE,
+        (
+            ("card", 50, "On the card: the small thing to do, followed by 'or draw 25'.", False),
+            ("player", 32, "Label on the player who drew 25 (the punchline).", False),
+        ),
+        ("a card with a choice", "a player with a huge hand of cards", "a label on the player"),
+        ("stubborn", "refuses to", "write the docs"),
+        family="work",
+    ),
+    _painted(
+        "pointing_at_screen",
+        "Pointing at the screen",
+        "Spotting the thing you know, with far too much excitement.",
+        "A man in a 1960s living-room chair sits up and points at the television, a drink in his other hand.",
+        WIDE,
+        (("top", 90, "What was just recognized, and by whom.", False),),
+        ("a man half out of his chair", "one arm pointing at the screen", "a caption"),
+        ("recognition", "that is my tool", "name drop"),
+        family="work",
+    ),
+)
+_EVERY = (*(_looks(f) for f in _CATALOG), *_LATER, *_NEWEST, *_WORK)
 
 # What code draws, and what only GPT paints (every format with someone in it).
 FORMATS = tuple(f for f in _EVERY if f.family in CODE_FAMILIES)

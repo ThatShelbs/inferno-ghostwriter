@@ -12,7 +12,7 @@ Claude designs every image itself and code draws it. Model-written code runs onl
 | **diagram** | Concepts, workflows, architectures, comparisons, decision trees | One of twenty-one [code templates](#diagram-templates) Claude fills, a designed [slide](#slides-images-designed-like-a-presentation-slide), sometimes a [painted infographic](#painted-infographics-and-icons) beside them |
 | **chart** | Data visualization (real numbers from the post, or labeled illustrative data) | A [chart recipe](#charts-recipes-freehand-vega-lite-and-python), freehand Vega-Lite, or Python plotting code when code may run |
 | **screenshot** | The post shows what a screen looks like (an app page, settings, a chat, an editor, a terminal) | A [code, terminal or prompt card](#code-terminal-and-prompt-cards) of the post's own block, or Claude SVG: a faithful mock of that screen; **Replace** it with a real capture if you have one |
-| **meme** | The closing joke | One of 37 [meme formats](#memes): 27 painted by ChatGPT, 10 chart and artifact jokes drawn by code |
+| **meme** | The closing joke | One of 67 [meme formats](#memes): 57 painted by ChatGPT, 10 chart and artifact jokes drawn by code |
 
 Each image is told what the post's other images show, so the set looks like one piece of work and no two images repeat each other. Platforms crop the thumbnail from the centre of the opening image (as wide as 5:2), so it keeps everything that matters in the middle band.
 
@@ -331,7 +331,7 @@ It is always `none` while running code is off or the post has no code (`include_
 
 ## Memes
 
-The meme is the last thing a reader sees and the thing they share. `images/memes/` holds the catalog (`formats.py`: 27 formats GPT paints and 10 chart and artifact jokes code draws), the [scene bible](#the-scene-bible-and-the-homage-rule) (`scenes.py`: what each original shows and why its joke works), the room (`generate.py`) and the composer. Painted memes are painted whole, words included; see [Painting with ChatGPT](#painting-with-chatgpt).
+The meme is the last thing a reader sees and the thing they share. `images/memes/` holds the catalog (`formats.py`: 57 formats GPT paints and 10 chart and artifact jokes code draws), the [scene bible](#the-scene-bible-and-the-homage-rule) (`scenes.py`: what each original shows and why its joke works), the room (`generate.py`) and the composer. Painted memes are painted whole, words included; see [Painting with ChatGPT](#painting-with-chatgpt).
 
 1. **Writers' room** (`prompts/meme_ideas.md`, effort `effort_meme_ideas`, default high). Claude reads the whole post (a very long post keeps its opening and its ending), the plan's closing joke, running jokes and key concepts, the humor dial and the voice profile's *Humor* section, then pitches six or more concepts across format families, each with the final words for every slot, chart data where the format needs it, a caption and its anchor. The room is told which formats the author's last memes used and the post's [formula](formulas.md#the-closing-meme), because the meme lands straight after the closer: it must add a beat, not repeat it. Every format in the menu says why its joke works and what a remix may change, and a famous-format pitch names its one `remix` (or none).
 2. **Paint or draw.** Every format with someone in it (the famous formats, the comics, the caption meme) is painted by GPT and never drawn by code (`formats.PAINT_ONLY`). GPT paints the best three (`generate.MAX_PAINTED`); a chart or artifact joke joins them only when the pitch judge ranked it above every painted one. Those jokes (`formats.FORMATS`, families `chart` and `artifact`) are drawn by code from the pitch with no drawing call, because their deadpan realism is the joke and code letters and plots them perfectly. Without ChatGPT the room pitches only those, so nobody is offered a meme the app cannot make well.
@@ -346,7 +346,8 @@ The meme is the last thing a reader sees and the thing they share. `images/memes
 
 | Family | Formats |
 | --- | --- |
-| Famous formats (painted) | Nope / Yep, pointing twins, distracted, expanding brain, This is fine (one or two panels), two buttons, midwit bell curve, four-step plan, **Right? Right?**, always has been, change my mind, shocked strip, is this a...?, Panik / Kalm / Panik, running-away balloon, the double-take blink, putting on the clown makeup, they don't know, smiling through the pain, waiting alone, shocked by the obvious, yelling at the cat, putting on the clown mask |
+| Famous formats (painted) | Nope / Yep, pointing twins, distracted, expanding brain, This is fine (one or two panels), two buttons, midwit bell curve, four-step plan, **Right? Right?**, always has been (two or three astronauts, pistols included), change my mind, shocked strip, is this a...?, Panik / Kalm / Panik, running-away balloon, the double-take blink, putting on the clown makeup, they don't know, smiling through the pain, waiting alone, shocked by the obvious, yelling at the cat, putting on the clown mask |
+| Office and LinkedIn favorites (painted) | dinosaurs and the comet ("Oh no! The economy!"), all the gear vs. no gear (the Olympic shooter), they're the same picture, boardroom suggestion, trade offer, tip of the iceberg, one person digging, the tower on one tiny block, too busy for round wheels, the tree swing, two seats on the same bus, boss vs. leader, epic handshake, last-second exit, the unmasking, conspiracy board, stick in the bike wheel, unfinished horse, the ignored kid in the pool, the goose that keeps asking, side-eye puppet, strong dog / weak dog, doing the math, one does not simply, bear in a tuxedo, the tea-sipping frog ("but that's none of my business"), the girl and the burning house, draw 25, pointing at the screen |
 | Chart jokes (drawn by code) | joke pie, terrible 3D exploded pie, deadpan bar chart, labeled map, spurious correlation, Venn diagram |
 | Comics (painted) | three-panel strip, four-panel grid |
 | Fake artifacts (drawn by code) | team chat thread, terminal session, Nutrition Facts label, alignment chart |
@@ -381,7 +382,7 @@ Charts, fake artifacts and the free-form comics have no single original: they ca
 
 **When the painter says no.** A homage brief that is not painted (refused, or failed for any reason short of running out of time: `generate.RETRY_WITHIN`) is tried once more from the description alone (`paint_prompt(named=False)`): the same setting, staging and words, with no meme name, no source line, no original attached and our own cast. Only if that fails too does the room fall back as described under [Memes](#memes). The brief that worked is the one stored, so a redraw does not ask for the refused one again.
 
-**Adding a format:** a painted one is a `MemeFormat` in `formats.PAINT_ONLY` (its text slots with character limits), its full `FormatScene` in `scenes.SCENES` (with `lead` set to who the original stars; the tests fail without one) and its original's file-name prefix in `references.MEME_REFERENCES`. A chart or artifact joke goes in `formats.FORMATS` (slots with boxes, `groups` for slots that share a size), with its joke logic in `scenes.SCENES`, a scene function in `compose.SCENES` when the template draws anything, and canned words in `DEMO_MEME_TEXTS` in `demo.py`; the tests render every one. Never add a code-drawn format with a person or a creature in it.
+**Adding a format:** a painted one is a `MemeFormat` in `formats.py` (`_painted`, its text slots with character limits, `family="work"` for an office favorite), its full `FormatScene` in `scenes.SCENES` (with `lead` set to who the original stars: `person`, `dog`, `creature` for other animals, `nobody` for a picture of things only; the tests fail without one), canned words in `DEMO_MEME_TEXTS` and its original's file-name prefix in `references.MEME_REFERENCES`. A chart or artifact joke goes in `formats.FORMATS` (slots with boxes, `groups` for slots that share a size), with its joke logic in `scenes.SCENES`, a scene function in `compose.SCENES` when the template draws anything, and canned words in `DEMO_MEME_TEXTS` in `demo.py`; the tests render every one. Never add a code-drawn format with a person or a creature in it.
 
 ## Painting with ChatGPT
 
@@ -450,8 +451,10 @@ meme original to anything but that meme's own painting. Without the library, or 
 out with the brief alone: the written scene carries the original.
 
 **Who is in it** (`images/casting.paint_kind`). Paintings use the house cast of the author's character kit, focused on
-people: a person about 80% of the time, then a dog (8%), a cat (6%) or a robot (6%), rolled by code per image and
-redraw. A ghost appears only when the author asks (a cast pin, a note or an edit). The *Characters* line
+people: a person about 94% of the time, else a robot, rolled by code per image and redraw. A dog, a cat or a ghost
+leads a picture only when the author asks (a cast pin, a note or an edit). The name of a meme never asks: ticking
+*Yelling at the cat*, riffing on an idea or writing "do the yelling cat one" recasts nobody, and in a meme whose
+original has an animal, naming it ("make the cat more smug") is about that animal; "make everyone cats" recasts. The *Characters* line
 describes the kind the way the kit draws it, and every character is original: no real person's likeness and nobody
 else's character. The one exception is a famous meme, which keeps its original's cast under
 [the homage rule](#the-scene-bible-and-the-homage-rule): no roll, a stylized cartoon of the original's people (or the
